@@ -1,7 +1,10 @@
-# Local terminal-agent architecture
+# BioAgent architecture
 
-This repository runs on the end user's computer. It does not host scientific
-computations or require an operator-owned inference server.
+The installation CLI runs on the user's chosen machine. The trajectory analysis
+workbench can run on a designated compute host, with browser and MCP access over
+SSH. See [the compute-host setup](REMOTE_ANALYSIS.md).
+
+## Software installation CLI
 
 ```text
 User request (Chinese or English)
@@ -33,9 +36,8 @@ or `--help` is an installation smoke test, not evidence that scientific results
 are valid. The local model's classification may be wrong, so users must inspect
 the displayed plan and sources before confirming an install.
 
-This is a minimal single-turn terminal agent, not a packaged desktop app or a
-general computer-use agent. The two CLI commands, 63 recipes, and 10 Skills are
-installable as a Python wheel. `bioagent skills export --to <path>/skills`
+The single-turn terminal agent, 63 recipes, and 10 Skills are installable as a
+Python wheel. `bioagent skills export --to <path>/skills`
 previews copying Skills to a user-chosen discovery path; `--apply` performs the
 copy and refuses any name collision. Wheel installation does not automatically
 register Skills with other agents. Exported Skills still need access to the
@@ -60,3 +62,13 @@ environment only when the package version is recognized; it never executes that
 command. Receipt commands are never replayed, and installation authorization
 does not authorize scientific computation. These are installation-handoff
 helpers, not a general job runner.
+
+## Trajectory analysis
+
+`bioagent-web` binds to the compute host's loopback interface. On a compute
+host, authenticated users create and review a plan before submitting it. The
+web application writes the plan and status to SQLite and starts a separate
+worker. A job store runs at most one active job at a time, and workers cap
+the main numerical thread pools at one. The worker records results as HTML,
+PNG, CSV, and JSON. `bioagent-mcp` reads the same job store and creates pending
+demo plans for the browser to review.

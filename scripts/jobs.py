@@ -192,6 +192,9 @@ class JobStore:
 
     def _launch(self, job_id: str) -> None:
         command = [sys.executable, "-E", str(Path(__file__).resolve()), "--worker", str(self.root), job_id]
+        worker_env = os.environ.copy()
+        for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS"):
+            worker_env[variable] = "1"
         options = (
             {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
             if os.name == "nt" else {"start_new_session": True}
@@ -199,7 +202,7 @@ class JobStore:
         with (self._directory(job_id) / "worker.log").open("xb") as log:
             process = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                cwd=self._directory(job_id), **options,
+                cwd=self._directory(job_id), env=worker_env, **options,
             )
         threading.Thread(target=self._watch_process, args=(job_id, process), daemon=True).start()
 

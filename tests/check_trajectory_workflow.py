@@ -83,14 +83,15 @@ def check_pdb_dcd(store, root):
         "END\n", encoding="ascii",
     )
     universe = mda.Universe(str(topology))
-    coordinates = universe.atoms.positions.copy()
-    universe.dimensions = np.array([15., 15., 15., 90., 90., 90.])
-    with mda.Writer(str(trajectory), n_atoms=3) as writer:
-        writer.write(universe.atoms)
-        universe.atoms.positions = coordinates + [3, 2, 1]
-        writer.write(universe.atoms)
-        universe.atoms.positions = coordinates * 2
-        writer.write(universe.atoms)
+    with universe.trajectory:
+        coordinates = universe.atoms.positions.copy()
+        universe.dimensions = np.array([15., 15., 15., 90., 90., 90.])
+        with mda.Writer(str(trajectory), n_atoms=3) as writer:
+            writer.write(universe.atoms)
+            universe.atoms.positions = coordinates + [3, 2, 1]
+            writer.write(universe.atoms)
+            universe.atoms.positions = coordinates * 2
+            writer.write(universe.atoms)
     pdb, dcd = topology.read_bytes(), trajectory.read_bytes()
     plan = store.create("分析这条已有轨迹", topology=pdb, trajectory=dcd)
     rows, metadata = run_and_inspect(store, plan, expected_frames=3, expected_atoms=3)
