@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="bioagent-csrf" content="__BIOAGENT_CSRF__">
+  <meta name="bioagent-compute-host" content="__BIOAGENT_COMPUTE_HOST__">
+  <title>BioAgent · 轨迹分析</title>
+  <link rel="icon" href="data:,">
+  <style nonce="__BIOAGENT_CSP_NONCE__">
+    :root {
+      color-scheme: light;
+      --paper: #f3f4ee;
+      --surface: #fcfdf8;
+      --text: #1c322d;
+      --muted: #50645c;
+      --line: #d7dfd2;
+      --deep: #14382e;
+      --accent: #d4ed9a;
+      --error: #833825;
+      --sans: "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+      --mono: "Cascadia Mono", Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--paper); color: var(--text); font-family: var(--sans); line-height: 1.6; }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .62; }
+    button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible {
+      outline: 3px solid #428269; outline-offset: 3px;
+    }
+    .top { background: var(--deep); color: #f7fbf1; }
+    .top-inner, main { width: min(1140px, 100% - 56px); margin-inline: auto; }
+    .top-inner { display: flex; justify-content: space-between; align-items: center; min-height: 67px; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 720; letter-spacing: -.025em; }
+    .brand-mark { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 9px; color: var(--deep); background: var(--accent); font: 700 16px var(--mono); }
+    .local { display: flex; align-items: center; gap: 8px; color: #e6efe3; font-size: 13px; }
+    .local::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    main { padding-block: 44px 60px; }
+    .heading { padding-block: 0 27px; }
+    .heading h1 { margin: 0; font-size: clamp(34px, 4.6vw, 54px); line-height: 1.15; letter-spacing: -.06em; }
+    .heading p { color: var(--muted); margin: 11px 0 0; max-width: 57ch; }
+    .grid { display: grid; grid-template-columns: minmax(0, .96fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .panel { min-width: 0; padding: 23px 26px 26px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; }
+    .stack { display: grid; gap: 20px; min-width: 0; }
+    .title { margin: 0; font-size: 21px; font-weight: 720; letter-spacing: -.035em; line-height: 1.35; }
+    .section-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; margin: 0 0 18px; }
+    .sub, .help { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
+    .fieldset { border: 0; padding: 0; margin: 0 0 19px; min-width: 0; }
+    legend, .label { padding: 0; font-size: 14px; margin-bottom: 7px; color: var(--text); font-weight: 660; }
+    .label { display: block; }
+    .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .choice { display: flex; align-items: start; gap: 8px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
+    .choice:has(input:checked) { border-color: #6b8f74; background: #eaf1e3; }
+    .choice input { accent-color: var(--deep); margin: 5px 0 0; }
+    .choice span { display: block; }
+    .choice strong { display: block; font-size: 14px; font-weight: 690; }
+    .choice small { display: block; font-size: 11.5px; margin-top: 2px; color: var(--muted); }
+    .files { margin: -6px 0 20px; display: grid; gap: 11px; }
+    .files label { display: block; font-size: 13px; font-weight: 660; }
+    input[type=file] { display: block; border: 1px solid var(--line); border-radius: 8px; width: 100%; margin-top: 5px; padding: 6px; font-size: 12px; font-weight: 400; }
+    input[type=file]::file-selector-button { border: 0; background: #e5eade; padding: 6px 8px; border-radius: 4px; margin-right: 8px; cursor: pointer; }
+    textarea { display: block; width: 100%; min-height: 105px; max-height: 45vh; border: 1px solid #c2cec1; border-radius: 9px; padding: 11px 12px; color: var(--text); background: #fff; resize: vertical; }
+    textarea::placeholder { color: var(--muted); }
+    .form-footer, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 17px; }
+    .button { display: inline-flex; min-height: 41px; align-items: center; justify-content: center; border-radius: 8px; padding: 7px 14px; text-decoration: none; border: 1px solid transparent; font-size: 13px; font-weight: 690; }
+    .primary { color: #fff; background: var(--deep); }
+    .primary:hover { background: #245040; }
+    .secondary { background: var(--surface); color: var(--text); border-color: #b9c7b9; }
+    .secondary:hover { background: #e6ede2; }
+    .notice { margin: 12px 0 0; font-size: 13px; }
+    .error { color: var(--error); overflow-wrap: anywhere; }
+    .waiting { min-height: 221px; display: flex; justify-content: center; flex-direction: column; align-items: flex-start; border-radius: 9px; border: 1px dashed #c1cfc0; background: #f4f7ee; padding: 20px 22px; }
+    .waiting strong { font-size: 16px; }
+    .waiting p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+    .badge { display: inline-flex; align-items: center; align-self: start; white-space: nowrap; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #ecefe8; color: #3e5147; }
+    .status-pending { background: #f3ebd4; color: #654c1e; }
+    .status-queued, .status-running, .status-cancelling { background: #e1eafd; color: #304b79; }
+    .status-completed { background: #dcedcb; color: #284e32; }
+    .status-failed { background: #f8e4de; color: #833825; }
+    .job-request { margin: 0 0 13px; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+    .details { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 14px; row-gap: 7px; font-size: 13px; }
+    .details dt { color: var(--muted); }
+    .details dd { margin: 0; overflow-wrap: anywhere; }
+    .method { margin: 12px 0 0; padding: 9px 11px; border-left: 2px solid #92af91; background: #f1f5eb; color: var(--muted); font-size: 12.5px; }
+    .progress { margin: 15px 0 8px; }
+    .progress label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .progress strong { font-variant-numeric: tabular-nums; }
+    progress { display: block; width: 100%; height: 8px; border: 0; margin-top: 7px; border-radius: 999px; overflow: hidden; background: #e2e9df; color: #448069; accent-color: #448069; }
+    progress::-webkit-progress-bar { background: #e2e9df; }
+    progress::-webkit-progress-value { background: #448069; }
+    .result-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; list-style: none; padding: 0; }
+    .result-links a { color: #214934; background: #e8efe2; padding: 4px 10px; border-radius: 5px; text-decoration: none; font-weight: 650; font-size: 13px; }
+    .result-links a:hover { text-decoration: underline; }
+    .plot { display: block; width: 100%; margin-top: 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+    .history { padding-bottom: 14px; }
+    .history .section-head { margin-bottom: 7px; }
+    #job-list { list-style: none; padding: 0; margin: 0; max-height: 385px; overflow: auto; }
+    #job-list li + li { border-top: 1px solid var(--line); }
+    .job-choice { border: 0; border-radius: 6px; text-align: left; background: transparent; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 9px 7px; }
+    .job-choice:hover, .job-choice[aria-current=true] { background: #edf2e8; }
+    .job-choice-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .job-choice-time { display: block; color: var(--muted); font-size: 11px; }
+    .empty-history { padding: 12px 0 9px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 800px) {
+      .top-inner, main { width: calc(100% - 38px); }
+      .grid { grid-template-columns: minmax(0, 1fr); }
+      main { padding-top: 30px; }
+    }
+    @media (max-width: 420px) {
+      .top-inner, main { width: calc(100% - 24px); }
+      .panel { padding: 17px 15px 20px; }
+      .choices { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">B</span>BioAgent</div>
+      <div class="local" id="workbench-mode">预览模式</div>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <h1>轨迹分析</h1>
+      <p>从已有轨迹生成 RMSD 和几何回转半径报告。可以先用教学数据体验。</p>
+    </div>
+    <p id="connection-error" class="notice error" role="alert" hidden></p>
+    <div class="grid">
+      <section class="panel" aria-labelledby="new-title">
+        <header class="section-head">
+          <h2 class="title" id="new-title">新建分析</h2>
+        </header>
+        <form id="new-job">
+          <fieldset class="fieldset">
+            <legend>轨迹来源</legend>
+            <div class="choices">
+              <label class="choice"><input type="radio" name="mode" value="demo" checked><span><strong>教学示例</strong><small>内置坐标，直接试用</small></span></label>
+              <label class="choice"><input type="radio" name="mode" value="pdb-dcd"><span><strong>本机文件</strong><small>使用已有 PDB 和 DCD</small></span></label>
+            </div>
+          </fieldset>
+          <div class="files" id="local-files" hidden>
+            <label for="topology">PDB 拓扑 <span class="help">（最多 4 MiB）</span><input id="topology" type="file" accept=".pdb"></label>
+            <label for="trajectory">DCD 轨迹 <span class="help">（最多 12 MiB）</span><input id="trajectory" type="file" accept=".dcd"></label>
+            <p class="help" id="file-note">两份文件的原子数量和顺序须一致。</p>
+          </div>
+          <label class="label" for="job-request">分析需求</label>
+          <textarea id="job-request" maxlength="400" required>分析示例轨迹</textarea>
+          <p class="help">可用中文或英文描述。此工作台支持已有轨迹的几何分析。</p>
+          <div class="form-footer">
+            <button id="preview" class="button primary" type="submit">查看分析计划</button>
+          </div>
+          <p id="form-error" class="notice error" role="alert" hidden></p>
+        </form>
+      </section>
+
+      <div class="stack">
+        <section class="panel" aria-labelledby="detail-title">
+          <header class="section-head">
+            <h2 class="title" id="detail-title">任务详情</h2>
+            <span id="status" class="badge" aria-live="polite" hidden></span>
+          </header>
+          <div id="waiting" class="waiting">
+            <strong>选择一项任务</strong>
+            <p>查看分析计划、启动任务或下载结果。</p>
+          </div>
+          <div id="job-details" hidden>
+            <p class="job-request" id="selected-request"></p>
+            <dl class="details">
+              <dt>分析</dt><dd id="analysis-title"></dd>
+              <dt>输入</dt><dd id="input-summary"></dd>
+              <dt>运行</dt><dd id="engine"></dd>
+              <dt>产物</dt><dd id="planned-outputs"></dd>
+            </dl>
+            <p id="method" class="method" hidden></p>
+            <div id="progress-wrap" class="progress" hidden>
+              <label for="job-progress"><span>处理进度</span><strong id="progress-percent"></strong></label>
+              <progress id="job-progress" value="0" max="100"></progress>
+            </div>
+            <p id="job-message" class="notice" aria-live="polite" hidden></p>
+            <p id="preview-only" class="notice" hidden>请前往已配置的计算主机工作台确认执行。</p>
+            <div id="job-actions" class="actions" hidden>
+              <button id="approve" type="button" class="button primary">确认并开始分析</button>
+              <button id="cancel" type="button" class="button secondary">取消任务</button>
+            </div>
+            <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
+            <img id="result-plot" class="plot" alt="每帧 RMSD 和几何回转半径曲线" hidden>
+            <p id="limitations" class="help" hidden></p>
+          </div>
+          <p id="job-error" class="notice error" role="alert" hidden></p>
+        </section>
+        <section class="panel history" aria-labelledby="history-title">
+          <header class="section-head"><h2 class="title" id="history-title">近期任务</h2></header>
+          <ul id="job-list"></ul>
+          <p class="empty-history" id="empty-history">暂无任务。</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script nonce="__BIOAGENT_CSP_NONCE__">
+    'use strict';
+    const byId = (id) => document.getElementById(id);
+    const csrf = document.querySelector('meta[name=bioagent-csrf]').content;
+    const computeHost = document.querySelector('meta[name=bioagent-compute-host]').content === 'true';
+    const jobId = /^[0-9a-f]{32}$/;
+    const activeStates = ['queued', 'running', 'cancelling'];
+    const statusLabels = {
+      pending: '待确认', queued: '已排队', running: '运行中', cancelling: '正在取消',
+      cancelled: '已取消', completed: '已完成', failed: '失败',
+    };
+    const artifacts = {
+      'report.html': 'HTML 报告', 'metrics.csv': 'CSV 指标', 'plot.png': 'PNG 图', 'run.json': '运行记录',
+    };
+    const suggestions = {demo: '分析示例轨迹', 'pdb-dcd': '分析这条轨迹'};
+    const form = byId('new-job');
+    const field = byId('job-request');
+    const preview = byId('preview');
+    const approve = byId('approve');
+    const cancel = byId('cancel');
+    const picture = byId('result-plot');
+    let selected = null;
+    let current = null;
+    let updateNumber = 0;
+    let pendingAction = false;
+    let timer;
+    let historySignature = '';
+    let resultSignature = '';
+    if (computeHost) {
+      byId('workbench-mode').textContent = '计算主机工作台';
+      byId('file-note').textContent += ' 选中的文件会发送到当前工作台所在的计算主机。';
+    }
+
+    function showMessage(id, message) {
+      const element = byId(id);
+      if (element.textContent !== message) element.textContent = message;
+      element.hidden = !message;
+    }
+
+    async function api(path, payload) {
+      const options = {cache: 'no-store'};
+      if (payload !== undefined) {
+        options.method = 'POST';
+        options.headers = {'Content-Type': 'application/json', 'X-BioAgent-CSRF': csrf};
+        options.body = JSON.stringify(payload);
+      }
+      const response = await fetch(path, options);
+      const content = await response.json();
+      if (!response.ok) throw new Error(content.error || `请求失败（${response.status}）`);
+      return content;
+    }
+
+    function setBusy(isBusy) {
+      pendingAction = isBusy;
+      approve.disabled = isBusy;
+      cancel.disabled = isBusy;
+    }
+
+    function hashId() {
+      const id = new URLSearchParams(location.hash.slice(1)).get('job');
+      return jobId.test(id || '') ? id : null;
+    }
+
+    function showResults(job) {
+      const files = job.status === 'completed' ? job.artifacts.filter((name) => Object.hasOwn(artifacts, name)) : [];
+      const signature = `${job.id}:${files.join(',')}`;
+      if (signature === resultSignature) return;
+      resultSignature = signature;
+      const links = byId('result-links');
+      const artifactURL = (file) => `/api/jobs/${job.id}/artifacts/${file}`;
+      links.replaceChildren();
+      for (const file of files) {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = artifactURL(file);
+        link.download = file;
+        link.textContent = artifacts[file];
+        item.append(link);
+        links.append(item);
+      }
+      links.hidden = files.length === 0;
+      picture.hidden = !files.includes('plot.png');
+      if (picture.hidden) picture.removeAttribute('src');
+      else picture.src = artifactURL('plot.png');
+    }
+
+    function showJob(job) {
+      current = job;
+      byId('waiting').hidden = Boolean(job);
+      byId('job-details').hidden = !job;
+      const badge = byId('status');
+      badge.hidden = !job;
+      if (!job) return;
+      const plan = job.plan;
+      const state = Object.hasOwn(statusLabels, job.status) ? job.status : '';
+      badge.className = `badge status-${state}`;
+      if (badge.textContent !== (statusLabels[state] || '状态未知')) badge.textContent = statusLabels[state] || '状态未知';
+      byId('selected-request').textContent = job.request;
+      byId('analysis-title').textContent = plan.title;
+      byId('input-summary').textContent = plan.input_summary || (plan.input_mode === 'demo' ? '教学示例' : '本机 PDB 和 DCD');
+      byId('engine').textContent = [plan.engine, '计算主机 CPU'].filter(Boolean).join(' · ');
+      byId('planned-outputs').textContent = plan.outputs.map((file) => artifacts[file] || file).join('、');
+      showMessage('method', plan.method || '');
+      showMessage('limitations', plan.limitations || '');
+      showMessage('job-message', job.message || '');
+      byId('job-message').classList.toggle('error', state === 'failed');
+      byId('progress-wrap').hidden = !activeStates.includes(state);
+      byId('job-progress').value = Math.min(100, Math.max(0, Number(job.progress) || 0));
+      byId('progress-percent').textContent = `${byId('job-progress').value}%`;
+      byId('preview-only').hidden = state !== 'pending' || computeHost;
+      approve.hidden = state !== 'pending' || !computeHost;
+      cancel.hidden = !['pending', 'queued', 'running'].includes(state);
+      byId('job-actions').hidden = approve.hidden && cancel.hidden;
+      showResults(job);
+    }
+
+    function showHistory(jobs) {
+      const signature = JSON.stringify([selected, ...jobs.map((job) => [job.id, job.status, job.updated_at])]);
+      if (signature === historySignature) return;
+      historySignature = signature;
+      const list = byId('job-list');
+      const focusedJob = list.contains(document.activeElement) ? document.activeElement.dataset.job : null;
+      let restoreFocus = null;
+      list.replaceChildren();
+      byId('empty-history').hidden = jobs.length > 0;
+      for (const job of jobs) {
+        if (!jobId.test(job.id)) continue;
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        const summary = document.createElement('span');
+        const time = document.createElement('time');
+        const badge = document.createElement('span');
+        const date = new Date(job.created_at);
+        const state = Object.hasOwn(statusLabels, job.status) ? job.status : '';
+        button.className = 'job-choice';
+        button.type = 'button';
+        button.dataset.job = job.id;
+        if (job.id === selected) button.setAttribute('aria-current', 'true');
+        if (job.id === focusedJob) restoreFocus = button;
+        button.addEventListener('click', () => select(job.id));
+        summary.className = 'job-choice-name';
+        summary.textContent = job.request;
+        time.className = 'job-choice-time';
+        time.dateTime = job.created_at;
+        time.textContent = Number.isNaN(date.valueOf()) ? job.id.slice(0, 8) : date.toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+        badge.className = `badge status-${state}`;
+        badge.textContent = statusLabels[state] || '状态未知';
+        summary.append(time);
+        button.append(summary, badge);
+        item.append(button);
+        list.append(item);
+      }
+      if (restoreFocus) restoreFocus.focus({preventScroll: true});
+    }
+
+    async function refresh() {
+      clearTimeout(timer);
+      const sequence = ++updateNumber;
+      try {
+        const data = await api('/api/jobs');
+        if (sequence !== updateNumber) return;
+        if (!selected && data.jobs.length) selected = data.jobs[0].id;
+        showHistory(data.jobs);
+        if (selected) {
+          const job = data.jobs.find((item) => item.id === selected);
+          if (!job) {
+            const requested = await api(`/api/jobs/${selected}`);
+            if (sequence !== updateNumber) return;
+            showJob(requested);
+          } else {
+            showJob(job);
+          }
+        }
+        showMessage('connection-error', '');
+      } catch (error) {
+        if (sequence !== updateNumber) return;
+        showMessage('connection-error', error.message === 'Failed to fetch' ? '无法连接本机工作台。请检查 BioAgent 是否仍在运行。' : error.message);
+      } finally {
+        if (sequence === updateNumber) timer = setTimeout(refresh, current && activeStates.includes(current.status) ? 1300 : 4000);
+      }
+    }
+
+    function select(id, job) {
+      if (!jobId.test(id)) return;
+      selected = id;
+      history.replaceState(null, '', `#job=${id}`);
+      showMessage('job-error', '');
+      if (job || (current && current.id !== id)) showJob(job || null);
+      refresh();
+    }
+
+    function readFile(file, suffix, limit) {
+      if (!file || !file.name.toLowerCase().endsWith(suffix) || file.size === 0) throw new Error(`请选择有效的 ${suffix.toUpperCase().slice(1)} 文件。`);
+      if (file.size > limit * 1024 * 1024) throw new Error(`${file.name} 超过 ${limit} MiB。`);
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error(`无法读取文件 ${file.name}。`));
+        reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    form.addEventListener('change', (event) => {
+      if (event.target.name !== 'mode') return;
+      const mode = event.target.value;
+      byId('local-files').hidden = mode === 'demo';
+      if (!field.value.trim() || Object.values(suggestions).includes(field.value.trim())) field.value = suggestions[mode];
+      showMessage('form-error', '');
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (preview.disabled) return;
+      preview.disabled = true;
+      showMessage('form-error', '');
+      try {
+        const data = {request: field.value.trim()};
+        if (new FormData(form).get('mode') === 'pdb-dcd') {
+          data.topology = await readFile(byId('topology').files[0], '.pdb', 4);
+          data.trajectory = await readFile(byId('trajectory').files[0], '.dcd', 12);
+        }
+        const job = await api('/api/jobs', data);
+        select(job.id, job);
+      } catch (error) {
+        showMessage('form-error', error.message);
+      } finally {
+        preview.disabled = false;
+      }
+    });
+
+    async function applyAction(action) {
+      if (!current || pendingAction) return;
+      const id = current.id;
+      setBusy(true);
+      showMessage('job-error', '');
+      try {
+        const job = await api(`/api/jobs/${id}/${action}`, {});
+        if (selected === id) showJob(job);
+        refresh();
+      } catch (error) {
+        if (selected === id) showMessage('job-error', error.message);
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    approve.addEventListener('click', () => applyAction('submit'));
+    cancel.addEventListener('click', () => applyAction('cancel'));
+    window.addEventListener('hashchange', () => {
+      if (hashId()) select(hashId());
+    });
+    selected = hashId();
+    refresh();
+  </script>
+</body>
+</html>

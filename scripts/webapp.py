@@ -1,0 +1,276 @@
+"""Loopback-only browser interface for local analysis jobs."""
+
+import argparse
+import base64
+import binascii
+import hmac
+import json
+import re
+import secrets
+import shutil
+import stat
+import sys
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Optional
+
+if __package__:
+    from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+else:
+    from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+
+
+HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+MAX_REQUEST_BYTES = 4 * ((MAX_TOPOLOGY_BYTES + 2) // 3 + (MAX_TRAJECTORY_BYTES + 2) // 3) + 4096
+JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|artifacts/([a-z.]+)))?")
+ARTIFACT_TYPES = {
+    "report.html": "text/html; charset=utf-8",
+    "metrics.csv": "text/csv; charset=utf-8",
+    "plot.png": "image/png",
+    "run.json": "application/json; charset=utf-8",
+}
+
+
+class RequestError(ValueError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def decode_upload(value: object, limit: int) -> bytes:
+    if not isinstance(value, str) or len(value) > 4 * ((limit + 2) // 3):
+        raise RequestError(413, "上传文件超过大小限制，或文件格式无效。")
+    try:
+        data = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise RequestError(400, "上传文件编码无效。") from error
+    if not data:
+        raise RequestError(400, "上传文件为空。")
+    if len(data) > limit:
+        raise RequestError(413, "上传文件超过大小限制。")
+    return data
+
+
+class LocalServer(ThreadingHTTPServer):
+    def __init__(self, port: int, store: JobStore, *, compute_host: bool, access_token: str | None):
+        if compute_host and not access_token:
+            raise ValueError("计算主机模式需要访问口令。")
+        self.store = store
+        self.compute_host = compute_host
+        self.authorization = (b"Basic " + base64.b64encode(f"bioagent:{access_token}".encode("ascii"))) if access_token else None
+        self.csrf_token = secrets.token_urlsafe(32)
+        self.template = Path(__file__).with_name("web_ui.html").read_text(encoding="utf-8")
+        super().__init__((HOST, port), Handler)
+        self.allowed_host = HOST if self.server_port == 80 else f"{HOST}:{self.server_port}"
+        self.origin = f"http://{self.allowed_host}"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: LocalServer
+    server_version = "BioAgent"
+    sys_version = ""
+
+    def setup(self):
+        self.request.settimeout(20)
+        super().setup()
+
+    def log_message(self, format, *args):
+        # The server is polled by the dashboard. Avoid recording requests and URLs.
+        pass
+
+    def _check_request(self, write: bool = False):
+        if self.headers.get_all("Host") != [self.server.allowed_host]:
+            raise RequestError(403, "请使用 BioAgent 启动时显示的本地地址。")
+        origin = self.headers.get_all("Origin")
+        if (origin is not None or write) and origin != [self.server.origin]:
+            raise RequestError(403, "此请求必须来自本地工作台。")
+        if self.server.authorization is not None:
+            credentials = self.headers.get_all("Authorization", [])
+            if len(credentials) != 1 or not hmac.compare_digest(credentials[0].encode("utf-8"), self.server.authorization):
+                raise RequestError(401, "请登录计算主机工作台。")
+        if write:
+            tokens = self.headers.get_all("X-BioAgent-CSRF", [])
+            if len(tokens) != 1 or not hmac.compare_digest(tokens[0].encode("utf-8"), self.server.csrf_token.encode("ascii")):
+                raise RequestError(403, "工作台已重新启动，请刷新页面后再试。")
+
+    def _headers(self, status: int, content_type: str, length: int, *, nonce: str = "", download: str = ""):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        if status == 401:
+            self.send_header("WWW-Authenticate", 'Basic realm="BioAgent Workbench", charset="UTF-8"')
+        policy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        if nonce:
+            policy += f"; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src 'self' data:; connect-src 'self'"
+        self.send_header("Content-Security-Policy", policy)
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
+        self.end_headers()
+
+    def _send(self, status: int, payload: bytes, mime: str, *, nonce: str = ""):
+        self._headers(status, mime, len(payload), nonce=nonce)
+        self.wfile.write(payload)
+
+    def _json(self, status: int, payload: dict):
+        self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _page(self):
+        nonce = secrets.token_urlsafe(24)
+        html = self.server.template.replace("__BIOAGENT_CSRF__", self.server.csrf_token)
+        html = html.replace("__BIOAGENT_CSP_NONCE__", nonce)
+        html = html.replace("__BIOAGENT_COMPUTE_HOST__", "true" if self.server.compute_host else "false")
+        self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", nonce=nonce)
+
+    def _read_json(self) -> dict:
+        if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Encoding"):
+            raise RequestError(400, "请发送标准 JSON 请求。")
+        if self.headers.get_content_type() != "application/json":
+            raise RequestError(415, "请发送 application/json 请求。")
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,8}", lengths[0]):
+            raise RequestError(411, "请求需要有效的长度。")
+        length = int(lengths[0])
+        if length > MAX_REQUEST_BYTES:
+            raise RequestError(413, "上传文件超过大小限制。")
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeError, ValueError, RecursionError) as error:
+            raise RequestError(400, "请求中的 JSON 无效。") from error
+        if not isinstance(payload, dict):
+            raise RequestError(400, "请求需要一个 JSON 对象。")
+        return payload
+
+    def _download(self, job_id: str, name: str):
+        if name not in ARTIFACT_TYPES:
+            raise RequestError(404, "结果文件不存在。")
+        path = self.server.store.artifact(job_id, name)
+        with path.open("rb") as download:
+            self._headers(200, ARTIFACT_TYPES[name], path.stat().st_size, download="" if name == "plot.png" else name)
+            shutil.copyfileobj(download, self.wfile)
+
+    def _get(self):
+        self._check_request()
+        if self.path == "/":
+            self._page()
+            return
+        if self.path == "/api/jobs":
+            self._json(200, {"jobs": self.server.store.list()})
+            return
+        match = JOB_ROUTE.fullmatch(self.path)
+        if match is None:
+            raise RequestError(404, "页面或任务不存在。")
+        job_id, action, artifact = match.groups()
+        try:
+            if artifact is not None:
+                self._download(job_id, artifact)
+            elif action is None:
+                self._json(200, self.server.store.get(job_id))
+            else:
+                raise RequestError(405, "此操作需要由工作台提交。")
+        except (JobError, FileNotFoundError) as error:
+            raise RequestError(404, "任务或结果文件不存在。") from error
+
+    def _post(self):
+        self._check_request(write=True)
+        if self.path == "/api/jobs":
+            payload = self._read_json()
+            if set(payload) not in ({"request"}, {"request", "topology", "trajectory"}) or not isinstance(payload["request"], str):
+                raise RequestError(400, "请输入分析需求。使用自己的数据时，请同时提供 PDB 和 DCD。")
+            job_args = {}
+            if "topology" in payload:
+                job_args["topology"] = decode_upload(payload["topology"], MAX_TOPOLOGY_BYTES)
+                job_args["trajectory"] = decode_upload(payload["trajectory"], MAX_TRAJECTORY_BYTES)
+            try:
+                created = self.server.store.create(payload["request"], **job_args)
+            except JobError as error:
+                raise RequestError(400, str(error)) from error
+            self._json(201, created)
+            return
+        match = JOB_ROUTE.fullmatch(self.path)
+        if match is None or match[2] not in ("submit", "cancel"):
+            raise RequestError(404, "操作不存在。")
+        if self._read_json():
+            raise RequestError(400, "此操作只需要任务编号。")
+        job_id, action, _ = match.groups()
+        if action == "submit" and not self.server.compute_host:
+            raise RequestError(403, "此工作台处于预览模式。请前往已配置的计算主机工作台确认执行。")
+        try:
+            if action == "submit":
+                job = self.server.store.submit(job_id)
+            else:
+                job = self.server.store.cancel(job_id)
+        except JobError as error:
+            raise RequestError(409, str(error)) from error
+        self._json(200, job)
+
+    def _serve(self, action):
+        try:
+            action()
+        except RequestError as error:
+            self._json(error.status, {"error": str(error)})
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+
+    def do_GET(self):
+        self._serve(self._get)
+
+    def do_POST(self):
+        self._serve(self._post)
+
+
+def make_server(port: int = DEFAULT_PORT, store: Optional[JobStore] = None, *,
+                compute_host: bool = False, access_token: str | None = None) -> LocalServer:
+    return LocalServer(port, store if store is not None else JobStore(), compute_host=compute_host, access_token=access_token)
+
+
+def read_access_token(path: Path) -> str:
+    path = path.expanduser()
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("访问口令须放在一个普通文件里。")
+    if sys.platform != "win32" and stat.S_IMODE(path.stat().st_mode) & 0o077:
+        raise ValueError("访问口令文件只能由当前账户读取，请检查文件权限。")
+    with path.open("rb") as stream:
+        token = stream.read(131).strip()
+    if not re.fullmatch(rb"[A-Za-z0-9_-]{32,128}", token):
+        raise ValueError("访问口令须为 32 至 128 位的 URL 安全随机字符。")
+    return token.decode("ascii")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="打开 BioAgent 本地分析工作台")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"本地端口，默认 {DEFAULT_PORT}；使用 0 自动分配")
+    parser.add_argument("--no-browser", action="store_true", help="只显示地址，不自动打开浏览器")
+    parser.add_argument("--compute-host", action="store_true", help="仅在指定计算主机上使用，启用任务执行")
+    parser.add_argument("--access-token-file", type=Path, help="保存工作台访问口令的文件，计算主机模式必需")
+    args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("端口须介于 0 到 65535")
+    if args.compute_host and args.access_token_file is None:
+        parser.error("计算主机模式请指定 --access-token-file")
+    try:
+        token = read_access_token(args.access_token_file) if args.access_token_file else None
+        server = make_server(args.port, compute_host=args.compute_host, access_token=token)
+    except (ValueError, OSError) as error:
+        print(f"无法启动 BioAgent 工作台：{error}", file=sys.stderr)
+        return 1
+    with server:
+        mode = "计算主机" if server.compute_host else "预览模式"
+        print(f"BioAgent {mode} {server.origin}/  ·  按 Ctrl+C 退出", flush=True)
+        if not args.no_browser:
+            threading.Thread(target=webbrowser.open, args=(server.origin + "/",), daemon=True).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,6 +4,10 @@
 
 本仓库依据 [Agent Skills 规范](https://agentskills.io/specification)编写，Skill 放在 `.agents/skills/`，软件的具体来源与安装方式放在 `catalog/`。支持读取该目录的终端智能体可以按需加载 Skill；其他智能体需要将这些 Skill 接入其自身的加载机制。Skill 是指令和工作流，需要宿主智能体提供命令执行能力。
 
+## 通过计算主机运行轨迹分析
+
+网页版和 MCP 共用一套任务记录。输入「分析这条教学轨迹，给我一份报告」，或在页面选取已经生成的 PDB 与 DCD，预览后确认。分析完成后可下载 HTML 报告、PNG 图、CSV 和运行记录。提交计算需要在指定计算主机上启用服务。使用者可以通过 SSH 转发打开网页。部署方式和示例见[远端轨迹分析](docs/REMOTE_ANALYSIS.md)。
+
 ## 当前范围
 
 | 流程 | 状态 | 首批软件 |

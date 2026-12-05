@@ -1,0 +1,327 @@
+"""Persistent local jobs for the reviewed, existing-trajectory workflow."""
+
+from __future__ import annotations
+
+from contextlib import closing, contextmanager, suppress
+from datetime import datetime, timezone
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from uuid import uuid4
+
+if __package__:
+    from . import trajectory as analysis
+else:
+    import trajectory as analysis
+
+
+JOB_ID = re.compile(r"[a-f0-9]{32}")
+ARTIFACTS = frozenset(analysis.OUTPUTS)
+MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
+MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
+HEARTBEAT_SECONDS = 5
+STALE_AFTER_SECONDS = 120
+logger = logging.getLogger(__name__)
+
+
+class JobError(ValueError):
+    """Invalid request, job ID, state transition, or unavailable artifact."""
+
+
+class _JobCancelled(Exception):
+    pass
+
+
+def _public_record(row: sqlite3.Row) -> dict:
+    result = {
+        field: row[field]
+        for field in ("id", "status", "request", "progress", "message")
+    }
+    for field in ("plan", "artifacts"):
+        result[field] = json.loads(row[field])
+    for field in ("created_at", "updated_at"):
+        result[field] = datetime.fromtimestamp(row[field], timezone.utc).isoformat()
+    return result
+
+
+class JobStore:
+    def __init__(self, root: Path | None = None):
+        if root is None:
+            configured = os.environ.get("BIOAGENT_JOBS_DIR")
+            root = Path(configured) if configured else Path.home() / ".bioagent-skills" / "jobs"
+        self.root = Path(root).expanduser().resolve()
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY, status TEXT NOT NULL, request TEXT NOT NULL,
+                    plan TEXT NOT NULL, progress INTEGER NOT NULL, message TEXT NOT NULL,
+                    artifacts TEXT NOT NULL, created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL, heartbeat_at REAL NOT NULL
+                )
+            """)
+
+    @contextmanager
+    def _connect(self):
+        with closing(sqlite3.connect(self.root / "jobs.sqlite3", timeout=10)) as db, db:
+            db.row_factory = sqlite3.Row
+            yield db
+
+    @staticmethod
+    def _row(db: sqlite3.Connection, job_id: str) -> sqlite3.Row:
+        if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+            raise JobError("任务编号无效。")
+        row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise JobError("找不到该任务。")
+        return row
+
+    def _directory(self, job_id: str) -> Path:
+        path = self.root / job_id
+        if path.is_symlink() or path.resolve() != path:
+            raise JobError("任务目录位置无效。")
+        return path
+
+    @staticmethod
+    def _artifact_path(directory: Path, name: str) -> Path:
+        if name not in ARTIFACTS:
+            raise JobError("找不到该结果文件。")
+        path = directory / name
+        if path.is_symlink() or path.resolve() != path or not path.is_file():
+            raise JobError("找不到该结果文件。")
+        return path
+
+    def create(self, request: str, *, topology: bytes | None = None,
+               trajectory: bytes | None = None) -> dict:
+        if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
+            raise JobError("请输入 1 至 500 个字符的轨迹分析需求。")
+        request = request.strip()
+        custom = topology is not None or trajectory is not None
+        if custom:
+            if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
+                raise JobError("请同时提供 PDB 拓扑和 DCD 轨迹文件。")
+            if not 0 < len(topology) <= MAX_TOPOLOGY_BYTES or not 0 < len(trajectory) <= MAX_TRAJECTORY_BYTES:
+                raise JobError("PDB 和 DCD 文件必须非空，上限分别为 4 MiB 和 12 MiB。")
+        try:
+            plan = analysis.prepare_plan(request, custom=custom)
+        except ValueError as error:
+            raise JobError(str(error)) from error
+
+        job_id = uuid4().hex
+        directory = self._directory(job_id)
+        directory.mkdir(mode=0o700)
+        try:
+            if custom:
+                (directory / "input.pdb").write_bytes(topology)
+                (directory / "input.dcd").write_bytes(trajectory)
+            now = time.time()
+            with self._connect() as db:
+                db.execute("""
+                    INSERT INTO jobs (id, status, request, plan, progress, message, artifacts,
+                                      created_at, updated_at, heartbeat_at)
+                    VALUES (?, 'pending', ?, ?, 0, ?, '[]', ?, ?, ?)
+                """, (job_id, request, json.dumps(plan, ensure_ascii=False),
+                      "请确认分析方案。", now, now, now))
+                record = _public_record(self._row(db, job_id))
+        except BaseException:
+            # This directory belongs to this failed creation attempt.
+            with suppress(OSError):
+                (directory / "input.pdb").unlink(missing_ok=True)
+                (directory / "input.dcd").unlink(missing_ok=True)
+                directory.rmdir()
+            raise
+        return record
+
+    @staticmethod
+    def _expire_workers(db: sqlite3.Connection) -> None:
+        now = time.time()
+        db.execute("""
+            UPDATE jobs SET
+                message = CASE WHEN status = 'cancelling' THEN ? ELSE ? END,
+                status = CASE WHEN status = 'cancelling' THEN 'cancelled' ELSE 'failed' END,
+                updated_at = ?
+            WHERE status IN ('queued', 'running', 'cancelling') AND heartbeat_at < ?
+        """, ("任务已取消。", "本机执行进程失去响应，请另开一项任务重试。", now,
+              now - STALE_AFTER_SECONDS))
+
+    def get(self, job_id: str) -> dict:
+        with self._connect() as db:
+            self._expire_workers(db)
+            return _public_record(self._row(db, job_id))
+
+    def list(self) -> list[dict]:
+        with self._connect() as db:
+            self._expire_workers(db)
+            rows = db.execute("SELECT * FROM jobs ORDER BY created_at DESC, id LIMIT 50")
+            return [_public_record(row) for row in rows]
+
+    def submit(self, job_id: str) -> dict:
+        if self.get(job_id)["status"] != "pending":
+            raise JobError("只有待确认的任务可以运行。")
+        try:
+            analysis.require_analysis_dependencies()
+        except ValueError as error:
+            raise JobError(str(error)) from error
+
+        now = time.time()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._expire_workers(db)
+            if db.execute("SELECT 1 FROM jobs WHERE status IN ('queued', 'running', 'cancelling') LIMIT 1").fetchone():
+                raise JobError("计算主机已有任务运行。请等该任务结束后再提交。")
+            result = db.execute("""
+                UPDATE jobs SET status = 'queued', message = ?, updated_at = ?, heartbeat_at = ?
+                WHERE id = ? AND status = 'pending'
+            """, ("任务已提交。", now, now, job_id))
+            if result.rowcount != 1:
+                raise JobError("只有待确认的任务可以运行。")
+
+        try:
+            self._launch(job_id)
+        except OSError:
+            logger.exception("Could not start the local analysis worker for %s", job_id)
+            self._close_unfinished(job_id, "无法启动本机执行进程，请另开一项任务重试。")
+        return self.get(job_id)
+
+    def _launch(self, job_id: str) -> None:
+        command = [sys.executable, "-E", str(Path(__file__).resolve()), "--worker", str(self.root), job_id]
+        options = (
+            {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+            if os.name == "nt" else {"start_new_session": True}
+        )
+        with (self._directory(job_id) / "worker.log").open("xb") as log:
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                cwd=self._directory(job_id), **options,
+            )
+        threading.Thread(target=self._watch_process, args=(job_id, process), daemon=True).start()
+
+    def _watch_process(self, job_id: str, process: subprocess.Popen) -> None:
+        process.wait()
+        try:
+            self._close_unfinished(job_id, "本机执行进程提前退出，请另开一项任务重试。")
+        except sqlite3.Error:
+            logger.exception("Could not record worker exit for %s", job_id)
+
+    def _close_unfinished(self, job_id: str, message: str) -> None:
+        with self._connect() as db:
+            db.execute("""
+                UPDATE jobs SET
+                    message = CASE WHEN status = 'cancelling' THEN ? ELSE ? END,
+                    status = CASE WHEN status = 'cancelling' THEN 'cancelled' ELSE 'failed' END,
+                    updated_at = ?
+                WHERE id = ? AND status IN ('queued', 'running', 'cancelling')
+            """, ("任务已取消。", message, time.time(), job_id))
+
+    def cancel(self, job_id: str) -> dict:
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._expire_workers(db)
+            row = self._row(db, job_id)
+            status = row["status"]
+            if status in ("cancelled", "cancelling"):
+                return _public_record(row)
+            if status in ("pending", "queued"):
+                next_status, message = "cancelled", "任务已取消。"
+            elif status == "running":
+                next_status, message = "cancelling", "正在停止任务。"
+            else:
+                raise JobError("该任务已经结束。")
+            db.execute("UPDATE jobs SET status = ?, message = ?, updated_at = ? WHERE id = ?",
+                       (next_status, message, time.time(), job_id))
+            return _public_record(self._row(db, job_id))
+
+    def artifact(self, job_id: str, name: str) -> Path:
+        record = self.get(job_id)
+        if record["status"] != "completed" or name not in record["artifacts"]:
+            raise JobError("找不到该结果文件。")
+        return self._artifact_path(self._directory(job_id), name)
+
+    def _heartbeat(self, job_id: str, stopped: threading.Event) -> None:
+        while not stopped.wait(HEARTBEAT_SECONDS):
+            try:
+                with self._connect() as db:
+                    db.execute("""
+                        UPDATE jobs SET heartbeat_at = ?
+                        WHERE id = ? AND status IN ('running', 'cancelling')
+                    """, (time.time(), job_id))
+            except sqlite3.Error:
+                logger.exception("Could not record worker heartbeat for %s", job_id)
+
+    def _progress(self, job_id: str, percent: int, message: str) -> None:
+        now = time.time()
+        with self._connect() as db:
+            updated = db.execute("""
+                UPDATE jobs SET progress = MAX(progress, ?), message = ?, updated_at = ?, heartbeat_at = ?
+                WHERE id = ? AND status = 'running'
+            """, (max(0, min(99, percent)), str(message)[:500], now, now, job_id))
+            if updated.rowcount != 1:
+                raise _JobCancelled
+
+    def _finish(self, job_id: str, status: str, message: str,
+                artifacts: list[str] | None = None) -> None:
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self._row(db, job_id)
+            if row["status"] not in ("running", "cancelling"):
+                return
+            if row["status"] == "cancelling":
+                status, message, artifacts = "cancelled", "任务已取消。", None
+            db.execute("""
+                UPDATE jobs SET status = ?, message = ?, progress = ?, artifacts = ?, updated_at = ?
+                WHERE id = ?
+            """, (status, message[:500], 100 if status == "completed" else row["progress"],
+                  json.dumps(artifacts or []), time.time(), job_id))
+
+    def _run_worker(self, job_id: str) -> None:
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self._row(db, job_id)
+            if row["status"] != "queued":
+                return
+            mode = json.loads(row["plan"])["input_mode"]
+            now = time.time()
+            db.execute("""
+                UPDATE jobs SET status = 'running', message = ?, updated_at = ?, heartbeat_at = ?
+                WHERE id = ?
+            """, ("正在加载轨迹。", now, now, job_id))
+
+        stopped = threading.Event()
+        thread = threading.Thread(target=self._heartbeat, args=(job_id, stopped), daemon=True)
+        thread.start()
+        try:
+            directory = self._directory(job_id)
+
+            def progress(percent: int, message: str) -> None:
+                self._progress(job_id, percent, message)
+
+            progress(1, "正在加载轨迹。")
+            artifacts = analysis.run_analysis(directory, mode, progress)
+            if len(artifacts) != len(ARTIFACTS) or set(artifacts) != ARTIFACTS:
+                raise RuntimeError("Analysis returned an unexpected result set")
+            for name in artifacts:
+                self._artifact_path(directory, name)
+            self._finish(job_id, "completed", "分析完成。", artifacts)
+        except _JobCancelled:
+            self._finish(job_id, "cancelled", "任务已取消。")
+        except analysis.TrajectoryError as error:
+            self._finish(job_id, "failed", str(error))
+        except Exception:
+            logger.exception("Unexpected analysis worker error for %s", job_id)
+            self._finish(job_id, "failed", "分析未完成，本机执行进程遇到了意外错误。")
+        finally:
+            stopped.set()
+            thread.join()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4 or sys.argv[1] != "--worker":
+        raise SystemExit("This is the internal local job worker.")
+    JobStore(Path(sys.argv[2]))._run_worker(sys.argv[3])
