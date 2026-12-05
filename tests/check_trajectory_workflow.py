@@ -6,9 +6,32 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import time
 
 from bioagent_skills.jobs import JobStore
+
+
+class SmokeJobStore(JobStore):
+    """Wait for child handles to close before deleting the disposable job directory."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.worker_exited = {}
+
+    def _launch(self, job_id):
+        self.worker_exited[job_id] = Event()
+        try:
+            super()._launch(job_id)
+        except OSError:
+            self.worker_exited[job_id].set()
+            raise
+
+    def _watch_process(self, job_id, process):
+        try:
+            super()._watch_process(job_id, process)
+        finally:
+            self.worker_exited[job_id].set()
 
 
 def run_and_inspect(store, plan, *, expected_frames, expected_atoms):
@@ -18,6 +41,12 @@ def run_and_inspect(store, plan, *, expected_frames, expected_atoms):
     while record["status"] in {"queued", "running"} and time.monotonic() < deadline:
         time.sleep(0.2)
         record = store.get(plan["id"])
+    if record["status"] != "completed":
+        log = store.root / plan["id"] / "worker.log"
+        if log.exists():
+            with log.open(encoding="utf-8", errors="replace") as stream:
+                print(stream.read(3000), flush=True)
+    assert store.worker_exited[plan["id"]].wait(15), "Background worker did not exit"
     assert record["status"] == "completed", record
     assert record["progress"] == 100, record
     assert set(record["artifacts"]) == {"report.html", "plot.png", "metrics.csv", "run.json"}, record
@@ -74,7 +103,7 @@ def main():
     parser.parse_args()
     with TemporaryDirectory(prefix="bioagent-trajectory-check-") as directory:
         root = Path(directory)
-        store = JobStore(root / "jobs")
+        store = SmokeJobStore(root / "jobs")
         check_demo(store)
         check_pdb_dcd(store, root)
     print("Trajectory jobs passed: demo and synthetic PDB/DCD, with verified reports and data.")
