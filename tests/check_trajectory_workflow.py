@@ -4,10 +4,12 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 import time
+import traceback
 
 from bioagent_skills.jobs import JobStore
 
@@ -45,7 +47,8 @@ def run_and_inspect(store, plan, *, expected_frames, expected_atoms):
         log = store.root / plan["id"] / "worker.log"
         if log.exists():
             with log.open(encoding="utf-8", errors="replace") as stream:
-                print(stream.read(3000), flush=True)
+                details = stream.read(1800)
+            raise AssertionError(f"Worker did not complete ({record['status']}): {record['message']}\n{details}")
     assert store.worker_exited[plan["id"]].wait(15), "Background worker did not exit"
     assert record["status"] == "completed", record
     assert record["progress"] == 100, record
@@ -110,4 +113,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            diagnostic = traceback.format_exc().strip()[-2600:]
+            diagnostic = diagnostic.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::error title=Trajectory smoke test::{diagnostic}", flush=True)
+        raise
