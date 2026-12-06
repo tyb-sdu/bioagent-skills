@@ -1,0 +1,22 @@
+{
+  "id": "scanpy",
+  "name": "Scanpy",
+  "summary": "Python workflows for exploratory single-cell expression analysis using AnnData.",
+  "tasks": ["single-cell-expression-analysis", "single-cell-expression-qc", "single-cell-clustering"],
+  "install": {
+    "kind": "python",
+    "platforms": ["linux", "macos", "windows"],
+    "automatic": false,
+    "steps": [
+      "Choose a Python version and installation channel supported by the selected Scanpy release. Set up a dedicated virtual environment or conda environment.",
+      "Follow the official installation page for the base Scanpy package. Install optional components only when the chosen analysis needs them, and verify that the selected neighbor-graph or clustering packages resolve on your platform."
+    ],
+    "verify_note": "Import scanpy and anndata in the dedicated Python environment and record both versions; optional capabilities have separate dependencies."
+  },
+  "verify": {"argv": []},
+  "notes": ["Scanpy works with per-cell observations and their metadata. Keep raw counts and transformed data in distinguishable layers and document the sample and batch structure."],
+  "sources": [
+    {"type": "installation", "url": "https://scanpy.readthedocs.io/en/stable/installation.html"},
+    {"type": "paper", "url": "https://doi.org/10.1186/s13059-017-1382-0"}
+  ]
+}

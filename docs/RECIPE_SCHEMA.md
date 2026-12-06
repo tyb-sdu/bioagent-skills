@@ -9,7 +9,7 @@ Required fields:
 | `id`, `name`, `summary` | Stable identifier and human-facing description |
 | `aliases` | Optional reviewed software names used for exact-name routing, e.g. Vina |
 | `tasks` | Research tasks that justify offering this tool |
-| `install.kind` | `conda`, `python`, `binary`, `source`, `container`, `model-data`, or `restricted` |
+| `install.kind` | `conda`, `python`, `r`, `binary`, `source`, `container`, `model-data`, or `restricted`. `r` records CRAN or Bioconductor guidance. |
 | `install.platforms` | Explicitly reviewed subset of `linux`, `macos`, `windows` |
 | `install.architectures` | Per-platform reviewed native CPU architectures; required for automatic recipes |
 | `install.min_python` | Minimum interpreter version for automatic PyPI recipes |

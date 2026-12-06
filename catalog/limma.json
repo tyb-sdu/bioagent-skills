@@ -1,0 +1,22 @@
+{
+  "id": "limma",
+  "name": "limma",
+  "summary": "Linear models for expression data, including the voom workflow for RNA-seq counts.",
+  "tasks": ["bulk-rnaseq-differential-expression", "bulk-expression-analysis", "microarray-differential-expression"],
+  "install": {
+    "kind": "r",
+    "platforms": ["linux", "macos", "windows"],
+    "automatic": false,
+    "steps": [
+      "Choose an R version matched to a supported Bioconductor release. Use a dedicated project library.",
+      "In R, follow the selected Bioconductor release instructions and install limma with BiocManager::install('limma'). Review upgrades and distinguish the core package from optional dependencies used by a specific workflow."
+    ],
+    "verify_note": "Check library(limma) and packageVersion('limma') in the intended project environment."
+  },
+  "verify": {"argv": []},
+  "notes": ["The input and transformation depend on the assay and statistical design. Record the analysis method, design matrix, contrast and software versions separately."],
+  "sources": [
+    {"type": "installation", "url": "https://bioconductor.org/packages/release/bioc/html/limma.html"},
+    {"type": "paper", "url": "https://doi.org/10.1093/nar/gkv007"}
+  ]
+}

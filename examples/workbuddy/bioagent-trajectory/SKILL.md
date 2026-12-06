@@ -1,12 +1,15 @@
 ---
 name: bioagent-trajectory
-description: 使用 BioAgent 连接器在指定计算主机运行内置教学轨迹的 RMSD 与几何回转半径分析，并在聊天中查询任务和报告。适用于已有轨迹分析的教学试跑或查看 BioAgent 任务。
+description: 用 BioAgent 在指定主机提交教学轨迹分析或表达计数矩阵质控，查询任务结果，或查阅转录组软件安装指引。
 ---
 
-# BioAgent 轨迹分析
+# BioAgent 分析与软件指引
 
-调用已连接的 BioAgent MCP 工具。用户说「运行教学轨迹分析」时，先用 `prepare_trajectory_analysis` 生成内置示例计划，再用 `submit_teaching_analysis` 提交返回的 `job_id`。仅查询、查看计划或询问功能时，调用相应的读取或计划工具。提交工具不在列表里时，给出计划中的 `review_url` 供用户在网页上确认。
+调用已连接的 BioAgent MCP 工具。先按请求选择入口：
 
-用 `get_job` 按任务编号查询。提交后若仍在排队或运行，告知任务编号和实际状态。完成后用 `summary` 里的计算主机、帧数、原子数和带 Å 单位的数值报告结果，有可访问的结果链接再提供下载入口。以工具返回的状态和数值为准。
+- 教学轨迹用 `prepare_trajectory_analysis`。教学表达计数质控用 `prepare_expression_qc`。用户要求运行时，用 `submit_teaching_analysis` 提交计划返回的 `job_id`。提交工具不可用时提供 `review_url`。
+- 用 `find_transcriptomics_tools` 查看软件用途和安装指引。只查询能力或安装方案时，调用读取工具。任务目录以 `list_workflows` 返回为准。
 
-自带 PDB 与 DCD 的请求走 BioAgent 网页的数据选择流程。用户未指定教学样例，也没有提供可用输入时，先问清轨迹来源。分子对接、新建模拟和任意命令不属于这个工作流。
+以后用 `get_job` 查询同一编号。正在排队或运行时报告实际状态和编号。完成后按 `summary` 报告计算主机和结果。轨迹指标用 Å，表达质控用样本数、特征数和原始计数总量。以工具返回为准。
+
+自带表达计数 TSV 或 PDB/DCD 时，请用户到网页选择并确认文件。输入来源不明确时先问清楚。目录里的差异表达、单细胞分析和富集工具当前提供安装指引。

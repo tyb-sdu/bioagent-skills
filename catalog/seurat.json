@@ -1,0 +1,23 @@
+{
+  "id": "seurat",
+  "name": "Seurat",
+  "summary": "R toolkit for exploratory single-cell expression analysis, visualization and integration.",
+  "tasks": ["single-cell-expression-analysis", "single-cell-expression-qc", "single-cell-clustering", "single-cell-expression-integration"],
+  "install": {
+    "kind": "r",
+    "platforms": ["linux", "macos", "windows"],
+    "automatic": false,
+    "steps": [
+      "Check the official Seurat installation page and the selected version's R and package requirements. Set up a dedicated R project library.",
+      "Install the stable CRAN package with install.packages('Seurat') in that library. Treat optional packages, reference datasets and development builds as separate decisions."
+    ],
+    "verify_note": "Load library(Seurat) and record packageVersion('Seurat') and packageVersion('SeuratObject'). Confirm file compatibility for objects from older versions."
+  },
+  "verify": {"argv": []},
+  "notes": ["Integration, cluster discovery and marker interpretation need separate review. Projects should retain their count data and sample metadata."],
+  "sources": [
+    {"type": "installation", "url": "https://satijalab.org/seurat/articles/install"},
+    {"type": "package", "url": "https://cran.r-project.org/package=Seurat"},
+    {"type": "paper", "url": "https://doi.org/10.1016/j.cell.2021.04.048"}
+  ]
+}

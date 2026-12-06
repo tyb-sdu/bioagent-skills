@@ -1,6 +1,6 @@
-# 远端轨迹分析
+# 远端生物数据分析
 
-BioAgent 可以在计算主机上分析已有轨迹。使用者通过本机浏览器或 MCP 查看同一批任务。轨迹分析用 CPU，可运行在装有 GPU 的服务器上。
+BioAgent 可以在指定计算主机上分析已有轨迹和表达计数矩阵。浏览器与 MCP 共用任务记录。两个流程均使用 CPU。
 
 ## 启动计算主机
 
@@ -10,7 +10,7 @@ Linux
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install --only-binary=:all: '.[trajectory]'
+.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression]'
 umask 077
 .venv/bin/python -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .venv/bin/bioagent-web --compute-host --no-browser --access-token-file "$HOME/.bioagent-web-token"
@@ -20,7 +20,7 @@ Windows PowerShell
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory]"
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory,expression]"
 .\.venv\Scripts\python.exe -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .\.venv\Scripts\bioagent-web.exe --compute-host --no-browser --access-token-file "$env:USERPROFILE\.bioagent-web-token"
 ```
@@ -37,19 +37,30 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 bioagent-50
 
 打开 [本机入口](http://127.0.0.1:8765/)，浏览器提示登录时使用 `bioagent` 和口令文件里的值。先用内置教学坐标检查从提交到下载的流程。使用已有轨迹时，选取与 DCD 的原子数、原子排序均一致的单模型 PDB。文件通过 SSH 转发到计算主机。首版允许 PDB 至多 4 MiB、DCD 至多 12 MiB，3–20,000 个原子、2–1,000 帧。进入分析前应已处理周期边界并保证分子完整。分析按全部原子等权计算，逐帧对齐第一帧后取 RMSD，并报告几何回转半径。报告的横轴是帧编号。 [MDAnalysis DCD 格式说明](https://docs.mdanalysis.org/2.10.0/documentation_pages/coordinates/DCD.html)
 
+选择「表达计数矩阵质控」可使用教学矩阵，也可以上传去标识化的 UTF-8 TSV。首列为 `feature_id`，后续各列是一份样本。输入原始非负整数计数。上限为 4 MiB、64 个样本、50,000 个特征以及 100 万个计数。每份输入至少有两个样本、两个特征。
+
+```tsv
+feature_id	Sample_1	Sample_2
+Gene_A	12	5
+Gene_B	0	8
+Gene_C	3	10
+```
+
+报告包含每样本总计数、非零特征数和零值比例，以及基于 `log1p(CPM)` 的 Pearson 样本相关图和完整相关矩阵 CSV。零总计数或归一化后恒定的样本以灰色显示未定义相关系数，在表中记为 `NA`。这项流程用于初步质量检查。 [NumPy Pearson 相关](https://numpy.org/doc/stable/reference/generated/numpy.corrcoef.html) · [DESeq2 包文档](https://bioconductor.org/packages/release/bioc/html/DESeq2.html)
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
 
-默认的 MCP 可列出能力、创建待确认的教学分析计划和查询任务。计划可以用网页入口确认，完成后可在聊天里查看结果摘要。
+默认的 MCP 可列出能力、创建待确认的教学分析计划和查询任务。可在网页确认计划，完成后在聊天查看教学任务摘要。`find_transcriptomics_tools` 提供 DESeq2、limma、Scanpy、Seurat 和 GSEApy 的安装指引。实际安装仍在选定的运行环境里按各自的指引完成。
 
 ### 在腾讯 WorkBuddy 桌面端执行教学任务
 
 WorkBuddy 的自定义连接器可以用 `stdio` 启动 `ssh.exe`。SSH 将 MCP 消息传给 5090 上的 BioAgent，任务和结果都存在计算主机上。WorkBuddy 可在对话里提交教学任务并查询完成状态和摘要。下载文件时打开网页，并保持前面的 SSH 端口转发。 [WorkBuddy 连接器规范](https://open.workbuddy.cn/docs/connector)
 
-1. 在 5090 的项目环境中安装 MCP 和轨迹分析依赖。在计算主机项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,mcp]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
+1. 在 5090 的项目环境中安装 MCP 和分析依赖。在计算主机项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,mcp]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
 2. 在用户电脑上配置 SSH 别名 `bioagent-5090`。如果走公司已有的本机转发，让别名指向该转发地址和端口。经独立渠道核对主机指纹，并为有权访问服务器的用户配置 SSH 密钥或代理。用 `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -T bioagent-5090 hostname` 检查该别名能无交互登录，输出应为计算主机名。私钥、密码留在各自的认证渠道。
 3. 在 WorkBuddy 依次打开「专家 · 技能 · 连接器」→「连接器」→「自定义连接器」→「添加 MCP」。在 `mcpServers` 中加入[连接器示例](../examples/workbuddy/mcp.example.json)中的 `bioagent-5090` 条目，把 `/home/bioagent/app/.venv/bin/bioagent-mcp` 换成实际绝对路径。示例给出 Windows OpenSSH 的标准路径，如果系统位置不同也应替换。保存并完成 WorkBuddy 的信任确认。 [腾讯桌面端配置指引](https://docs.ardot.tencent.com/ardot-mcp/ide-integration.html#workbuddy)
 4. 当计算主机管理员授权对话内提交教学任务时，保留示例末尾的 `--allow-teaching-submit 5090` 两个参数，其中 `5090` 要与上一步核对的主机名一致。移除这两个参数即可采用默认的网页确认流程。可选[配套 Skill](../examples/workbuddy/bioagent-trajectory/SKILL.md)用于提示 WorkBuddy 如何使用工具。WorkBuddy 版本和企业策略可能影响能否使用自定义连接器。
 
-配置后用新对话输入「请在 5090 上运行内置教学轨迹分析，给我任务编号和结果摘要」。连接器启用聊天提交时应先创建教学计划，再调用 `submit_teaching_analysis` 提交；状态和结果可用同一任务编号查询。已有的自带 PDB/DCD 仍从网页选择和提交。这份配置基于腾讯的自定义 MCP 规范，实际可用性以所用客户端显示工具并成功执行为准。
+配置后可试「在 5090 上运行教学表达计数矩阵质控，并给出结果摘要」「运行内置教学轨迹分析」或「告诉我如何安装 Scanpy」。执行任务会先生成教学计划，再用 `submit_teaching_analysis` 提交。自带 TSV 和 PDB/DCD 从网页选择并提交。使用已有连接器时，重新连接以刷新工具列表。客户端显示工具后可用教学任务验收。 [WorkBuddy Skill 上传说明](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market#上传技能)

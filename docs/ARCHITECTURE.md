@@ -1,6 +1,6 @@
 # BioAgent architecture
 
-The installation CLI runs on the user's chosen machine. The trajectory analysis
+The installation CLI runs on the user's chosen machine. The analysis
 workbench can run on a designated compute host, with browser and MCP access over
 SSH. See [the compute-host setup](REMOTE_ANALYSIS.md).
 
@@ -30,13 +30,13 @@ request, and noninteractive `--apply` is disabled.
 
 Automatic installation is intentionally narrower than task recognition. As of
 this release, 26 reviewed conda/PyPI recipes can be applied to fresh isolated
-environments on their reviewed targets; the other 37 are guidance-only because of weights, licenses,
-platform artifacts, or unverified dependency resolution. A successful import
+environments on their reviewed targets. The other 42 have installation guides
+for their stated platforms. A successful import
 or `--help` is an installation smoke test, not evidence that scientific results
 are valid. The local model's classification may be wrong, so users must inspect
 the displayed plan and sources before confirming an install.
 
-The single-turn terminal agent, 63 recipes, and 10 Skills are installable as a
+The single-turn terminal agent, 68 recipes, and 10 installation Skills are installable as a
 Python wheel. `bioagent skills export --to <path>/skills`
 previews copying Skills to a user-chosen discovery path; `--apply` performs the
 copy and refuses any name collision. Wheel installation does not automatically
@@ -63,12 +63,14 @@ command. Receipt commands are never replayed, and installation authorization
 does not authorize scientific computation. These are installation-handoff
 helpers, not a general job runner.
 
-## Trajectory analysis
+## Analysis workflows
 
 `bioagent-web` binds to the compute host's loopback interface. On a compute
 host, authenticated users create and review a plan before submitting it. The
 web application writes the plan and status to SQLite and starts a separate
 worker. A job store runs at most one active job at a time, and workers cap
 the main numerical thread pools at one. The worker records results as HTML,
-PNG, CSV, and JSON. `bioagent-mcp` reads the same job store and creates pending
-demo plans for the browser to review.
+PNG, CSV, and JSON. A fixed workflow ID selects trajectory geometry or expression
+count-matrix QC. `bioagent-mcp` reads the same job store and creates teaching
+plans. On the opted-in compute host it can submit plans that use built-in data.
+The web interface accepts and approves user-provided inputs.

@@ -36,12 +36,13 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
 
                 def analyze(job_dir, mode, progress):
                     self.assertEqual(mode, "demo")
-                    for artifact in jobs.ARTIFACTS:
+                    for artifact in jobs.analysis.OUTPUTS:
                         (job_dir / artifact).touch()
                     (job_dir / "run.json").write_text(json.dumps({
-                        "input_mode": "demo", "compute_host": "5090", "frames": 60, "atoms": 6, "summary": expected,
+                        "workflow": "trajectory-geometry", "input_mode": "demo", "compute_host": "5090",
+                        "frames": 60, "atoms": 6, "summary": expected,
                     }), encoding="utf-8")
-                    return list(jobs.ARTIFACTS)
+                    return list(jobs.analysis.OUTPUTS)
 
                 with patch.object(jobs.analysis, "run_analysis", side_effect=analyze):
                     store._run_worker(job["id"])
@@ -66,10 +67,15 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
         async with connection as client:
             listing = await client.list_tools()
             self.assertEqual({tool.name for tool in listing.tools}, {
-                "list_workflows", "prepare_trajectory_analysis", "list_jobs", "get_job",
+                "list_workflows", "prepare_trajectory_analysis", "prepare_expression_qc",
+                "find_transcriptomics_tools", "list_jobs", "get_job",
             })
             workflow = await client.call_tool("list_workflows")
             self.assertEqual(workflow.structured_content["workflows"][0]["id"], "trajectory-geometry")
+            self.assertEqual(workflow.structured_content["workflows"][1]["id"], "expression-matrix-qc")
+            guidance = await client.call_tool("find_transcriptomics_tools", {"software_id": "DESeq2"})
+            self.assertFalse(guidance.structured_content["software"][0]["recipe"]["automatic"])
+            self.assertTrue((await client.call_tool("find_transcriptomics_tools", {"software_id": "not-a-reviewed-entry"})).is_error)
             result = await client.call_tool("prepare_trajectory_analysis", {"request": "分析这条教学轨迹"})
             job = result.structured_content
             self.assertEqual(job["status"], "pending")

@@ -24,10 +24,10 @@
     *, *::before, *::after { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { margin: 0; background: var(--paper); color: var(--text); font-family: var(--sans); line-height: 1.6; }
-    button, input, textarea { font: inherit; }
+    button, input, textarea, select { font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: wait; opacity: .62; }
-    button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible {
+    button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible {
       outline: 3px solid #428269; outline-offset: 3px;
     }
     .top { background: var(--deep); color: #f7fbf1; }
@@ -48,6 +48,7 @@
     .section-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; margin: 0 0 18px; }
     .sub, .help { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
     .fieldset { border: 0; padding: 0; margin: 0 0 19px; min-width: 0; }
+    .workflow { display: block; width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-bottom: 18px; }
     legend, .label { padding: 0; font-size: 14px; margin-bottom: 7px; color: var(--text); font-weight: 660; }
     .label { display: block; }
     .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
@@ -124,8 +125,8 @@
   </header>
   <main>
     <div class="heading">
-      <h1>轨迹分析</h1>
-      <p>从已有轨迹生成 RMSD 和几何回转半径报告。可以先用教学数据体验。</p>
+      <h1>生物数据分析</h1>
+      <p>分析已有轨迹或表达计数矩阵，下载图表和报告。两项任务都提供教学数据。</p>
     </div>
     <p id="connection-error" class="notice error" role="alert" hidden></p>
     <div class="grid">
@@ -134,21 +135,31 @@
           <h2 class="title" id="new-title">新建分析</h2>
         </header>
         <form id="new-job">
+          <label class="label" for="workflow">分析项目</label>
+          <select class="workflow" name="workflow" id="workflow">
+            <option value="trajectory-geometry">轨迹几何分析</option>
+            <option value="expression-matrix-qc">表达计数矩阵质控</option>
+          </select>
           <fieldset class="fieldset">
-            <legend>轨迹来源</legend>
+            <legend>数据来源</legend>
             <div class="choices">
-              <label class="choice"><input type="radio" name="mode" value="demo" checked><span><strong>教学示例</strong><small>内置坐标，直接试用</small></span></label>
-              <label class="choice"><input type="radio" name="mode" value="pdb-dcd"><span><strong>本机文件</strong><small>使用已有 PDB 和 DCD</small></span></label>
+              <label class="choice"><input type="radio" name="mode" value="demo" checked><span><strong>教学示例</strong><small>使用内置数据</small></span></label>
+              <label class="choice"><input type="radio" name="mode" value="custom"><span><strong>本机文件</strong><small id="custom-format">使用已有 PDB 和 DCD</small></span></label>
             </div>
           </fieldset>
           <div class="files" id="local-files" hidden>
             <label for="topology">PDB 拓扑 <span class="help">（最多 4 MiB）</span><input id="topology" type="file" accept=".pdb"></label>
             <label for="trajectory">DCD 轨迹 <span class="help">（最多 12 MiB）</span><input id="trajectory" type="file" accept=".dcd"></label>
-            <p class="help" id="file-note">两份文件的原子数量和顺序须一致。</p>
+            <p class="help">两份文件的原子数量和顺序须一致。</p>
           </div>
+          <div class="files" id="matrix-file" hidden>
+            <label for="matrix">表达计数 TSV <span class="help">（最多 4 MiB）</span><input id="matrix" type="file" accept=".tsv"></label>
+            <p class="help">使用 UTF-8 编码。首列为 feature_id，后续每列为一个样本，数值为原始非负整数计数。</p>
+          </div>
+          <p id="file-note" class="help" hidden>所选文件会发送到当前工作台所在的计算主机。</p>
           <label class="label" for="job-request">分析需求</label>
           <textarea id="job-request" maxlength="400" required>分析示例轨迹</textarea>
-          <p class="help">可用中文或英文描述。此工作台支持已有轨迹的几何分析。</p>
+          <p class="help">可用中文或英文描述。</p>
           <div class="form-footer">
             <button id="preview" class="button primary" type="submit">查看分析计划</button>
           </div>
@@ -186,7 +197,7 @@
               <button id="cancel" type="button" class="button secondary">取消任务</button>
             </div>
             <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
-            <img id="result-plot" class="plot" alt="每帧 RMSD 和几何回转半径曲线" hidden>
+            <img id="result-plot" class="plot" alt="分析结果图" hidden>
             <p id="limitations" class="help" hidden></p>
           </div>
           <p id="job-error" class="notice error" role="alert" hidden></p>
@@ -212,9 +223,14 @@
       cancelled: '已取消', completed: '已完成', failed: '失败',
     };
     const artifacts = {
-      'report.html': 'HTML 报告', 'metrics.csv': 'CSV 指标', 'plot.png': 'PNG 图', 'run.json': '运行记录',
+      'report.html': 'HTML 报告', 'metrics.csv': 'CSV 指标', 'similarity.csv': 'CSV 相关矩阵',
+      'plot.png': 'PNG 图', 'run.json': '运行记录',
     };
-    const suggestions = {demo: '分析示例轨迹', 'pdb-dcd': '分析这条轨迹'};
+    const workflows = {
+      'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
+      'expression-matrix-qc': {demo: '质控这份教学表达计数矩阵', custom: '质控这份表达计数矩阵', format: '使用表达计数 TSV'},
+    };
+    const suggestedRequests = Object.values(workflows).flatMap(({demo, custom}) => [demo, custom]);
     const form = byId('new-job');
     const field = byId('job-request');
     const preview = byId('preview');
@@ -230,7 +246,6 @@
     let resultSignature = '';
     if (computeHost) {
       byId('workbench-mode').textContent = '计算主机工作台';
-      byId('file-note').textContent += ' 选中的文件会发送到当前工作台所在的计算主机。';
     }
 
     function showMessage(id, message) {
@@ -299,8 +314,8 @@
       if (badge.textContent !== (statusLabels[state] || '状态未知')) badge.textContent = statusLabels[state] || '状态未知';
       byId('selected-request').textContent = job.request;
       byId('analysis-title').textContent = plan.title;
-      byId('input-summary').textContent = plan.input_summary || (plan.input_mode === 'demo' ? '教学示例' : '本机 PDB 和 DCD');
-      byId('engine').textContent = [plan.engine, '计算主机 CPU'].filter(Boolean).join(' · ');
+      byId('input-summary').textContent = plan.input_summary || (plan.input_mode === 'demo' ? '教学示例' : '自带文件');
+      byId('engine').textContent = [plan.engine, plan.compute || '计算主机 CPU'].filter(Boolean).join(' · ');
       byId('planned-outputs').textContent = plan.outputs.map((file) => artifacts[file] || file).join('、');
       showMessage('method', plan.method || '');
       showMessage('limitations', plan.limitations || '');
@@ -402,12 +417,20 @@
       });
     }
 
-    form.addEventListener('change', (event) => {
-      if (event.target.name !== 'mode') return;
-      const mode = event.target.value;
-      byId('local-files').hidden = mode === 'demo';
-      if (!field.value.trim() || Object.values(suggestions).includes(field.value.trim())) field.value = suggestions[mode];
+    function updateInput() {
+      const mode = form.elements.mode.value;
+      const workflow = byId('workflow').value;
+      const expression = workflow === 'expression-matrix-qc';
+      byId('local-files').hidden = mode !== 'custom' || expression;
+      byId('matrix-file').hidden = mode !== 'custom' || !expression;
+      byId('file-note').hidden = mode !== 'custom' || !computeHost;
+      byId('custom-format').textContent = workflows[workflow].format;
+      if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
       showMessage('form-error', '');
+    }
+
+    form.addEventListener('change', (event) => {
+      if (['mode', 'workflow'].includes(event.target.name)) updateInput();
     });
 
     form.addEventListener('submit', async (event) => {
@@ -416,10 +439,17 @@
       preview.disabled = true;
       showMessage('form-error', '');
       try {
-        const data = {request: field.value.trim()};
-        if (new FormData(form).get('mode') === 'pdb-dcd') {
-          data.topology = await readFile(byId('topology').files[0], '.pdb', 4);
-          data.trajectory = await readFile(byId('trajectory').files[0], '.dcd', 12);
+        const workflow = byId('workflow').value;
+        const data = {request: field.value.trim(), workflow};
+        if (form.elements.mode.value === 'custom') {
+          if (workflow === 'expression-matrix-qc') {
+            data.matrix = await readFile(byId('matrix').files[0], '.tsv', 4);
+          } else {
+            const topology = byId('topology').files[0];
+            const trajectory = byId('trajectory').files[0];
+            data.topology = await readFile(topology, '.pdb', 4);
+            data.trajectory = await readFile(trajectory, '.dcd', 12);
+          }
         }
         const job = await api('/api/jobs', data);
         select(job.id, job);
@@ -452,6 +482,7 @@
       if (hashId()) select(hashId());
     });
     selected = hashId();
+    updateInput();
     refresh();
   </script>
 </body>

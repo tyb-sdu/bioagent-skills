@@ -1,0 +1,23 @@
+{
+  "id": "deseq2",
+  "name": "DESeq2",
+  "summary": "Negative-binomial differential expression for bulk RNA-seq count tables.",
+  "tasks": ["bulk-rnaseq-differential-expression", "bulk-expression-analysis"],
+  "install": {
+    "kind": "r",
+    "platforms": ["linux", "macos", "windows"],
+    "automatic": false,
+    "steps": [
+      "Select a supported R and Bioconductor release pair and a dedicated project library. Use the Bioconductor package page for the appropriate release.",
+      "In that R environment, install BiocManager from CRAN if needed, then use BiocManager::install('DESeq2'). Review dependency changes before accepting upgrades."
+    ],
+    "verify_note": "In the selected library, call library(DESeq2) and packageVersion('DESeq2'); record the R and Bioconductor releases."
+  },
+  "verify": {"argv": []},
+  "notes": ["A count model needs suitable raw count input and a reviewed design; log counts and TPM are not interchangeable with counts. An installation check does not validate a differential-expression analysis."],
+  "sources": [
+    {"type": "installation", "url": "https://bioconductor.org/packages/release/bioc/html/DESeq2.html"},
+    {"type": "documentation", "url": "https://www.bioconductor.org/install/"},
+    {"type": "paper", "url": "https://doi.org/10.1186/s13059-014-0550-8"}
+  ]
+}

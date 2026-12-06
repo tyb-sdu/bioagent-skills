@@ -4,11 +4,11 @@
 
 本仓库依据 [Agent Skills 规范](https://agentskills.io/specification)编写，Skill 放在 `.agents/skills/`，软件的具体来源与安装方式放在 `catalog/`。支持读取该目录的终端智能体可以按需加载 Skill；其他智能体需要将这些 Skill 接入其自身的加载机制。Skill 是指令和工作流，需要宿主智能体提供命令执行能力。
 
-## 通过计算主机运行轨迹分析
+## 通过计算主机执行分析
 
-网页版和 MCP 共用一套任务记录。输入「分析这条教学轨迹，给我一份报告」，或在页面选取已经生成的 PDB 与 DCD，预览后确认。分析完成后可下载 HTML 报告、PNG 图、CSV 和运行记录。提交计算需要在指定计算主机上启用服务。使用者可以通过 SSH 转发打开网页。部署方式和示例见[远端轨迹分析](docs/REMOTE_ANALYSIS.md)。
+网页版和 MCP 共用任务记录，支持已有轨迹的几何分析和表达计数矩阵质控。两种流程均提供内置教学示例，网页也可选择自己的 PDB/DCD 或表达计数 TSV，预览和确认后由计算主机运行。结果可下载为 HTML 报告、PNG 图、CSV 和运行记录。 [远端部署和输入格式](docs/REMOTE_ANALYSIS.md)
 
-腾讯 WorkBuddy 可将 BioAgent 加为自定义 MCP 连接器。计算主机显式开放教学示例后，用户可在 WorkBuddy 对话里提交示例任务并查看数值摘要。 [配置示例](examples/workbuddy/mcp.example.json) · [可选教学轨迹 Skill](examples/workbuddy/bioagent-trajectory/SKILL.md)
+腾讯 WorkBuddy 可将 BioAgent 加为自定义 MCP 连接器。可在对话中查阅转录组软件安装指引。在计算主机开放教学任务后，可直接提交示例并查询数值摘要。 [生信能力清单](docs/BIOINFORMATICS.md) · [配置示例](examples/workbuddy/mcp.example.json) · [可选 WorkBuddy Skill](examples/workbuddy/bioagent-trajectory/SKILL.md)
 
 ## 当前范围
 
@@ -38,7 +38,7 @@ python -m venv .venv
 .\.venv\Scripts\bioagent.exe --help
 ```
 
-Linux/macOS 将 `.venv\Scripts\` 换成 `.venv/bin/`。终端命令、63 个配方和 10 个 Skill 会进入虚拟环境，不依赖运行时所在目录；安装 Python 包**不会自动把 Skill 注册到其他智能体**。不安装 Python 包也可以直接运行下面的 `python scripts/...` 命令。
+Linux/macOS 将 `.venv\Scripts\` 换成 `.venv/bin/`。终端命令、68 个配方和 10 个安装 Skill 会进入虚拟环境，不依赖运行时所在目录；安装 Python 包**不会自动把 Skill 注册到其他智能体**。不安装 Python 包也可以直接运行下面的 `python scripts/...` 命令。
 
 要把 Skill 放进另一个支持 Agent Skills 的项目，先查明该智能体的 Skill 发现目录，再显式导出。例如在 Windows PowerShell 中：
 
@@ -64,7 +64,7 @@ python scripts/bioinstall.py status openmm
 python scripts/bioinstall.py usage openmm
 ```
 
-`coverage` 从实际仓库内容计算数量，当前是 **10 个通用流程 Skill、63 款软件配方、79 类任务标签**，其中 26 款具有自动安装路径，37 款仅有安装引导；不同平台能否自动安装还要看 `plan` 的检查结果。一个 Skill 可以处理多款软件，因此 Skill 数不等于软件数。按科研领域查看全部软件见[覆盖矩阵](docs/COVERAGE.md)。26 款自动配方的全部已声明操作系统路线在 [72 项一次性安装测试](https://github.com/tyb-sdu/bioagent-skills/actions/runs/36392762085)中通过；其中 pdb-tools 在 Linux、Windows、macOS 均通过，ProDy 的 macOS 路线使用 Intel x86_64 运行器，原生 Windows 不在自动范围内。架构、GPU、科学结果及未来依赖变化仍需单独验证，详见[测试边界](docs/INSTALL_TESTING.md)。
+`coverage` 从实际仓库内容计算数量，当前是 **10 个安装流程 Skill、68 款软件配方、88 类任务标签**。其中 26 款具有自动安装路径，42 款提供安装引导。不同平台的安装前提见 `plan`，分领域清单见[覆盖矩阵](docs/COVERAGE.md)。26 款自动配方的已声明操作系统路线在 [72 项一次性安装测试](https://github.com/tyb-sdu/bioagent-skills/actions/runs/36392762085)中通过。ProDy 的 macOS 测试使用 Intel x86_64。测试范围见[安装验收说明](docs/INSTALL_TESTING.md)。
 
 新增 pdb-tools 的本机 PDB 文件编辑自动路线，以及 Phenix、Coot 的冷冻电镜模型构建/修整引导。Phenix 的下载权限和许可由用户自行办理；Coot 的 GUI 和平台包需在目标机检查。两者都不会由 `install --apply` 自动执行。
 

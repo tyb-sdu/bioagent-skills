@@ -27,7 +27,7 @@ SKILL_DOCS = resources.files("bioagent_skills.skill_docs") if __package__ == "bi
 INSTALL_ROOT = Path.home() / ".bioagent-skills"
 ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 PACKAGE_PATTERN = re.compile(r"^[A-Za-z0-9_.+\[\],=<>!~-]+$")
-KINDS = {"conda", "python", "binary", "source", "container", "model-data", "restricted"}
+KINDS = {"conda", "python", "r", "binary", "source", "container", "model-data", "restricted"}
 PLATFORMS = {"linux", "macos", "windows"}
 ARCHITECTURES = {"x86_64", "aarch64", "ppc64le"}
 MAX_RECEIPT_BYTES = 128_000

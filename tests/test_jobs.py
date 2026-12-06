@@ -44,9 +44,9 @@ class JobStoreTests(unittest.TestCase):
         def analyze(directory, mode, progress):
             self.assertEqual(mode, "demo")
             progress(50, "reviewed test")
-            for name in jobs.ARTIFACTS:
+            for name in jobs.analysis.OUTPUTS:
                 (directory / name).write_text("test artifact", encoding="utf-8")
-            return sorted(jobs.ARTIFACTS)
+            return list(jobs.analysis.OUTPUTS)
 
         with patch.object(jobs.analysis, "run_analysis", side_effect=analyze):
             self.store._run_worker(preview["id"])

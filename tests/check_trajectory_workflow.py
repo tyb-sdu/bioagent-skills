@@ -2,13 +2,15 @@
 
 import argparse
 import asyncio
+import base64
 import csv
 import hashlib
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, Thread
 import time
 import traceback
 
@@ -37,7 +39,7 @@ class SmokeJobStore(JobStore):
             self.worker_exited[job_id].set()
 
 
-def run_and_inspect(store, record, *, expected_frames, expected_atoms):
+def wait_for_completed(store, record):
     job_id = record["id"]
     deadline = time.monotonic() + 90
     while record["status"] in {"queued", "running"} and time.monotonic() < deadline:
@@ -52,7 +54,12 @@ def run_and_inspect(store, record, *, expected_frames, expected_atoms):
     assert store.worker_exited[job_id].wait(15), "Background worker did not exit"
     assert record["status"] == "completed", record
     assert record["progress"] == 100, record
-    assert set(record["artifacts"]) == {"report.html", "plot.png", "metrics.csv", "run.json"}, record
+    assert set(record["artifacts"]) == set(record["plan"]["outputs"]), record
+    return record
+
+
+def run_and_inspect(store, record, *, expected_frames, expected_atoms):
+    job_id = wait_for_completed(store, record)["id"]
     with store.artifact(job_id, "metrics.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == expected_frames, rows
@@ -81,6 +88,17 @@ async def check_demo(store):
         assert result["summary"]["compute_host"] == metadata["compute_host"], result
         assert 0.05 < result["summary"]["max_rmsd_angstrom"] < 1.0, result
         assert float(rows[-1]["rmsd_angstrom"]) < 1e-6
+
+        plan = (await client.call_tool("prepare_expression_qc", {"request": "给我一份教学表达计数质控报告"})).structured_content
+        assert plan["status"] == "pending", plan
+        args = {"job_id": plan["id"]}
+        started = await client.call_tool("submit_teaching_analysis", args)
+        assert not started.is_error, started
+        await asyncio.to_thread(wait_for_completed, store, started.structured_content)
+        result = (await client.call_tool("get_job", args)).structured_content
+        assert result["status"] == "completed", result
+        summary = result["summary"]
+        assert (summary["samples"], summary["features"], summary["lowest_library_total"], summary["highest_library_total"]) == (4, 12, 657, 768), result
 
 
 def check_pdb_dcd(store, root):
@@ -115,6 +133,54 @@ def check_pdb_dcd(store, root):
     assert metadata["input_sha256"] == {"pdb": hashlib.sha256(pdb).hexdigest(), "dcd": hashlib.sha256(dcd).hexdigest()}
 
 
+def check_uploaded_counts(store):
+    from bioagent_skills.webapp import make_server
+
+    disposable_token = "test-token-for-ephemeral-ci-workbench"
+    with make_server(0, store, compute_host=True, access_token=disposable_token) as server:
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": .02}, daemon=True)
+        thread.start()
+        credentials = base64.b64encode(f"bioagent:{disposable_token}".encode()).decode("ascii")
+        headers = {"Authorization": f"Basic {credentials}", "Origin": server.origin,
+                   "X-BioAgent-CSRF": server.csrf_token, "Content-Type": "application/json"}
+
+        def request(method, path, payload=None):
+            connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            try:
+                connection.request(method, path, body=None if payload is None else json.dumps(payload), headers=headers)
+                response = connection.getresponse()
+                data = response.read()
+                assert response.status in (200, 201), (response.status, data[:1000])
+                return data
+            finally:
+                connection.close()
+
+        try:
+            matrix = b"feature_id\tA\tB\tC\tD\ng1\t1\t0\t2\t5\ng2\t5\t0\t2\t1\n"
+            plan = json.loads(request("POST", "/api/jobs", {
+                "workflow": "expression-matrix-qc", "request": "质控这份表达计数矩阵",
+                "matrix": base64.b64encode(matrix).decode("ascii"),
+            }))
+            assert plan["plan"]["input_mode"] == "counts-tsv", plan
+            path = f"/api/jobs/{plan['id']}"
+            wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+            files = path + "/artifacts/"
+            metadata = json.loads(request("GET", files + "run.json"))
+            assert metadata["input_sha256"] == hashlib.sha256(matrix).hexdigest(), metadata
+            assert metadata["summary"] == {"samples": 4, "features": 2, "lowest_library_total": 0,
+                                           "highest_library_total": 6, "zero_depth_samples": 1}, metadata
+            rows = list(csv.DictReader(request("GET", files + "metrics.csv").decode().splitlines()))
+            assert [int(row["library_total"]) for row in rows] == [6, 0, 4, 6], rows
+            assert [float(row["zero_fraction"]) for row in rows] == [0., 1., 0., 0.], rows
+            corr = {row["sample"]: row for row in csv.DictReader(request("GET", files + "similarity.csv").decode().splitlines())}
+            assert abs(float(corr["A"]["D"]) + 1.0) < 1e-7 and corr["A"]["B"] == corr["A"]["C"] == "NA", corr
+            assert request("GET", files + "plot.png").startswith(b"\x89PNG\r\n\x1a\n")
+            assert "表达计数矩阵质控报告" in request("GET", files + "report.html").decode()
+        finally:
+            server.shutdown()
+            thread.join(timeout=3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compute-host", required=True, action="store_true")
@@ -124,7 +190,8 @@ def main():
         store = SmokeJobStore(root / "jobs")
         asyncio.run(check_demo(store))
         check_pdb_dcd(store, root)
-    print("Trajectory jobs passed: demo and synthetic PDB/DCD, with verified reports and data.")
+        check_uploaded_counts(store)
+    print("Workflow smoke passed: trajectory and expression QC via MCP and HTTP.")
 
 
 if __name__ == "__main__":
@@ -134,5 +201,5 @@ if __name__ == "__main__":
         if os.environ.get("GITHUB_ACTIONS") == "true":
             diagnostic = traceback.format_exc().strip()[-2600:]
             diagnostic = diagnostic.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-            print(f"::error title=Trajectory smoke test::{diagnostic}", flush=True)
+            print(f"::error title=Analysis workflow smoke test::{diagnostic}", flush=True)
         raise

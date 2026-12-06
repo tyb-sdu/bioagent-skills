@@ -1,4 +1,4 @@
-"""Persistent local jobs for the reviewed, existing-trajectory workflow."""
+"""Persistent jobs for the reviewed scientific workflows."""
 
 from __future__ import annotations
 
@@ -18,12 +18,15 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
+    from . import expression
 else:
     import trajectory as analysis
+    import expression
 
 
 JOB_ID = re.compile(r"[a-f0-9]{32}")
-ARTIFACTS = frozenset(analysis.OUTPUTS)
+WORKFLOWS = {module.WORKFLOW_ID: module for module in (analysis, expression)}
+ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
 HEARTBEAT_SECONDS = 5
@@ -37,6 +40,12 @@ class JobError(ValueError):
 
 class _JobCancelled(Exception):
     pass
+
+
+def workflow_for(workflow_id: str):
+    if not isinstance(workflow_id, str) or workflow_id not in WORKFLOWS:
+        raise JobError("没有这个分析工作流。")
+    return WORKFLOWS[workflow_id]
 
 
 def _public_record(row: sqlite3.Row) -> dict:
@@ -98,19 +107,30 @@ class JobStore:
             raise JobError("找不到该结果文件。")
         return path
 
-    def create(self, request: str, *, topology: bytes | None = None,
-               trajectory: bytes | None = None) -> dict:
+    def create(self, request: str, *, topology: bytes | None = None, trajectory: bytes | None = None,
+               workflow_id: str = analysis.WORKFLOW_ID, matrix: bytes | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
-            raise JobError("请输入 1 至 500 个字符的轨迹分析需求。")
+            raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
-        custom = topology is not None or trajectory is not None
-        if custom:
+        workflow = workflow_for(workflow_id)
+        uploads = {}
+        if workflow is analysis:
+            if matrix is not None:
+                raise JobError("轨迹分析使用 PDB 和 DCD 文件。")
+        elif topology is not None or trajectory is not None:
+            raise JobError("表达矩阵质控使用一份 TSV 文件。")
+        if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
                 raise JobError("请同时提供 PDB 拓扑和 DCD 轨迹文件。")
             if not 0 < len(topology) <= MAX_TOPOLOGY_BYTES or not 0 < len(trajectory) <= MAX_TRAJECTORY_BYTES:
                 raise JobError("PDB 和 DCD 文件必须非空，上限分别为 4 MiB 和 12 MiB。")
+            uploads = {"input.pdb": topology, "input.dcd": trajectory}
+        if matrix is not None:
+            if not isinstance(matrix, bytes) or not 0 < len(matrix) <= expression.MAX_MATRIX_BYTES:
+                raise JobError("表达矩阵 TSV 文件必须非空，大小上限为 4 MiB。")
+            uploads = {"input.tsv": matrix}
         try:
-            plan = analysis.prepare_plan(request, custom=custom)
+            plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
             raise JobError(str(error)) from error
 
@@ -118,9 +138,8 @@ class JobStore:
         directory = self._directory(job_id)
         directory.mkdir(mode=0o700)
         try:
-            if custom:
-                (directory / "input.pdb").write_bytes(topology)
-                (directory / "input.dcd").write_bytes(trajectory)
+            for name, data in uploads.items():
+                (directory / name).write_bytes(data)
             now = time.time()
             with self._connect() as db:
                 db.execute("""
@@ -133,8 +152,8 @@ class JobStore:
         except BaseException:
             # This directory belongs to this failed creation attempt.
             with suppress(OSError):
-                (directory / "input.pdb").unlink(missing_ok=True)
-                (directory / "input.dcd").unlink(missing_ok=True)
+                for name in uploads:
+                    (directory / name).unlink(missing_ok=True)
                 directory.rmdir()
             raise
         return record
@@ -163,10 +182,11 @@ class JobStore:
             return [_public_record(row) for row in rows]
 
     def submit(self, job_id: str) -> dict:
-        if self.get(job_id)["status"] != "pending":
+        plan = self.get(job_id)
+        if plan["status"] != "pending":
             raise JobError("只有待确认的任务可以运行。")
         try:
-            analysis.require_analysis_dependencies()
+            workflow_for(plan["plan"]["id"]).require_analysis_dependencies()
         except ValueError as error:
             raise JobError(str(error)) from error
 
@@ -289,12 +309,13 @@ class JobStore:
             row = self._row(db, job_id)
             if row["status"] != "queued":
                 return
-            mode = json.loads(row["plan"])["input_mode"]
+            plan = json.loads(row["plan"])
+            workflow, mode = workflow_for(plan["id"]), plan["input_mode"]
             now = time.time()
             db.execute("""
                 UPDATE jobs SET status = 'running', message = ?, updated_at = ?, heartbeat_at = ?
                 WHERE id = ?
-            """, ("正在加载轨迹。", now, now, job_id))
+            """, ("正在读取分析输入。", now, now, job_id))
 
         stopped = threading.Event()
         thread = threading.Thread(target=self._heartbeat, args=(job_id, stopped), daemon=True)
@@ -305,16 +326,16 @@ class JobStore:
             def progress(percent: int, message: str) -> None:
                 self._progress(job_id, percent, message)
 
-            progress(1, "正在加载轨迹。")
-            artifacts = analysis.run_analysis(directory, mode, progress)
-            if len(artifacts) != len(ARTIFACTS) or set(artifacts) != ARTIFACTS:
+            progress(1, "正在读取分析输入。")
+            artifacts = workflow.run_analysis(directory, mode, progress)
+            if len(artifacts) != len(workflow.OUTPUTS) or set(artifacts) != set(workflow.OUTPUTS):
                 raise RuntimeError("Analysis returned an unexpected result set")
             for name in artifacts:
                 self._artifact_path(directory, name)
             self._finish(job_id, "completed", "分析完成。", artifacts)
         except _JobCancelled:
             self._finish(job_id, "cancelled", "任务已取消。")
-        except analysis.TrajectoryError as error:
+        except (analysis.TrajectoryError, expression.ExpressionError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

@@ -1,0 +1,23 @@
+{
+  "id": "gseapy",
+  "name": "GSEApy",
+  "summary": "Python interfaces for gene-set enrichment using ranked lists or local gene sets.",
+  "tasks": ["gene-set-enrichment", "pathway-enrichment"],
+  "install": {
+    "kind": "python",
+    "platforms": ["linux", "macos", "windows"],
+    "automatic": false,
+    "steps": [
+      "Review the project README and PyPI files for the selected release. Use a Python virtual environment with a compatible wheel for the platform where possible.",
+      "Follow the official pip or documented conda route. Review the additional compiler requirements before considering a source build. Gene-set files and their licenses are separate from the package."
+    ],
+    "verify_note": "Import gseapy and check its distribution version in the dedicated environment. An offline import does not validate an enrichment result."
+  },
+  "verify": {"argv": []},
+  "notes": ["Select the correct organism and identifier namespace and record the gene-set version and reference universe. Choose a local gene-set file for workflows involving material that should remain on the calculation host."],
+  "sources": [
+    {"type": "installation", "url": "https://github.com/zqfang/GSEApy#installation"},
+    {"type": "package", "url": "https://pypi.org/project/gseapy/"},
+    {"type": "paper", "url": "https://doi.org/10.1093/bioinformatics/btac757"}
+  ]
+}

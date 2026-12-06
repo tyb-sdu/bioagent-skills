@@ -105,3 +105,15 @@ class BrowserBoundaryTests(unittest.TestCase):
         self.assertEqual(status, 400)
         store.artifact.assert_not_called()
         store.create.assert_not_called()
+
+    def test_expression_upload_routes_only_fixed_tsv_input(self):
+        server, store = self.start()
+        tsv = b"feature_id\tA\tB\nx\t1\t3\ny\t2\t4\n"
+        body = {"workflow": "expression-matrix-qc", "request": "质控表达计数矩阵",
+                "matrix": base64.b64encode(tsv).decode("ascii")}
+        status, _, _ = self.request(server, "POST", "/api/jobs", payload=body, headers=self.write_headers(server))
+        self.assertEqual(status, 201)
+        store.create.assert_called_once_with(body["request"], workflow_id="expression-matrix-qc", matrix=tsv)
+        status, _, _ = self.request(server, "POST", "/api/jobs", payload={**body, "trajectory": "MQ=="}, headers=self.write_headers(server))
+        self.assertEqual(status, 400)
+        store.create.assert_called_once()

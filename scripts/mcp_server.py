@@ -11,16 +11,20 @@ import sys
 from typing import Any
 
 if __package__:
-    from .jobs import ARTIFACTS, JobError, JobStore
-    from .trajectory import DEFAULT_REQUEST, describe_workflows
+    from . import bioinstall, expression, trajectory
+    from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
-    from jobs import ARTIFACTS, JobError, JobStore
-    from trajectory import DEFAULT_REQUEST, describe_workflows
+    import bioinstall
+    import expression
+    import trajectory
+    from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 
 
 DEFAULT_WEB_PORT = 8765
 SUMMARY_LIMIT = 8192
-SUMMARY_FIELDS = ("mean_rmsd_angstrom", "max_rmsd_angstrom", "mean_geometric_radius_angstrom")
+TRAJECTORY_SUMMARY_FIELDS = ("mean_rmsd_angstrom", "max_rmsd_angstrom", "mean_geometric_radius_angstrom")
+EXPRESSION_SUMMARY_FIELDS = ("samples", "features", "lowest_library_total", "highest_library_total", "zero_depth_samples")
+TRANSCRIPTOMICS_TOOLS = ("deseq2", "limma", "scanpy", "seurat", "gseapy")
 
 
 def web_port(value: str) -> int:
@@ -47,24 +51,34 @@ def browser_job(record: dict, port: int) -> dict:
     return result
 
 
-def read_teaching_summary(store: JobStore, job_id: str) -> dict | None:
+def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dict | None:
     try:
         with store.artifact(job_id, "run.json").open("rb") as report:
             raw = report.read(SUMMARY_LIMIT + 1)
         if len(raw) > SUMMARY_LIMIT:
             return None
         record = json.loads(raw)
-        if record["input_mode"] != "demo":
+        if record["input_mode"] != "demo" or record["workflow"] != workflow_id:
             return None
-        summary = {field: record["summary"][field] for field in SUMMARY_FIELDS}
-        if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0 for value in summary.values()):
-            return None
-        frames, atoms, host = record["frames"], record["atoms"], record["compute_host"]
-        if type(frames) is not int or type(atoms) is not int or frames < 2 or atoms < 3:
-            return None
+        host = record["compute_host"]
         if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,253}", host):
             return None
-        return {"frames": frames, "atoms": atoms, "compute_host": host, **summary}
+        if workflow_id == trajectory.WORKFLOW_ID:
+            summary = {field: record["summary"][field] for field in TRAJECTORY_SUMMARY_FIELDS}
+            if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0 for value in summary.values()):
+                return None
+            frames, atoms = record["frames"], record["atoms"]
+            if type(frames) is not int or type(atoms) is not int or frames < 2 or atoms < 3:
+                return None
+            return {"frames": frames, "atoms": atoms, "compute_host": host, **summary}
+        if workflow_id == expression.WORKFLOW_ID:
+            summary = {field: record["summary"][field] for field in EXPRESSION_SUMMARY_FIELDS}
+            if any(type(value) is not int or not 0 <= value <= expression.MAX_COUNT * expression.MAX_FEATURES for value in summary.values()):
+                return None
+            if (2 <= summary["samples"] <= expression.MAX_SAMPLES and 2 <= summary["features"] <= expression.MAX_FEATURES
+                    and summary["zero_depth_samples"] <= summary["samples"]
+                    and summary["lowest_library_total"] <= summary["highest_library_total"]):
+                return {"compute_host": host, **summary}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -76,7 +90,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     if store is None:
         store = JobStore()
-    instructions = "Create a pending plan for the built-in teaching trajectory. "
+    instructions = "Create a pending plan for the built-in trajectory or expression count QC examples. "
     if allow_teaching_submit:
         instructions += "Submit it if the user asks to run the example, then check the job for the in-chat result summary. "
     else:
@@ -87,16 +101,42 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     @server.tool(annotations=read_only)
     def list_workflows() -> dict[str, list[dict[str, Any]]]:
-        """List the supported existing-trajectory workflow, input modes, and outputs."""
-        return {"workflows": describe_workflows()}
+        """List runnable workflows, supported input modes, and output files."""
+        return {"workflows": [entry for module in WORKFLOWS.values() for entry in module.describe_workflows()]}
 
-    @server.tool(annotations=ToolAnnotations(
+    @server.tool(annotations=read_only)
+    def find_transcriptomics_tools(software_id: str = "") -> dict[str, Any]:
+        """List reviewed transcriptomics software, or read an official installation guide by catalog ID. This does not install anything."""
+        selected = software_id.strip().casefold()
+        if selected and selected not in TRANSCRIPTOMICS_TOOLS:
+            raise ToolError("可查阅的工具有：" + "、".join(TRANSCRIPTOMICS_TOOLS))
+        software = []
+        for tool_id in ((selected,) if selected else TRANSCRIPTOMICS_TOOLS):
+            recipe = bioinstall.load_recipe(tool_id)
+            item = {key: recipe[key] for key in ("id", "name", "summary", "tasks")}
+            item["automatic_install"] = recipe["install"]["automatic"]
+            if selected:
+                item["recipe"] = bioinstall.build_plan(recipe)
+            software.append(item)
+        return {"software": software, "note": "安装指引和可执行分析流程分别登记。请通过 list_workflows 查询可执行分析。"}
+
+    planning = ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False,
-    ))
-    def prepare_trajectory_analysis(request: str = DEFAULT_REQUEST) -> dict[str, Any]:
+    )
+
+    @server.tool(annotations=planning)
+    def prepare_trajectory_analysis(request: str = trajectory.DEFAULT_REQUEST) -> dict[str, Any]:
         """Save a pending plan for the built-in teaching trajectory and return its job ID and browser link."""
         try:
             return browser_job(store.create(request), port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_expression_qc(request: str = expression.DEFAULT_REQUEST) -> dict[str, Any]:
+        """Save a pending quality-control plan for the built-in expression count matrix."""
+        try:
+            return browser_job(store.create(request, workflow_id=expression.WORKFLOW_ID), port)
         except JobError as error:
             raise ToolError(str(error)) from error
 
@@ -143,7 +183,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
         result = browser_job(record, port)
         if record["status"] == "completed" and record["plan"]["input_mode"] == "demo":
-            summary = read_teaching_summary(store, job_id)
+            summary = read_teaching_summary(store, job_id, record["plan"]["id"])
             if summary is not None:
                 result["summary"] = summary
         return result

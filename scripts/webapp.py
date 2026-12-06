@@ -17,9 +17,13 @@ from pathlib import Path
 from typing import Optional
 
 if __package__:
+    from .expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+    from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
+    from expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+    from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
 
 HOST = "127.0.0.1"
@@ -29,6 +33,7 @@ JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|artifacts/([
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
     "metrics.csv": "text/csv; charset=utf-8",
+    "similarity.csv": "text/csv; charset=utf-8",
     "plot.png": "image/png",
     "run.json": "application/json; charset=utf-8",
 }
@@ -181,12 +186,24 @@ class Handler(BaseHTTPRequestHandler):
         self._check_request(write=True)
         if self.path == "/api/jobs":
             payload = self._read_json()
-            if set(payload) not in ({"request"}, {"request", "topology", "trajectory"}) or not isinstance(payload["request"], str):
-                raise RequestError(400, "请输入分析需求。使用自己的数据时，请同时提供 PDB 和 DCD。")
+            workflow = payload.pop("workflow", TRAJECTORY_ID)
+            if not isinstance(payload.get("request"), str):
+                raise RequestError(400, "请输入分析需求。")
             job_args = {}
-            if "topology" in payload:
-                job_args["topology"] = decode_upload(payload["topology"], MAX_TOPOLOGY_BYTES)
-                job_args["trajectory"] = decode_upload(payload["trajectory"], MAX_TRAJECTORY_BYTES)
+            if workflow == TRAJECTORY_ID:
+                if set(payload) not in ({"request"}, {"request", "topology", "trajectory"}):
+                    raise RequestError(400, "使用自己的轨迹时，请同时提供 PDB 和 DCD。")
+                if "topology" in payload:
+                    job_args["topology"] = decode_upload(payload["topology"], MAX_TOPOLOGY_BYTES)
+                    job_args["trajectory"] = decode_upload(payload["trajectory"], MAX_TRAJECTORY_BYTES)
+            elif workflow == EXPRESSION_ID:
+                if set(payload) not in ({"request"}, {"request", "matrix"}):
+                    raise RequestError(400, "表达矩阵质控使用一份 TSV 文件。")
+                job_args["workflow_id"] = EXPRESSION_ID
+                if "matrix" in payload:
+                    job_args["matrix"] = decode_upload(payload["matrix"], MAX_MATRIX_BYTES)
+            else:
+                raise RequestError(400, "没有这个分析工作流。")
             try:
                 created = self.server.store.create(payload["request"], **job_args)
             except JobError as error:
