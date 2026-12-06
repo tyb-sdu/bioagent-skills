@@ -65,6 +65,13 @@
     #study-samples label span { overflow-wrap: anywhere; }
     #study-samples small { display: block; font-weight: normal; }
     #study-samples select { margin-bottom: 4px; }
+    .geo-search { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+    .geo-search summary { cursor: pointer; font-weight: 660; margin-bottom: 10px; }
+    #geo-results { list-style: none; padding: 0; margin: 8px 0 0; }
+    #geo-results li { padding: 8px 0; border-top: 1px solid var(--line); }
+    #geo-results li p { margin: 4px 0; }
+    #geo-results a { overflow-wrap: anywhere; }
+    .geo-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     input[type=file] { display: block; border: 1px solid var(--line); border-radius: 8px; width: 100%; margin-top: 5px; padding: 6px; font-size: 12px; font-weight: 400; }
     input[type=file]::file-selector-button { border: 0; background: #e5eade; padding: 6px 8px; border-radius: 4px; margin-right: 8px; cursor: pointer; }
     textarea { display: block; width: 100%; min-height: 105px; max-height: 45vh; border: 1px solid #c2cec1; border-radius: 9px; padding: 11px 12px; color: var(--text); background: #fff; resize: vertical; }
@@ -204,6 +211,24 @@
             </div>
           </div>
           <div class="files" id="geo-options" hidden>
+            <details class="geo-search" id="geo-search" hidden>
+              <summary>按主题查找公开人类研究</summary>
+              <label for="geo-topic">主题<select id="geo-topic" class="workflow">
+                <option value="breast-cancer">乳腺癌</option><option value="colorectal-cancer">结直肠癌</option>
+                <option value="aging">衰老</option><option value="exercise">运动</option>
+                <option value="obesity">肥胖</option><option value="osteoarthritis">骨关节炎</option>
+              </select></label>
+              <label for="geo-assay">测定类型<select id="geo-assay" class="workflow">
+                <option value="any">RNA-seq 和表达芯片</option><option value="rna-seq">RNA-seq</option><option value="array">表达芯片</option>
+              </select></label>
+              <div class="geo-range">
+                <label for="geo-min">最少样本<input id="geo-min" type="number" min="2" max="512" value="6" class="workflow"></label>
+                <label for="geo-max">最多样本<input id="geo-max" type="number" min="2" max="512" value="32" class="workflow"></label>
+              </div>
+              <button type="button" id="geo-search-button" class="button secondary">检索 GEO</button>
+              <p id="geo-search-status" class="help" role="status" hidden></p>
+              <ul id="geo-results" aria-label="GEO 候选研究"></ul>
+            </details>
             <label for="geo-accession">GEO Series 编号<input id="geo-accession" class="workflow" type="text" maxlength="12" placeholder="GSE2034" autocomplete="off"></label>
             <label for="geo-platform">GEO 平台编号（多平台系列使用）<input id="geo-platform" class="workflow" type="text" maxlength="12" placeholder="GPL96" autocomplete="off"></label>
             <p class="help">从 NCBI 导入一个平台的公开人类 Series Matrix 或样本信息。完成后可在任务详情选组并生成复现报告。</p>
@@ -324,6 +349,7 @@
     const studyForm = byId('study-form');
     const studyMode = byId('study-mode');
     const studySamples = byId('study-samples');
+    const geoSearch = byId('geo-search-button');
     let studyParent = null;
     let studyLoaded = false;
     let selected = null;
@@ -335,6 +361,7 @@
     let resultSignature = '';
     if (computeHost) {
       byId('workbench-mode').textContent = '计算主机工作台';
+      byId('geo-search').hidden = false;
     }
 
     function showMessage(id, message) {
@@ -355,6 +382,60 @@
       if (!response.ok) throw new Error(content.error || `请求失败（${response.status}）`);
       return content;
     }
+
+    geoSearch.addEventListener('click', async () => {
+      const min = byId('geo-min').valueAsNumber;
+      const max = byId('geo-max').valueAsNumber;
+      if (!Number.isInteger(min) || !Number.isInteger(max) || min < 2 || max > 512 || min > max) {
+        showMessage('geo-search-status', '请填写 2 至 512 之间的整数样本范围。');
+        return;
+      }
+      geoSearch.disabled = true;
+      const results = byId('geo-results');
+      results.replaceChildren();
+      showMessage('geo-search-status', '正在检索 NCBI GEO…');
+      try {
+        const data = await api('/api/geo/search', {topic: byId('geo-topic').value, assay: byId('geo-assay').value,
+          min_samples: min, max_samples: max});
+        showMessage('geo-search-status', data.studies.length
+          ? `NCBI 匹配 ${data.ncbi_matches} 项，本次展示 ${data.studies.length} 项可选研究。原始计数和研究设计待核对。`
+          : '当前条件下没有返回符合要求的研究。');
+        for (const study of data.studies) {
+          const item = document.createElement('li');
+          const link = document.createElement('a');
+          const detail = document.createElement('p');
+          const select = document.createElement('button');
+          const platform = document.createElement('select');
+          link.href = study.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = `${study.accession} · ${study.title}`;
+          detail.className = 'help';
+          detail.textContent = [study.samples + ' 个样本', study.assay, study.platforms.join('、')].filter(Boolean).join(' · ');
+          select.className = 'button secondary';
+          select.type = 'button';
+          select.textContent = '填入导入表单';
+          item.append(link, detail);
+          if (study.platforms.length > 1) {
+            platform.className = 'workflow';
+            platform.setAttribute('aria-label', `选择 ${study.accession} 的平台`);
+            for (const id of study.platforms) platform.add(new Option(id, id));
+            item.append(platform);
+          }
+          select.addEventListener('click', () => {
+            byId('geo-accession').value = study.accession;
+            byId('geo-platform').value = platform.value;
+            byId('geo-accession').focus();
+          });
+          item.append(select);
+          results.append(item);
+        }
+      } catch (error) {
+        showMessage('geo-search-status', error.message);
+      } finally {
+        geoSearch.disabled = false;
+      }
+    });
 
     function setBusy(isBusy) {
       pendingAction = isBusy;

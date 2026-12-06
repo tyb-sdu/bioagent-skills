@@ -3,7 +3,7 @@ import http.client
 import json
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from scripts import webapp
 
@@ -94,6 +94,23 @@ class BrowserBoundaryTests(unittest.TestCase):
         self.assertEqual(status, 403)
         store.create.assert_called_once_with("分析示例轨迹")
         store.submit.assert_not_called()
+
+    def test_geo_discovery_requires_compute_host_and_leaves_job_store_untouched(self):
+        options = {"topic": "exercise", "assay": "rna-seq", "min_samples": 6, "max_samples": 32}
+        url = "/api/geo/search"
+        preview, _ = self.start()
+        live, store = self.start(compute_host=True)
+        result = {"ncbi_matches": 0, "checked": 0, "studies": []}
+        with patch.object(webapp, "search_studies", return_value=result) as search:
+            self.assertEqual(self.request(preview, "POST", url, payload=options, headers=self.write_headers(preview))[0], 403)
+            unauthorized = self.write_headers(live)
+            unauthorized.pop("Authorization")
+            self.assertEqual(self.request(live, "POST", url, payload=options, headers=unauthorized)[0], 401)
+            search.assert_not_called()
+            status, _, body = self.request(live, "POST", url, payload=options, headers=self.write_headers(live))
+            self.assertEqual((status, json.loads(body)), (200, result))
+            search.assert_called_once_with(options)
+        store.create.assert_not_called()
 
     def test_unknown_artifact_and_invalid_upload_do_not_reach_store(self):
         server, store = self.start()

@@ -23,7 +23,9 @@ if __package__:
     from .plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from .gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
     from .geo_import import WORKFLOW_ID as GEO_ID
+    from .geo_discovery import QueryError, search_studies
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
+    from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
     from differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
@@ -32,7 +34,9 @@ else:
     from plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
     from geo_import import WORKFLOW_ID as GEO_ID
+    from geo_discovery import QueryError, search_studies
     from geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
+    from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
 
@@ -205,6 +209,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post(self):
         self._check_request(write=True)
+        if self.path == "/api/geo/search":
+            if not self.server.compute_host:
+                raise RequestError(403, "请从计算主机的工作台检索 GEO。")
+            try:
+                result = search_studies(self._read_json())
+            except QueryError as error:
+                raise RequestError(400, str(error)) from error
+            except SourceError as error:
+                raise RequestError(502, str(error)) from error
+            self._json(200, result)
+            return
         if self.path == "/api/jobs":
             payload = self._read_json()
             workflow = payload.pop("workflow", TRAJECTORY_ID)
