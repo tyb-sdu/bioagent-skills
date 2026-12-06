@@ -100,6 +100,21 @@ async def check_demo(store):
         summary = result["summary"]
         assert (summary["samples"], summary["features"], summary["lowest_library_total"], summary["highest_library_total"]) == (4, 12, 657, 768), result
 
+        demo = (await client.call_tool("prepare_bulk_differential_expression")).structured_content
+        assert demo["plan"]["contrast"]["comparison"] == "treatment", demo
+        args = {"job_id": demo["id"]}
+        started = await client.call_tool("submit_teaching_analysis", args)
+        assert not started.is_error, started
+        await asyncio.to_thread(wait_for_completed, store, started.structured_content)
+        result = (await client.call_tool("get_job", args)).structured_content
+        assert result["status"] == "completed", result
+        summary = result["summary"]
+        assert summary["total_features"] == 96 and summary["up"] >= 8 and summary["down"] >= 8, result
+        with store.artifact(demo["id"], "differential.csv").open(encoding="utf-8", newline="") as stream:
+            forward = {row["feature_id"]: row for row in csv.DictReader(stream)}
+        assert float(forward["DEMO_001"]["log2FoldChange"]) > 1.0, forward["DEMO_001"]
+        return float(forward["DEMO_001"]["log2FoldChange"])
+
 
 def check_pdb_dcd(store, root):
     import MDAnalysis as mda
@@ -133,7 +148,8 @@ def check_pdb_dcd(store, root):
     assert metadata["input_sha256"] == {"pdb": hashlib.sha256(pdb).hexdigest(), "dcd": hashlib.sha256(dcd).hexdigest()}
 
 
-def check_uploaded_counts(store):
+def check_uploaded_counts(store, positive_effect):
+    from bioagent_skills.differential import demo_inputs
     from bioagent_skills.webapp import make_server
 
     disposable_token = "test-token-for-ephemeral-ci-workbench"
@@ -176,6 +192,25 @@ def check_uploaded_counts(store):
             assert abs(float(corr["A"]["D"]) + 1.0) < 1e-7 and corr["A"]["B"] == corr["A"]["C"] == "NA", corr
             assert request("GET", files + "plot.png").startswith(b"\x89PNG\r\n\x1a\n")
             assert "表达计数矩阵质控报告" in request("GET", files + "report.html").decode()
+
+            counts, groups = demo_inputs(human_ids=True)
+            plan = json.loads(request("POST", "/api/jobs", {
+                "workflow": "bulk-rnaseq-de", "request": "进行差异表达分析",
+                "matrix": base64.b64encode(counts).decode("ascii"), "groups": base64.b64encode(groups).decode("ascii"),
+                "comparison": "control", "reference": "treatment",
+            }))
+            contrast = plan["plan"]["contrast"]
+            assert (contrast["comparison"], contrast["reference"]) == ("control", "treatment"), plan
+            path = f"/api/jobs/{plan['id']}"
+            wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+            files = path + "/artifacts/"
+            metadata = json.loads(request("GET", files + "run.json"))
+            assert metadata["contrast"] == contrast, metadata
+            assert metadata["input_sha256"]["groups"] == hashlib.sha256(groups).hexdigest(), metadata
+            reverse = {row["feature_id"]: row for row in csv.DictReader(request("GET", files + "differential.csv").decode().splitlines())}
+            assert reverse["ENSG00000000001"]["status"] == "down", reverse["ENSG00000000001"]
+            assert abs(float(reverse["ENSG00000000001"]["log2FoldChange"]) + positive_effect) < 1e-6, reverse["ENSG00000000001"]
+            assert request("GET", files + "plot.png").startswith(b"\x89PNG\r\n\x1a\n")
         finally:
             server.shutdown()
             thread.join(timeout=3)
@@ -188,10 +223,10 @@ def main():
     with TemporaryDirectory(prefix="bioagent-trajectory-check-") as directory:
         root = Path(directory)
         store = SmokeJobStore(root / "jobs")
-        asyncio.run(check_demo(store))
+        positive_effect = asyncio.run(check_demo(store))
         check_pdb_dcd(store, root)
-        check_uploaded_counts(store)
-    print("Workflow smoke passed: trajectory and expression QC via MCP and HTTP.")
+        check_uploaded_counts(store, positive_effect)
+    print("All workflow smoke tests passed: trajectory, expression QC, and bulk differential expression via MCP and HTTP.")
 
 
 if __name__ == "__main__":

@@ -30,13 +30,13 @@ request, and noninteractive `--apply` is disabled.
 
 Automatic installation is intentionally narrower than task recognition. As of
 this release, 26 reviewed conda/PyPI recipes can be applied to fresh isolated
-environments on their reviewed targets. The other 42 have installation guides
+environments on their reviewed targets. The other 43 have installation guides
 for their stated platforms. A successful import
 or `--help` is an installation smoke test, not evidence that scientific results
 are valid. The local model's classification may be wrong, so users must inspect
 the displayed plan and sources before confirming an install.
 
-The single-turn terminal agent, 68 recipes, and 10 installation Skills are installable as a
+The single-turn terminal agent, 69 recipes, and 10 installation Skills are installable as a
 Python wheel. `bioagent skills export --to <path>/skills`
 previews copying Skills to a user-chosen discovery path; `--apply` performs the
 copy and refuses any name collision. Wheel installation does not automatically
@@ -70,7 +70,7 @@ host, authenticated users create and review a plan before submitting it. The
 web application writes the plan and status to SQLite and starts a separate
 worker. A job store runs at most one active job at a time, and workers cap
 the main numerical thread pools at one. The worker records results as HTML,
-PNG, CSV, and JSON. A fixed workflow ID selects trajectory geometry or expression
-count-matrix QC. `bioagent-mcp` reads the same job store and creates teaching
+PNG, CSV, and JSON. A fixed workflow ID selects trajectory geometry, expression
+count-matrix QC, or a two-group bulk RNA-seq contrast. `bioagent-mcp` reads the same job store and creates teaching
 plans. On the opted-in compute host it can submit plans that use built-in data.
 The web interface accepts and approves user-provided inputs.

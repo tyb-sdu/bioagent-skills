@@ -75,15 +75,15 @@ class CatalogTests(unittest.TestCase):
 
     def test_catalog_is_valid_and_sourced(self):
         recipes = bioinstall.all_recipes()
-        self.assertGreaterEqual(len(recipes), 68)
+        self.assertGreaterEqual(len(recipes), 69)
         for recipe in recipes:
             self.assertTrue(any(source["type"] == "installation" for source in recipe["sources"]))
 
     def test_coverage_report_separates_workflows_from_software_and_routes(self):
         report = bioinstall.coverage_report()
-        self.assertEqual(report["software_count"], 68)
+        self.assertEqual(report["software_count"], 69)
         self.assertEqual(report["automatic_install_count"], 26)
-        self.assertEqual(report["guidance_only_count"], 42)
+        self.assertEqual(report["guidance_only_count"], 43)
         self.assertEqual(report["task_count"], 88)
         self.assertEqual(report["skill_count"], 10)
         self.assertEqual(len(report["automatic_install_ids"]), report["automatic_install_count"])
@@ -110,7 +110,7 @@ class CatalogTests(unittest.TestCase):
             self.assertIn(tool_id, report["guidance_only_ids"])
         for tool_id in ("usalign", "tmalign", "modeller"):
             self.assertIn(tool_id, report["guidance_only_ids"])
-        for tool_id in ("deseq2", "limma", "scanpy", "seurat", "gseapy"):
+        for tool_id in ("deseq2", "pydeseq2", "limma", "scanpy", "seurat", "gseapy"):
             self.assertIn(tool_id, report["guidance_only_ids"])
 
     def test_coverage_cli_is_read_only(self):
@@ -119,7 +119,7 @@ class CatalogTests(unittest.TestCase):
         ) as run_command, contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(bioinstall.main(), 0)
         report = json.loads(output.getvalue())
-        self.assertEqual(report["software_count"], 68)
+        self.assertEqual(report["software_count"], 69)
 
     def test_pdb_tools_route_is_pinned_and_checks_local_chain_selection(self):
         recipe = bioinstall.load_recipe("pdb-tools")

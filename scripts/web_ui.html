@@ -126,7 +126,7 @@
   <main>
     <div class="heading">
       <h1>生物数据分析</h1>
-      <p>分析已有轨迹或表达计数矩阵，下载图表和报告。两项任务都提供教学数据。</p>
+      <p>分析已有轨迹、质控表达矩阵或比较两组 RNA-seq 样本。每项分析均可使用教学数据。</p>
     </div>
     <p id="connection-error" class="notice error" role="alert" hidden></p>
     <div class="grid">
@@ -139,6 +139,7 @@
           <select class="workflow" name="workflow" id="workflow">
             <option value="trajectory-geometry">轨迹几何分析</option>
             <option value="expression-matrix-qc">表达计数矩阵质控</option>
+            <option value="bulk-rnaseq-de">批量 RNA-seq 差异表达</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -155,6 +156,13 @@
           <div class="files" id="matrix-file" hidden>
             <label for="matrix">表达计数 TSV <span class="help">（最多 4 MiB）</span><input id="matrix" type="file" accept=".tsv"></label>
             <p class="help">使用 UTF-8 编码。首列为 feature_id，后续每列为一个样本，数值为原始非负整数计数。</p>
+          </div>
+          <div class="files" id="groups-file" hidden>
+            <label for="groups">样本分组 TSV <span class="help">（最多 16 KiB）</span><input id="groups" type="file" accept=".tsv"></label>
+            <p class="help">分组表头为 sample_id 和 group。使用去标识的人类 Ensembl 基因计数，每组至少 3 个独立的生物学重复。</p>
+            <label class="label" for="comparison">比较组 <input class="workflow" id="comparison" type="text" maxlength="32" autocomplete="off"></label>
+            <label class="label" for="reference">参考组 <input class="workflow" id="reference" type="text" maxlength="32" autocomplete="off"></label>
+            <p class="help">正的 log₂ 倍数变化表示比较组表达较高。</p>
           </div>
           <p id="file-note" class="help" hidden>所选文件会发送到当前工作台所在的计算主机。</p>
           <label class="label" for="job-request">分析需求</label>
@@ -224,11 +232,13 @@
     };
     const artifacts = {
       'report.html': 'HTML 报告', 'metrics.csv': 'CSV 指标', 'similarity.csv': 'CSV 相关矩阵',
+      'differential.csv': 'CSV 差异结果',
       'plot.png': 'PNG 图', 'run.json': '运行记录',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
       'expression-matrix-qc': {demo: '质控这份教学表达计数矩阵', custom: '质控这份表达计数矩阵', format: '使用表达计数 TSV'},
+      'bulk-rnaseq-de': {demo: '运行教学 RNA-seq 差异表达分析', custom: '进行差异表达分析', format: '使用计数 TSV 和分组 TSV'},
     };
     const suggestedRequests = Object.values(workflows).flatMap(({demo, custom}) => [demo, custom]);
     const form = byId('new-job');
@@ -420,9 +430,10 @@
     function updateInput() {
       const mode = form.elements.mode.value;
       const workflow = byId('workflow').value;
-      const expression = workflow === 'expression-matrix-qc';
-      byId('local-files').hidden = mode !== 'custom' || expression;
-      byId('matrix-file').hidden = mode !== 'custom' || !expression;
+      const custom = mode === 'custom';
+      byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
+      byId('matrix-file').hidden = !custom || workflow === 'trajectory-geometry';
+      byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
       byId('file-note').hidden = mode !== 'custom' || !computeHost;
       byId('custom-format').textContent = workflows[workflow].format;
       if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
@@ -442,13 +453,23 @@
         const workflow = byId('workflow').value;
         const data = {request: field.value.trim(), workflow};
         if (form.elements.mode.value === 'custom') {
-          if (workflow === 'expression-matrix-qc') {
-            data.matrix = await readFile(byId('matrix').files[0], '.tsv', 4);
-          } else {
+          if (workflow === 'trajectory-geometry') {
             const topology = byId('topology').files[0];
             const trajectory = byId('trajectory').files[0];
             data.topology = await readFile(topology, '.pdb', 4);
             data.trajectory = await readFile(trajectory, '.dcd', 12);
+          } else {
+            const matrix = byId('matrix').files[0];
+            const groups = byId('groups').files[0];
+            if (workflow === 'bulk-rnaseq-de') {
+              data.comparison = byId('comparison').value.trim();
+              data.reference = byId('reference').value.trim();
+              if (!data.comparison || !data.reference || data.comparison === data.reference) {
+                throw new Error('请选择两个不同的组，分别填入比较组和参考组。');
+              }
+              data.groups = await readFile(groups, '.tsv', 16 / 1024);
+            }
+            data.matrix = await readFile(matrix, '.tsv', 4);
           }
         }
         const job = await api('/api/jobs', data);

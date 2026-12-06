@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bioagent-skills"
-version = "0.22.0"
+version = "0.23.0"
 description = "Agent for reviewed scientific software installation and remote analysis"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,6 +25,7 @@ Documentation = "https://github.com/tyb-sdu/bioagent-skills#readme"
 [project.optional-dependencies]
 trajectory = ["MDAnalysis==2.10.0", "matplotlib==3.10.8"]
 expression = ["numpy>=1.26,<3", "matplotlib==3.10.8"]
+bulk = ["pydeseq2==0.7.0", "matplotlib==3.10.8"]
 mcp = ["mcp==2.3.0"]
 
 [project.scripts]

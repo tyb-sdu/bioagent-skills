@@ -11,10 +11,11 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, expression, trajectory
+    from . import bioinstall, differential, expression, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
+    import differential
     import expression
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
@@ -24,7 +25,8 @@ DEFAULT_WEB_PORT = 8765
 SUMMARY_LIMIT = 8192
 TRAJECTORY_SUMMARY_FIELDS = ("mean_rmsd_angstrom", "max_rmsd_angstrom", "mean_geometric_radius_angstrom")
 EXPRESSION_SUMMARY_FIELDS = ("samples", "features", "lowest_library_total", "highest_library_total", "zero_depth_samples")
-TRANSCRIPTOMICS_TOOLS = ("deseq2", "limma", "scanpy", "seurat", "gseapy")
+DE_SUMMARY_FIELDS = ("samples", "total_features", "tested", "up", "down", "filtered", "unavailable")
+TRANSCRIPTOMICS_TOOLS = ("deseq2", "pydeseq2", "limma", "scanpy", "seurat", "gseapy")
 
 
 def web_port(value: str) -> int:
@@ -79,6 +81,15 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
                     and summary["zero_depth_samples"] <= summary["samples"]
                     and summary["lowest_library_total"] <= summary["highest_library_total"]):
                 return {"compute_host": host, **summary}
+        if workflow_id == differential.WORKFLOW_ID:
+            summary = {field: record["summary"][field] for field in DE_SUMMARY_FIELDS}
+            if any(type(value) is not int or not 0 <= value <= differential.MAX_DE_FEATURES for value in summary.values()):
+                return None
+            if (summary["samples"] != 8 or summary["total_features"] != 96
+                    or summary["up"] + summary["down"] > summary["tested"]
+                    or summary["tested"] + summary["filtered"] + summary["unavailable"] != summary["total_features"]):
+                return None
+            return {"compute_host": host, "comparison": "treatment", "reference": "control", "fdr_threshold": differential.ALPHA, **summary}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -90,7 +101,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     if store is None:
         store = JobStore()
-    instructions = "Create a pending plan for the built-in trajectory or expression count QC examples. "
+    instructions = "Create a pending plan for a built-in trajectory, expression count QC, or bulk differential expression example. "
     if allow_teaching_submit:
         instructions += "Submit it if the user asks to run the example, then check the job for the in-chat result summary. "
     else:
@@ -137,6 +148,14 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         """Save a pending quality-control plan for the built-in expression count matrix."""
         try:
             return browser_job(store.create(request, workflow_id=expression.WORKFLOW_ID), port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_bulk_differential_expression(request: str = differential.DEFAULT_REQUEST) -> dict[str, Any]:
+        """Prepare the built-in two-group bulk RNA-seq example. User-supplied files require the browser workbench."""
+        try:
+            return browser_job(store.create(request, workflow_id=differential.WORKFLOW_ID), port)
         except JobError as error:
             raise ToolError(str(error)) from error
 

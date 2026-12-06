@@ -2,7 +2,7 @@
 
 This is an installation catalog, not a claim that the agent can perform every scientific analysis or install every tool with one click. Each software package has one `catalog/<id>.json` recipe. The 10 Agent Skills describe reusable workflows shared by many recipes. Run `python scripts/bioinstall.py coverage` for live counts, `tasks` for all task labels, and `plan <id>` for a platform-specific assessment.
 
-The table assigns each of the 68 reviewed packages to one primary domain. **Auto** means a pinned conda/PyPI route exists for selected OS/architectures. **Guide** means the agent presents reviewed installation instructions. The [analysis workflows](REMOTE_ANALYSIS.md) are tracked separately.
+The table assigns each of the 69 reviewed packages to one primary domain. **Auto** means a pinned conda/PyPI route exists for selected OS/architectures. **Guide** means the agent presents reviewed installation instructions. The [analysis workflows](REMOTE_ANALYSIS.md) are tracked separately.
 
 | Primary domain | Auto | Guide |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ The table assigns each of the 68 reviewed packages to one primary domain. **Auto
 | Cryo-EM processing and model building | — | RELION, CryoSPARC, ModelAngelo, Phenix, Coot |
 | Molecular visualization | — | VMD, UCSF ChimeraX, PyMOL Open Source |
 | Quantum chemistry | Psi4 | — |
-| Bulk transcriptome differential expression | — | DESeq2, limma |
+| Bulk transcriptome differential expression | — | DESeq2, limma, PyDESeq2 |
 | Single-cell expression analysis | — | Scanpy, Seurat |
 | Gene-set enrichment | — | GSEApy |
 

@@ -117,3 +117,16 @@ class BrowserBoundaryTests(unittest.TestCase):
         status, _, _ = self.request(server, "POST", "/api/jobs", payload={**body, "trajectory": "MQ=="}, headers=self.write_headers(server))
         self.assertEqual(status, 400)
         store.create.assert_called_once()
+
+    def test_bulk_upload_requires_explicit_contrast(self):
+        server, store = self.start()
+        body = {"workflow": "bulk-rnaseq-de", "request": "进行差异表达分析", "matrix": "bQ==", "groups": "Zw=="}
+        headers = self.write_headers(server)
+        status, _, _ = self.request(server, "POST", "/api/jobs", payload=body, headers=headers)
+        self.assertEqual(status, 400)
+        store.create.assert_not_called()
+        body.update(comparison="treatment", reference="control")
+        status, _, _ = self.request(server, "POST", "/api/jobs", payload=body, headers=headers)
+        self.assertEqual(status, 201)
+        store.create.assert_called_once_with(body["request"], workflow_id="bulk-rnaseq-de", matrix=b"m", groups=b"g",
+                                            comparison="treatment", reference="control")

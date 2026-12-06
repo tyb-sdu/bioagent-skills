@@ -91,6 +91,11 @@ def require_analysis_dependencies() -> None:
 
 
 def read_counts(raw: bytes) -> tuple[list[str], list[list[int]]]:
+    labels, _, values = read_labeled_counts(raw)
+    return labels, values
+
+
+def read_labeled_counts(raw: bytes) -> tuple[list[str], list[str], list[list[int]]]:
     if not 0 < len(raw) <= MAX_MATRIX_BYTES:
         raise ExpressionError("表达计数 TSV 必须非空，且不超过 4 MiB。")
     try:
@@ -105,6 +110,7 @@ def read_counts(raw: bytes) -> tuple[list[str], list[list[int]]]:
         raise ExpressionError("样本名应唯一，以字母或数字开头，可使用字母、数字、点、下划线和连字符（最多 64 个字符）。")
     row_limit = min(MAX_FEATURES, MAX_CELLS // len(labels))
     features = set()
+    ordered_features = []
     values = []
     for line_no, line in enumerate(stream, start=2):
         cells = line.rstrip("\n").split("\t")
@@ -119,10 +125,11 @@ def read_counts(raw: bytes) -> tuple[list[str], list[list[int]]]:
         if any(count > MAX_COUNT for count in counts):
             raise ExpressionError(f"第 {line_no} 行有计数超过单元格上限（10 亿）。")
         features.add(feature)
+        ordered_features.append(feature)
         values.append(counts)
     if len(values) < 2:
         raise ExpressionError("TSV 至少需要 2 个特征行。")
-    return labels, values
+    return labels, ordered_features, values
 
 
 def _statistics(values, np):

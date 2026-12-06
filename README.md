@@ -6,7 +6,7 @@
 
 ## 通过计算主机执行分析
 
-网页版和 MCP 共用任务记录，支持已有轨迹的几何分析和表达计数矩阵质控。两种流程均提供内置教学示例，网页也可选择自己的 PDB/DCD 或表达计数 TSV，预览和确认后由计算主机运行。结果可下载为 HTML 报告、PNG 图、CSV 和运行记录。 [远端部署和输入格式](docs/REMOTE_ANALYSIS.md)
+网页版和 MCP 共用任务记录，支持已有轨迹几何分析、表达计数矩阵质控和两组批量 RNA-seq 差异表达。三个流程都提供内置教学数据。自带数据在网页上传，预览和确认后由计算主机运行。结果提供 HTML 报告、PNG 图、CSV 和运行记录。 [远端部署和输入格式](docs/REMOTE_ANALYSIS.md)
 
 腾讯 WorkBuddy 可将 BioAgent 加为自定义 MCP 连接器。可在对话中查阅转录组软件安装指引。在计算主机开放教学任务后，可直接提交示例并查询数值摘要。 [生信能力清单](docs/BIOINFORMATICS.md) · [配置示例](examples/workbuddy/mcp.example.json) · [可选 WorkBuddy Skill](examples/workbuddy/bioagent-trajectory/SKILL.md)
 
@@ -38,7 +38,7 @@ python -m venv .venv
 .\.venv\Scripts\bioagent.exe --help
 ```
 
-Linux/macOS 将 `.venv\Scripts\` 换成 `.venv/bin/`。终端命令、68 个配方和 10 个安装 Skill 会进入虚拟环境，不依赖运行时所在目录；安装 Python 包**不会自动把 Skill 注册到其他智能体**。不安装 Python 包也可以直接运行下面的 `python scripts/...` 命令。
+Linux/macOS 将 `.venv\Scripts\` 换成 `.venv/bin/`。终端命令、69 个配方和 10 个安装 Skill 会进入虚拟环境。可另行导出 Skill 供其他智能体发现。也可以从项目目录直接运行下面的 `python scripts/...` 命令。
 
 要把 Skill 放进另一个支持 Agent Skills 的项目，先查明该智能体的 Skill 发现目录，再显式导出。例如在 Windows PowerShell 中：
 
@@ -64,7 +64,7 @@ python scripts/bioinstall.py status openmm
 python scripts/bioinstall.py usage openmm
 ```
 
-`coverage` 从实际仓库内容计算数量，当前是 **10 个安装流程 Skill、68 款软件配方、88 类任务标签**。其中 26 款具有自动安装路径，42 款提供安装引导。不同平台的安装前提见 `plan`，分领域清单见[覆盖矩阵](docs/COVERAGE.md)。26 款自动配方的已声明操作系统路线在 [72 项一次性安装测试](https://github.com/tyb-sdu/bioagent-skills/actions/runs/36392762085)中通过。ProDy 的 macOS 测试使用 Intel x86_64。测试范围见[安装验收说明](docs/INSTALL_TESTING.md)。
+`coverage` 从实际仓库内容计算数量，当前是 **10 个安装流程 Skill、69 款软件配方、88 类任务标签**。其中 26 款具有自动安装路径，43 款提供安装引导。不同平台的安装前提见 `plan`，分领域清单见[覆盖矩阵](docs/COVERAGE.md)。26 款自动配方的已声明操作系统路线在 [72 项一次性安装测试](https://github.com/tyb-sdu/bioagent-skills/actions/runs/36392762085)中通过。ProDy 的 macOS 测试使用 Intel x86_64。测试范围见[安装验收说明](docs/INSTALL_TESTING.md)。
 
 新增 pdb-tools 的本机 PDB 文件编辑自动路线，以及 Phenix、Coot 的冷冻电镜模型构建/修整引导。Phenix 的下载权限和许可由用户自行办理；Coot 的 GUI 和平台包需在目标机检查。两者都不会由 `install --apply` 自动执行。
 

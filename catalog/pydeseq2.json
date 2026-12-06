@@ -1,0 +1,23 @@
+{
+  "id": "pydeseq2",
+  "name": "PyDESeq2",
+  "summary": "Python implementation of DESeq2-style statistics for bulk RNA-seq count tables.",
+  "tasks": ["bulk-rnaseq-differential-expression", "bulk-expression-analysis"],
+  "install": {
+    "kind": "python",
+    "platforms": ["linux", "macos", "windows"],
+    "automatic": false,
+    "steps": [
+      "Use Python 3.12 or newer in a dedicated virtual environment, choosing compatible wheels for the actual platform.",
+      "Install the reviewed PyDESeq2 0.7.0 release from PyPI. For BioAgent's remote bulk workflow, install the project's bulk extra in the compute environment."
+    ],
+    "verify_note": "Import pydeseq2.dds and pydeseq2.ds in the intended environment and record the distribution version. Check analytical behavior with a known fixture separately."
+  },
+  "verify": {"argv": []},
+  "notes": ["PyDESeq2 is a reimplementation. Values and options need not match R DESeq2 exactly. BioAgent's reviewed workflow is limited to a two-group comparison with raw integer counts."],
+  "sources": [
+    {"type": "installation", "url": "https://pypi.org/project/pydeseq2/0.7.0/"},
+    {"type": "documentation", "url": "https://pydeseq2.readthedocs.io/en/stable/"},
+    {"type": "paper", "url": "https://doi.org/10.1093/bioinformatics/btad547"}
+  ]
+}

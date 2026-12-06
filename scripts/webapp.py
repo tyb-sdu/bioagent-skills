@@ -17,10 +17,12 @@ from pathlib import Path
 from typing import Optional
 
 if __package__:
+    from .differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from .expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
+    from differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
@@ -33,6 +35,7 @@ JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|artifacts/([
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
     "metrics.csv": "text/csv; charset=utf-8",
+    "differential.csv": "text/csv; charset=utf-8",
     "similarity.csv": "text/csv; charset=utf-8",
     "plot.png": "image/png",
     "run.json": "application/json; charset=utf-8",
@@ -202,6 +205,16 @@ class Handler(BaseHTTPRequestHandler):
                 job_args["workflow_id"] = EXPRESSION_ID
                 if "matrix" in payload:
                     job_args["matrix"] = decode_upload(payload["matrix"], MAX_MATRIX_BYTES)
+            elif workflow == DE_ID:
+                job_args["workflow_id"] = DE_ID
+                if set(payload) != {"request"}:
+                    if (set(payload) != {"request", "matrix", "groups", "comparison", "reference"}
+                            or not all(isinstance(payload[key], str) and len(payload[key]) <= 32
+                                       for key in ("comparison", "reference"))):
+                        raise RequestError(400, "自带数据须提供计数矩阵、分组表、比较组和参考组。")
+                    job_args.update(matrix=decode_upload(payload["matrix"], MAX_MATRIX_BYTES),
+                                    groups=decode_upload(payload["groups"], MAX_GROUP_BYTES),
+                                    comparison=payload["comparison"], reference=payload["reference"])
             else:
                 raise RequestError(400, "没有这个分析工作流。")
             try:

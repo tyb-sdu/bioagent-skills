@@ -68,11 +68,12 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
             listing = await client.list_tools()
             self.assertEqual({tool.name for tool in listing.tools}, {
                 "list_workflows", "prepare_trajectory_analysis", "prepare_expression_qc",
-                "find_transcriptomics_tools", "list_jobs", "get_job",
+                "prepare_bulk_differential_expression", "find_transcriptomics_tools", "list_jobs", "get_job",
             })
             workflow = await client.call_tool("list_workflows")
             self.assertEqual(workflow.structured_content["workflows"][0]["id"], "trajectory-geometry")
             self.assertEqual(workflow.structured_content["workflows"][1]["id"], "expression-matrix-qc")
+            self.assertEqual(workflow.structured_content["workflows"][2]["id"], "bulk-rnaseq-de")
             guidance = await client.call_tool("find_transcriptomics_tools", {"software_id": "DESeq2"})
             self.assertFalse(guidance.structured_content["software"][0]["recipe"]["automatic"])
             self.assertTrue((await client.call_tool("find_transcriptomics_tools", {"software_id": "not-a-reviewed-entry"})).is_error)
