@@ -222,8 +222,8 @@
                 <option value="any">RNA-seq 和表达芯片</option><option value="rna-seq">RNA-seq</option><option value="array">表达芯片</option>
               </select></label>
               <div class="geo-range">
-                <label for="geo-min">最少样本<input id="geo-min" type="number" min="2" max="512" value="6" class="workflow"></label>
-                <label for="geo-max">最多样本<input id="geo-max" type="number" min="2" max="512" value="32" class="workflow"></label>
+                <label for="geo-min">最少样本<input id="geo-min" type="text" inputmode="numeric" maxlength="3" value="6" class="workflow"></label>
+                <label for="geo-max">最多样本<input id="geo-max" type="text" inputmode="numeric" maxlength="3" value="32" class="workflow"></label>
               </div>
               <button type="button" id="geo-search-button" class="button secondary">检索 GEO</button>
               <p id="geo-search-status" class="help" role="status" hidden></p>
@@ -384,8 +384,8 @@
     }
 
     geoSearch.addEventListener('click', async () => {
-      const min = byId('geo-min').valueAsNumber;
-      const max = byId('geo-max').valueAsNumber;
+      const min = Number(byId('geo-min').value.trim());
+      const max = Number(byId('geo-max').value.trim());
       if (!Number.isInteger(min) || !Number.isInteger(max) || min < 2 || max > 512 || min > max) {
         showMessage('geo-search-status', '请填写 2 至 512 之间的整数样本范围。');
         return;
@@ -412,6 +412,14 @@
           link.textContent = `${study.accession} · ${study.title}`;
           detail.className = 'help';
           detail.textContent = [study.samples + ' 个样本', study.assay, study.platforms.join('、')].filter(Boolean).join(' · ');
+          for (const id of study.pubmed_ids) {
+            const paper = document.createElement('a');
+            paper.href = `https://pubmed.ncbi.nlm.nih.gov/${id}/`;
+            paper.target = '_blank';
+            paper.rel = 'noopener noreferrer';
+            paper.textContent = `PMID ${id}`;
+            detail.append(' · ', paper);
+          }
           select.className = 'button secondary';
           select.type = 'button';
           select.textContent = '填入导入表单';

@@ -96,10 +96,13 @@ def search_studies(options):
                 or not options["min_samples"] <= sample_count <= options["max_samples"]):
             continue
         seen.add(accession)
+        publications = entry.get("pubmedids")
+        publication_ids = list(dict.fromkeys(str(item) for item in publications if _numeric(item)))[:4] if isinstance(publications, list) else []
         result["studies"].append({
             "accession": accession, "samples": sample_count, "platforms": _platforms(entry.get("gpl", "")),
             "title": " ".join(str(entry.get("title") or accession).split())[:280],
             "assay": " ".join(str(entry.get("gdstype") or "").split())[:150],
+            "pubmed_ids": publication_ids,
             "url": f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={accession}",
         })
         if len(result["studies"]) == RESULT_LIMIT:

@@ -7,6 +7,7 @@ import csv
 import gzip
 import hashlib
 from http.client import HTTPConnection
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -177,6 +178,7 @@ def check_pdb_dcd(store, root):
 
 def check_uploaded_counts(store, positive_effect):
     from bioagent_skills.differential import demo_inputs
+    from bioagent_skills import geo_import
     from bioagent_skills.webapp import make_server
 
     disposable_token = "test-token-for-ephemeral-ci-workbench"
@@ -262,6 +264,26 @@ def check_uploaded_counts(store, positive_effect):
                 svg = request("GET", files + "figure.svg")
                 assert b"<text " in svg and b"Signal &lt;baseline&gt;" in svg, svg[:300]
                 assert b"Signal &lt;baseline&gt;" in request("GET", files + "report.html")
+
+            source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
+                                "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
+            # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
+            with patch.object(store, "_launch"), patch.object(geo_import, "download", return_value=gzip.compress(geo_import.DEMO)):
+                queued = json.loads(request("POST", f"/api/jobs/{source['id']}/submit", {}))
+                store._run_worker(queued["id"])
+            path = f"/api/jobs/{source['id']}/study"
+            preview = json.loads(request("GET", path))
+            assert preview["features"] == 3, preview
+            ids = [sample["id"] for sample in preview["samples"]]
+            study = json.loads(request("POST", path, {"mode": "descriptive", "reference": ids[:1],
+                                                      "comparison": ids[1:], "independent": False}))
+            wait_for_completed(store, study)
+            raw = request("GET", f"/api/jobs/{study['id']}/artifacts/study.zip")
+            with ZipFile(BytesIO(raw)) as archive:
+                record = json.loads(archive.read("run.json"))
+                assert record["study"]["parent_id"] == source["id"], record
+                table = list(csv.DictReader(archive.read("statistics.csv").decode().splitlines()))
+                assert "pvalue" not in table[0] and float(table[0]["mean_difference"]) == 1.75, table[0]
         finally:
             server.shutdown()
             thread.join(timeout=3)
@@ -278,7 +300,7 @@ def main():
         check_pdb_dcd(store, root)
         check_uploaded_counts(store, positive_effect)
         check_raw_geo_report(root)
-    print("All workflow smoke tests passed: trajectory, expression QC, bulk differential expression and table plotting via MCP and HTTP.")
+    print("All workflow smoke tests passed, including GEO reports and annotated raw-count replay.")
 
 
 def check_raw_geo_report(root):

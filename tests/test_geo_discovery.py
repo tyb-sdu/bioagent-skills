@@ -14,7 +14,8 @@ class GeoDiscoveryTests(unittest.TestCase):
         search = {"esearchresult": {"count": "7", "idlist": ["11", "12", "13", "14", "not-a-uid"]}}
         hits = {"result": {
             "11": {"accession": "GSE321", "taxon": "Homo sapiens", "n_samples": 12, "gpl": "97,GPL98",
-                   "title": "Human exercise", "gdstype": "Expression profiling by high throughput sequencing"},
+                   "title": "Human exercise", "gdstype": "Expression profiling by high throughput sequencing",
+                   "pubmedids": ["38830107", "38830107", "invalid"]},
             "12": {"accession": "GSE322", "taxon": "Mus musculus", "n_samples": 9},
             "13": {"accession": "GSE323", "taxon": "Homo sapiens", "n_samples": 33},
             "14": {"accession": "GSM100", "taxon": "Homo sapiens", "n_samples": 8},
@@ -25,6 +26,7 @@ class GeoDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["checked"], 4)
         self.assertEqual([row["accession"] for row in result["studies"]], ["GSE321"])
         self.assertEqual(result["studies"][0]["platforms"], ["GPL97", "GPL98"])
+        self.assertEqual(result["studies"][0]["pubmed_ids"], ["38830107"])
         query = parse_qs(urlsplit(download.call_args_list[0].args[0]).query)
         self.assertIn('"Homo sapiens"[Organism]', query["term"][0])
         self.assertIn('6:32[Number of Samples]', query["term"][0])
