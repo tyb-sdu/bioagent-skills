@@ -2,10 +2,11 @@
 name: bioagent-scientific-plot
 description: 用 BioAgent 科研绘图工作流把 CSV 或 TSV 的观测值、分组或时间序列绘制为散点图、折线图、箱线图或直方图，并导出 SVG、PDF 和 PNG。适用于论文草图、幻灯片及已有分析结果的复绘。
 license: MIT
-compatibility: 需要连接 BioAgent MCP 或访问 BioAgent 网页工作台。绘图由配置好的计算主机运行。
 ---
 
 # 科研表格绘图
+
+绘图由已配置的 BioAgent 计算主机运行。使用已连接的 MCP 或授权网页工作台提交任务。
 
 根据用户要看什么选图。两列数值的关联用散点图，按时间或其他连续坐标观察变化用折线图，比较各组分布用叠加观测的箱线图，查看一列数值的频数用直方图。明确坐标含义和单位。不能从表头确认单位时沿用列名。论文草图用 `paper`，演示用 `slides`。
 
