@@ -21,12 +21,16 @@ if __package__:
     from .expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
     from .plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
+    from .gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
+    from .geo_import import WORKFLOW_ID as GEO_ID
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
     from differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
     from plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
+    from gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
+    from geo_import import WORKFLOW_ID as GEO_ID
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
 
@@ -42,6 +46,10 @@ ARTIFACT_TYPES = {
     "plot.png": "image/png",
     "figure.svg": "image/svg+xml",
     "figure.pdf": "application/pdf",
+    "expression.tsv": "text/tab-separated-values; charset=utf-8",
+    "samples.tsv": "text/tab-separated-values; charset=utf-8",
+    "groups.tsv": "text/tab-separated-values; charset=utf-8",
+    "annotations.tsv": "text/tab-separated-values; charset=utf-8",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -229,6 +237,16 @@ class Handler(BaseHTTPRequestHandler):
                     job_args["plot_options"] = payload["plot"]
                 if "table" in payload:
                     job_args["table"] = decode_upload(payload["table"], MAX_TABLE_BYTES)
+            elif workflow == GEO_ID:
+                if set(payload) not in ({"request"}, {"request", "geo"}) or ("geo" in payload and not isinstance(payload["geo"], dict)):
+                    raise RequestError(400, "请填写 GSE 编号和可选的 GPL 编号。")
+                job_args.update(workflow_id=GEO_ID, geo_options=payload.get("geo"))
+            elif workflow == ANNOTATION_ID:
+                if set(payload) not in ({"request"}, {"request", "table", "format"}):
+                    raise RequestError(400, "请上传基因编号 CSV 或 TSV。")
+                job_args["workflow_id"] = ANNOTATION_ID
+                if "table" in payload:
+                    job_args.update(table=decode_upload(payload["table"], MAX_ANNOTATION_BYTES), annotation_format=payload["format"])
             else:
                 raise RequestError(400, "没有这个分析工作流。")
             try:

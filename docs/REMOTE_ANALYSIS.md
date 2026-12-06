@@ -1,6 +1,6 @@
 # 远端生物数据分析
 
-BioAgent 可以在指定计算主机上完成轨迹分析、表达计数质控、两组批量 RNA-seq 差异表达和科研表格绘图。浏览器与 MCP 共用任务记录。各流程使用计算主机的 CPU。
+BioAgent 可以在指定计算主机上完成轨迹分析、表达计数质控、两组批量 RNA-seq 差异表达、科研表格绘图、GEO 人类表达数据导入和人类基因注释。浏览器与 MCP 共用任务记录。各流程使用计算主机的 CPU。
 
 ## 启动计算主机
 
@@ -61,6 +61,18 @@ Gene_C	3	10
 绘图版式有「论文」和「演示」。每项任务提供 300 DPI PNG、SVG、PDF、HTML 预览和含输入 SHA-256、列名、绘图参数及 Matplotlib 版本的 `run.json`。SVG 保留文字，打开时需要相应字体。PDF 嵌入所用字形。中文标题和标签需要计算主机安装适用字体，例如 Noto Sans CJK SC。 [Matplotlib 导出文档](https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.savefig.html) · [科研图中的原始观测展示](https://doi.org/10.1371/journal.pbio.1002128)
 
 绘图工作流借鉴了两个开源 Skill 的设计原则。K-Dense Scientific Visualization（MIT）强调记录数据选择和缺失值，以及颜色和点形配合使用。Nature Figure（Apache-2.0）提供了按用途选版式和审查导出文件的思路。BioAgent 的指令和渲染器独立实现，沿用项目的 MIT 许可。 [K-Dense Scientific Visualization](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-visualization) · [Nature Skills](https://github.com/Yuan1z0825/nature-skills)
+
+### GEO 人类表达矩阵导入
+
+选择「GEO 人类表达矩阵导入」和「公开数据库」，输入 `GSE` 编号。若 GEO 给同一系列发布了按平台拆分的矩阵，请填对应 `GPL` 编号。工作台会预览编号，确认后由计算主机从 NCBI 获取单个平台的公开 Series Matrix。支持 2–512 个样本、最多 60,000 个特征及 1,800 万个数值。压缩文件上限 28 MiB，解压读取上限 144 MiB。
+
+输出包含 `expression.tsv`、`samples.tsv`、可供填写的 `groups.tsv`、HTML 导入报告及记录来源 URL 和表格校验值的 `run.json`。Series Matrix 可能含芯片探针或处理后的表达量，先按 GEO 实验记录确认单位、预处理方式与样本分组。下载原始计数或自动从导入结果运行差异分析尚未接入。 [NCBI GEO 数据下载](https://www.ncbi.nlm.nih.gov/geo/info/download.html) · [GEO 的 NCBI 预计算 RNA-seq 数据](https://www.ncbi.nlm.nih.gov/geo/info/rnaseqcounts.html)
+
+### 人类基因 ID 注释
+
+选择「人类基因 ID 注释」，上传含 `feature_id` 的 UTF-8 CSV 或 TSV，可直接上传本工作台的 `differential.csv`。最多 30,000 行、4 MiB。接受 `ENSG` 基因编号及其版本后缀。计算主机读取固定的 HGNC 2026-12-01 快照，以基础 ENSG 编号查询获批基因符号、HGNC 和 Entrez ID。`annotations.tsv` 保留原编号和输入数据行序号，并区分唯一匹配、一对多、未匹配。每条映射占一行。可以按原编号或输入行序号关联回源表。 [HGNC 官方快照及字段说明](https://www.genenames.org/download/archive/)
+
+已有 WorkBuddy 连接器重连后，可用 `prepare_geo_import_demo` 和 `prepare_gene_annotation_demo` 查看合成教学示例。真实公共数据和自带表格从网页提交。
 
 ## 通过其他智能体发起
 

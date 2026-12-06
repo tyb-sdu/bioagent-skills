@@ -141,12 +141,14 @@
             <option value="expression-matrix-qc">表达计数矩阵质控</option>
             <option value="bulk-rnaseq-de">批量 RNA-seq 差异表达</option>
             <option value="scientific-table-plot">科研表格绘图</option>
+            <option value="geo-expression-import">GEO 人类表达矩阵导入</option>
+            <option value="human-gene-annotation">人类基因 ID 注释</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
             <div class="choices">
               <label class="choice"><input type="radio" name="mode" value="demo" checked><span><strong>教学示例</strong><small>使用内置数据</small></span></label>
-              <label class="choice"><input type="radio" name="mode" value="custom"><span><strong>本机文件</strong><small id="custom-format">使用已有 PDB 和 DCD</small></span></label>
+              <label class="choice"><input type="radio" name="mode" value="custom"><span><strong id="custom-label">本机文件</strong><small id="custom-format">使用已有 PDB 和 DCD</small></span></label>
             </div>
           </fieldset>
           <div class="files" id="local-files" hidden>
@@ -195,6 +197,15 @@
                 </select>
               </div>
             </div>
+          </div>
+          <div class="files" id="geo-options" hidden>
+            <label for="geo-accession">GEO Series 编号<input id="geo-accession" class="workflow" type="text" maxlength="12" placeholder="GSE2034" autocomplete="off"></label>
+            <label for="geo-platform">GEO 平台编号（多平台系列使用）<input id="geo-platform" class="workflow" type="text" maxlength="12" placeholder="GPL96" autocomplete="off"></label>
+            <p class="help">从 NCBI 下载公开人类 Series Matrix。每次导入一个平台，并保留来源记录。</p>
+          </div>
+          <div class="files" id="annotation-input" hidden>
+            <label for="annotation-table">基因编号 CSV 或 TSV（最多 4 MiB）<input id="annotation-table" type="file" accept=".csv,.tsv"></label>
+            <p class="help">表格须有 feature_id 列，可使用差异表达结果。匹配后下载基因注释表。</p>
           </div>
           <p id="file-note" class="help" hidden>所选文件会发送到当前工作台所在的计算主机。</p>
           <label class="label" for="job-request">分析需求</label>
@@ -266,12 +277,16 @@
       'report.html': 'HTML 报告', 'metrics.csv': 'CSV 指标', 'similarity.csv': 'CSV 相关矩阵',
       'differential.csv': 'CSV 差异结果',
       'plot.png': 'PNG 图', 'figure.svg': 'SVG 矢量图', 'figure.pdf': 'PDF 矢量图', 'run.json': '运行记录',
+      'expression.tsv': 'TSV 表达矩阵', 'samples.tsv': 'TSV 样本信息', 'groups.tsv': 'TSV 分组模板',
+      'annotations.tsv': 'TSV 基因注释',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
       'expression-matrix-qc': {demo: '质控这份教学表达计数矩阵', custom: '质控这份表达计数矩阵', format: '使用表达计数 TSV'},
       'bulk-rnaseq-de': {demo: '运行教学 RNA-seq 差异表达分析', custom: '进行差异表达分析', format: '使用计数 TSV 和分组 TSV'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
+      'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
+      'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
     };
     const plotColumnGuide = {
       scatter: '填写完整表头名称，X 和 Y 都是数值列。',
@@ -472,6 +487,10 @@
       const custom = mode === 'custom';
       const chart = byId('plot-chart').value;
       const plotting = workflow === 'scientific-table-plot';
+      const geo = workflow === 'geo-expression-import';
+      byId('geo-options').hidden = !custom || !geo;
+      byId('annotation-input').hidden = !custom || workflow !== 'human-gene-annotation';
+      byId('custom-label').textContent = geo ? '公开数据库' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
@@ -482,7 +501,7 @@
       byId('plot-ylabel-field').hidden = chart === 'histogram';
       byId('plot-group-field').hidden = !['scatter', 'line'].includes(chart);
       byId('plot-missing-field').hidden = chart === 'line';
-      byId('file-note').hidden = mode !== 'custom' || !computeHost;
+      byId('file-note').hidden = !custom || !computeHost || geo;
       byId('custom-format').textContent = workflows[workflow].format;
       if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
       showMessage('form-error', '');
@@ -509,6 +528,14 @@
             const trajectory = byId('trajectory').files[0];
             data.topology = await readFile(topology, '.pdb', 4);
             data.trajectory = await readFile(trajectory, '.dcd', 12);
+          } else if (workflow === 'geo-expression-import') {
+            data.geo = {accession: byId('geo-accession').value.trim(), platform: byId('geo-platform').value.trim()};
+          } else if (workflow === 'human-gene-annotation') {
+            const table = byId('annotation-table').files[0];
+            const format = table?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[1];
+            if (!format) throw new Error('请选择一个 UTF-8 CSV 或 TSV 文件。');
+            data.format = format;
+            data.table = await readFile(table, `.${format}`, 4);
           } else if (workflow === 'scientific-table-plot') {
             const table = byId('plot-table').files[0];
             const format = table?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[1];

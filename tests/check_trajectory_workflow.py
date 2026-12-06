@@ -124,6 +124,18 @@ async def check_demo(store):
             result = (await client.call_tool("get_job", args)).structured_content
             assert result["summary"] == {"compute_host": socket.gethostname(), "chart": chart, "theme": "slides",
                                          "observations": 16, "groups": 2, "skipped": 0}, result
+
+        jobs = (("prepare_geo_import_demo", "expression.tsv", {"samples": 3, "features": 3, "missing": 1}),
+                ("prepare_gene_annotation_demo", "annotations.tsv", {"matched": 1, "multiple": 1, "unmatched": 1}))
+        for tool, artifact, expected in jobs:
+            demo = (await client.call_tool(tool)).structured_content
+            args = {"job_id": demo["id"]}
+            started = await client.call_tool("submit_teaching_analysis", args)
+            assert not started.is_error, started
+            await asyncio.to_thread(wait_for_completed, store, started.structured_content)
+            result = (await client.call_tool("get_job", args)).structured_content
+            assert all(result["summary"][key] == value for key, value in expected.items()), result
+            assert artifact in {item["name"] for item in result["artifacts"]}, result
         return float(forward["DEMO_001"]["log2FoldChange"])
 
 

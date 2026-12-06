@@ -18,16 +18,20 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import differential, expression, plots
+    from . import differential, expression, gene_annotation, geo_import, plots
+    from .public_source import SourceError
 else:
     import trajectory as analysis
     import differential
     import expression
+    import gene_annotation
+    import geo_import
     import plots
+    from public_source import SourceError
 
 
 JOB_ID = re.compile(r"[a-f0-9]{32}")
-WORKFLOWS = {module.WORKFLOW_ID: module for module in (analysis, expression, differential, plots)}
+WORKFLOWS = {module.WORKFLOW_ID: module for module in (analysis, expression, differential, plots, geo_import, gene_annotation)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -112,7 +116,8 @@ class JobStore:
     def create(self, request: str, *, topology: bytes | None = None, trajectory: bytes | None = None,
                workflow_id: str = analysis.WORKFLOW_ID, matrix: bytes | None = None,
                groups: bytes | None = None, comparison: str | None = None, reference: str | None = None,
-               table: bytes | None = None, plot_options: dict | None = None) -> dict:
+               table: bytes | None = None, plot_options: dict | None = None,
+               geo_options: dict | None = None, annotation_format: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -124,8 +129,12 @@ class JobStore:
             raise JobError("轨迹文件应用于轨迹几何分析流程。")
         if workflow is not differential and any(value is not None for value in (groups, comparison, reference)):
             raise JobError("只有差异表达流程接受分组表和比较方向。")
-        if workflow is not plots and (table is not None or plot_options is not None):
-            raise JobError("绘图表格和设置应用于科研表格绘图流程。")
+        if workflow not in (plots, gene_annotation) and table is not None:
+            raise JobError("此流程不接收通用表格。")
+        if (workflow is not plots and plot_options is not None
+                or workflow is not geo_import and geo_options is not None
+                or workflow is not gene_annotation and annotation_format is not None):
+            raise JobError("任务参数与所选工作流不相符。")
         if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
                 raise JobError("请同时提供 PDB 拓扑和 DCD 轨迹文件。")
@@ -148,6 +157,12 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, options=plot_options)
                 if table is not None:
                     uploads[plots.INPUT_NAME] = table
+            elif workflow is geo_import:
+                plan = workflow.prepare_plan(request, options=geo_options)
+            elif workflow is gene_annotation:
+                plan = workflow.prepare_plan(request, table=table, file_format=annotation_format)
+                if table is not None:
+                    uploads[gene_annotation.INPUT_NAME] = table
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -350,6 +365,10 @@ class JobStore:
                 artifacts = workflow.run_analysis(directory, mode, progress, contrast=plan["contrast"])
             elif workflow is plots:
                 artifacts = workflow.run_analysis(directory, mode, progress, spec=plan["plot"])
+            elif workflow is geo_import:
+                artifacts = workflow.run_analysis(directory, mode, progress, source=plan["geo"])
+            elif workflow is gene_annotation:
+                artifacts = workflow.run_analysis(directory, mode, progress, file_format=plan["format"])
             else:
                 artifacts = workflow.run_analysis(directory, mode, progress)
             if len(artifacts) != len(workflow.OUTPUTS) or set(artifacts) != set(workflow.OUTPUTS):
@@ -359,7 +378,7 @@ class JobStore:
             self._finish(job_id, "completed", "分析完成。", artifacts)
         except _JobCancelled:
             self._finish(job_id, "cancelled", "任务已取消。")
-        except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError) as error:
+        except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError, SourceError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

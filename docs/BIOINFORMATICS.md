@@ -8,6 +8,8 @@
 | 已有轨迹几何分析 | 教学数据可在 WorkBuddy 提交。自带数据在网页提交。 | 原子排列匹配的 PDB 与 DCD |
 | 两组批量 RNA-seq 差异表达 | 教学数据可在 WorkBuddy 提交。自带数据在网页核对方向后提交。软件目录另有 DESeq2、PyDESeq2 和 limma 安装指引。 | 原始基因计数 TSV、样本分组 TSV、比较组和参考组 |
 | 科研表格绘图 | 教学图可在 WorkBuddy 提交。自带 CSV、TSV 在网页选择列并绘图。 | 有表头的 CSV 或 TSV |
+| GEO 公开人类矩阵导入 | 网页输入 GSE，必要时填 GPL。WorkBuddy 可演示。 | 公开的、含表达值的 GEO Series Matrix |
+| 人类基因 ID 注释 | 网页上传基因表或差异表达结果。WorkBuddy 可演示。 | 含人类 ENSG `feature_id` 列的 CSV 或 TSV |
 | 单细胞表达分析 | Scanpy 和 Seurat 安装指引 | 正式工作流还需支持稀疏矩阵、细胞及样本注释 |
 | 通路或基因集富集 | GSEApy 安装指引 | 正式工作流还需确认物种、基因 ID、基因集版本及参考背景 |
 

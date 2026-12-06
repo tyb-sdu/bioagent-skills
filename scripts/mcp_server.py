@@ -11,12 +11,14 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, differential, expression, plots, trajectory
+    from . import bioinstall, differential, expression, gene_annotation, geo_import, plots, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
     import differential
     import expression
+    import gene_annotation
+    import geo_import
     import plots
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
@@ -99,6 +101,12 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
             if (chart in plots.CHARTS and theme in plots.THEMES and all(type(value) is int for value in summary.values())
                     and summary == {"observations": 16, "groups": expected_groups, "skipped": 0}):
                 return {"compute_host": host, "chart": chart, "theme": theme, **summary}
+        if workflow_id in (geo_import.WORKFLOW_ID, gene_annotation.WORKFLOW_ID):
+            expected = ({"samples": 3, "features": 3, "missing": 1, "platform": "GPL999999999"}
+                        if workflow_id == geo_import.WORKFLOW_ID else
+                        {"rows": 3, "matched": 1, "multiple": 1, "unmatched": 1})
+            if record["summary"] == expected:
+                return {"compute_host": host, **expected}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -110,7 +118,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     if store is None:
         store = JobStore()
-    instructions = "Create a pending plan for a built-in trajectory, expression count QC, bulk differential expression, or scientific plotting example. "
+    instructions = "Create a pending plan for a built-in analysis example. Use list_workflows to find available examples. "
     if allow_teaching_submit:
         instructions += "Submit it if the user asks to run the example, then check the job for the in-chat result summary. "
     else:
@@ -176,6 +184,16 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             return browser_job(record, port)
         except JobError as error:
             raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_geo_import_demo() -> dict[str, Any]:
+        """Prepare a synthetic GEO import example. To import a public GSE accession use the browser workbench."""
+        return browser_job(store.create(geo_import.DEFAULT_REQUEST, workflow_id=geo_import.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_gene_annotation_demo() -> dict[str, Any]:
+        """Prepare a synthetic example of mapping human gene identifiers. Upload a real table in the workbench."""
+        return browser_job(store.create(gene_annotation.DEFAULT_REQUEST, workflow_id=gene_annotation.WORKFLOW_ID), port)
 
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"
