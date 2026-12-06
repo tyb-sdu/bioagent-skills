@@ -66,7 +66,16 @@ Gene_C	3	10
 
 选择「GEO 人类表达矩阵导入」和「公开数据库」，输入 `GSE` 编号。若 GEO 给同一系列发布了按平台拆分的矩阵，请填对应 `GPL` 编号。工作台会预览编号，确认后由计算主机从 NCBI 获取单个平台的公开 Series Matrix。支持 2–512 个样本、最多 60,000 个特征及 1,800 万个数值。压缩文件上限 28 MiB，解压读取上限 144 MiB。
 
-输出包含 `expression.tsv`、`samples.tsv`、可供填写的 `groups.tsv`、HTML 导入报告及记录来源 URL 和表格校验值的 `run.json`。Series Matrix 可能含芯片探针或处理后的表达量，先按 GEO 实验记录确认单位、预处理方式与样本分组。下载原始计数或自动从导入结果运行差异分析尚未接入。 [NCBI GEO 数据下载](https://www.ncbi.nlm.nih.gov/geo/info/download.html) · [GEO 的 NCBI 预计算 RNA-seq 数据](https://www.ncbi.nlm.nih.gov/geo/info/rnaseqcounts.html)
+输出包含 `expression.tsv`、`samples.tsv`、可供填写的 `groups.tsv`、HTML 导入报告及记录来源 URL 和表格校验值的 `run.json`。Series Matrix 可能含芯片探针或处理后的表达量，先按 GEO 实验记录确认单位、预处理方式与样本分组。 [NCBI GEO 数据下载](https://www.ncbi.nlm.nih.gov/geo/info/download.html)
+
+### 公开人类转录组复现报告
+
+在 GEO 导入任务完成后，打开任务详情的「生成复现报告」。根据样本标题选择参考组、比较组和不纳入的样本。选择模式后，点击「确认分组并生成报告」。报告方向始终为比较组相对参考组。网页的新导入允许接收只有元数据的 RNA-seq Series Matrix。
+
+- **描述性比较**使用发布的 Series Matrix，按原数值尺度计算每个特征的组均值与均值差，并记录有效观测数。样本点图展示每个样本的表达中位数。
+- **原始计数差异表达**尝试从 NCBI 获取该系列独立发布的 `GRCh38.p13` 原始基因计数。每组须至少 3 个独立生物学重复，合计最多 32 个样本。出于与现有 Ensembl 流程兼容的需要，只对在 HGNC 指定快照中有唯一 Entrez–Ensembl 映射并通过低计数过滤的基因做分析。每步排除数量写入运行记录。该模式交付质控、注释后的差异结果和火山图，适合无配对和额外批次因素的两组设计。 [NCBI 预计算计数](https://www.ncbi.nlm.nih.gov/geo/info/rnaseqcounts.html) · [HGNC 快照](https://www.genenames.org/download/archive/)
+
+下载 `study.zip` 可保留选定矩阵、样本分组、来源与校验值、统计、图和版本记录。复跑原始计数模式时，可把包内的 `matrix.tsv` 和 `groups.tsv` 交给现有两组差异表达流程，并填 `comparison` 与 `reference`。WorkBuddy 的教学入口为 `prepare_geo_reproduction_demo`。
 
 ### 人类基因 ID 注释
 

@@ -8,6 +8,7 @@ on:
       - 'scripts/differential.py'
       - 'scripts/plots.py'
       - 'scripts/geo_import.py'
+      - 'scripts/geo_study.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'

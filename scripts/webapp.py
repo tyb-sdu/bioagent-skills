@@ -23,6 +23,7 @@ if __package__:
     from .plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from .gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
     from .geo_import import WORKFLOW_ID as GEO_ID
+    from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
     from differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
@@ -31,13 +32,14 @@ else:
     from plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
     from geo_import import WORKFLOW_ID as GEO_ID
+    from geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_REQUEST_BYTES = 4 * ((MAX_TOPOLOGY_BYTES + 2) // 3 + (MAX_TRAJECTORY_BYTES + 2) // 3) + 4096
-JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|artifacts/([a-z.]+)))?")
+JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|study|artifacts/([a-z.]+)))?")
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
     "metrics.csv": "text/csv; charset=utf-8",
@@ -50,6 +52,8 @@ ARTIFACT_TYPES = {
     "samples.tsv": "text/tab-separated-values; charset=utf-8",
     "groups.tsv": "text/tab-separated-values; charset=utf-8",
     "annotations.tsv": "text/tab-separated-values; charset=utf-8",
+    "statistics.csv": "text/csv; charset=utf-8",
+    "study.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -190,6 +194,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if artifact is not None:
                 self._download(job_id, artifact)
+            elif action == "study":
+                self._json(200, self.server.store.geo_preview(job_id))
             elif action is None:
                 self._json(200, self.server.store.get(job_id))
             else:
@@ -256,9 +262,26 @@ class Handler(BaseHTTPRequestHandler):
             self._json(201, created)
             return
         match = JOB_ROUTE.fullmatch(self.path)
-        if match is None or match[2] not in ("submit", "cancel"):
+        if match is None or match[2] not in ("submit", "cancel", "study"):
             raise RequestError(404, "操作不存在。")
-        if self._read_json():
+        payload = self._read_json()
+        if match[2] == "study":
+            if not self.server.compute_host:
+                raise RequestError(403, "请在指定计算主机工作台提交复现报告。")
+            try:
+                preview = self.server.store.geo_preview(match[1])
+                plan = self.server.store.create(f"{STUDY_TITLE} {preview['accession']}", workflow_id=STUDY_ID,
+                                                geo_parent=match[1], study_selection=payload)
+            except JobError as error:
+                raise RequestError(400, str(error)) from error
+            try:
+                plan = self.server.store.submit(plan["id"])
+            except JobError as error:
+                # Preserve the confirmed selection when the worker is busy or dependencies are unavailable.
+                plan = {**self.server.store.get(plan["id"]), "message": str(error)}
+            self._json(201, plan)
+            return
+        if payload:
             raise RequestError(400, "此操作只需要任务编号。")
         job_id, action, _ = match.groups()
         if action == "submit" and not self.server.compute_host:

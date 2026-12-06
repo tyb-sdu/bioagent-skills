@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, differential, expression, gene_annotation, geo_import, plots, trajectory
+    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, plots, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
@@ -19,6 +19,7 @@ else:
     import expression
     import gene_annotation
     import geo_import
+    import geo_study
     import plots
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
@@ -105,6 +106,10 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
             expected = ({"samples": 3, "features": 3, "missing": 1, "platform": "GPL999999999"}
                         if workflow_id == geo_import.WORKFLOW_ID else
                         {"rows": 3, "matched": 1, "multiple": 1, "unmatched": 1})
+            if record["summary"] == expected:
+                return {"compute_host": host, **expected}
+        if workflow_id == geo_study.WORKFLOW_ID:
+            expected = {"features": 3, "comparable": 3, "samples_with_values": 3, "n_reference": 1, "n_comparison": 2}
             if record["summary"] == expected:
                 return {"compute_host": host, **expected}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
@@ -194,6 +199,11 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_gene_annotation_demo() -> dict[str, Any]:
         """Prepare a synthetic example of mapping human gene identifiers. Upload a real table in the workbench."""
         return browser_job(store.create(gene_annotation.DEFAULT_REQUEST, workflow_id=gene_annotation.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_geo_reproduction_demo() -> dict[str, Any]:
+        """Prepare the synthetic study report; choose samples for real GEO reports in the browser."""
+        return browser_job(store.create(geo_study.DEFAULT_REQUEST, workflow_id=geo_study.WORKFLOW_ID), port)
 
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"

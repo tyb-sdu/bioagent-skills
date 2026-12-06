@@ -60,6 +60,10 @@
     .choice small { display: block; font-size: 11.5px; margin-top: 2px; color: var(--muted); }
     .files { margin: -6px 0 20px; display: grid; gap: 11px; }
     .files label { display: block; font-size: 13px; font-weight: 660; }
+    #study-samples { max-height: 19rem; overflow: auto; }
+    #study-samples label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 11rem); gap: 8px; align-items: center; }
+    #study-samples label span { overflow-wrap: anywhere; }
+    #study-samples select { margin-bottom: 4px; }
     input[type=file] { display: block; border: 1px solid var(--line); border-radius: 8px; width: 100%; margin-top: 5px; padding: 6px; font-size: 12px; font-weight: 400; }
     input[type=file]::file-selector-button { border: 0; background: #e5eade; padding: 6px 8px; border-radius: 4px; margin-right: 8px; cursor: pointer; }
     textarea { display: block; width: 100%; min-height: 105px; max-height: 45vh; border: 1px solid #c2cec1; border-radius: 9px; padding: 11px 12px; color: var(--text); background: #fff; resize: vertical; }
@@ -201,7 +205,7 @@
           <div class="files" id="geo-options" hidden>
             <label for="geo-accession">GEO Series 编号<input id="geo-accession" class="workflow" type="text" maxlength="12" placeholder="GSE2034" autocomplete="off"></label>
             <label for="geo-platform">GEO 平台编号（多平台系列使用）<input id="geo-platform" class="workflow" type="text" maxlength="12" placeholder="GPL96" autocomplete="off"></label>
-            <p class="help">从 NCBI 下载公开人类 Series Matrix。每次导入一个平台，并保留来源记录。</p>
+            <p class="help">从 NCBI 导入一个平台的公开人类 Series Matrix 或样本信息。完成后可在任务详情选组并生成复现报告。</p>
           </div>
           <div class="files" id="annotation-input" hidden>
             <label for="annotation-table">基因编号 CSV 或 TSV（最多 4 MiB）<input id="annotation-table" type="file" accept=".csv,.tsv"></label>
@@ -249,6 +253,20 @@
             </div>
             <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
+            <form id="study-form" class="files" hidden>
+              <h3>生成复现报告</h3>
+              <p class="help" id="study-source"></p>
+              <label for="study-mode">报告模式</label>
+              <select id="study-mode" class="workflow">
+                <option value="descriptive">Series Matrix 描述性比较</option>
+                <option value="raw-counts">NCBI 原始计数差异表达（每组至少 3 个独立样本）</option>
+              </select>
+              <div id="study-samples" aria-label="按样本选择分组"></div>
+              <p id="study-counts" class="help" aria-live="polite"></p>
+              <label id="study-independent-field" hidden><input type="checkbox" id="study-independent"> 我已核对组内样本为独立生物学重复，且比较无需配对或批次校正。</label>
+              <p id="study-error" class="notice error" role="alert" hidden></p>
+              <button id="study-submit" type="submit" class="button primary">确认分组并生成报告</button>
+            </form>
             <p id="limitations" class="help" hidden></p>
           </div>
           <p id="job-error" class="notice error" role="alert" hidden></p>
@@ -279,6 +297,7 @@
       'plot.png': 'PNG 图', 'figure.svg': 'SVG 矢量图', 'figure.pdf': 'PDF 矢量图', 'run.json': '运行记录',
       'expression.tsv': 'TSV 表达矩阵', 'samples.tsv': 'TSV 样本信息', 'groups.tsv': 'TSV 分组模板',
       'annotations.tsv': 'TSV 基因注释',
+      'statistics.csv': 'CSV 比较统计', 'study.zip': '复跑资料包',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
@@ -301,6 +320,11 @@
     const approve = byId('approve');
     const cancel = byId('cancel');
     const picture = byId('result-plot');
+    const studyForm = byId('study-form');
+    const studyMode = byId('study-mode');
+    const studySamples = byId('study-samples');
+    let studyParent = null;
+    let studyLoaded = false;
     let selected = null;
     let current = null;
     let updateNumber = 0;
@@ -365,8 +389,89 @@
       else picture.src = artifactURL('plot.png');
     }
 
+    function studySelection() {
+      const selection = {mode: studyMode.value, reference: [], comparison: [], independent: byId('study-independent').checked};
+      for (const pick of studySamples.querySelectorAll('select')) {
+        if (pick.value !== 'omit') selection[pick.value].push(pick.dataset.sample);
+      }
+      return selection;
+    }
+
+    function updateStudyDirection() {
+      const {mode, reference, comparison} = studySelection();
+      const raw = mode === 'raw-counts';
+      byId('study-counts').textContent = `比较组 ${comparison.length} 个样本相对参考组 ${reference.length} 个样本。`;
+      byId('study-independent-field').hidden = !raw;
+    }
+
+    async function showStudy(job) {
+      const eligible = computeHost && job?.status === 'completed' && job.plan.id === 'geo-expression-import' && job.plan.input_mode === 'public-geo';
+      if (!eligible) {
+        studyParent = null;
+        studyForm.hidden = true;
+        return;
+      }
+      if (studyParent === job.id) return;
+      studyParent = job.id;
+      studyLoaded = false;
+      studyForm.hidden = false;
+      byId('study-source').textContent = '正在读取 GEO 样本…';
+      byId('study-submit').disabled = true;
+      studySamples.replaceChildren();
+      showMessage('study-error', '');
+      try {
+        const source = await api(`/api/jobs/${job.id}/study`);
+        if (studyParent !== job.id) return;
+        studyMode.options[0].disabled = source.features === 0;
+        studyMode.options[1].disabled = !source.rna_seq;
+        studyMode.value = source.features ? 'descriptive' : 'raw-counts';
+        byId('study-source').textContent = `${source.accession} · ${source.platform} · ${source.samples.length} 个 GEO 样本。按样本标题核对分组。`;
+        byId('study-independent').checked = false;
+        for (const sample of source.samples) {
+          const label = document.createElement('label');
+          const caption = document.createElement('span');
+          const pick = document.createElement('select');
+          caption.textContent = `${sample.id} ${sample.title}`;
+          pick.className = 'workflow';
+          pick.dataset.sample = sample.id;
+          for (const [value, text] of [['omit', '不纳入'], ['reference', '参考组'], ['comparison', '比较组']]) {
+            pick.add(new Option(text, value));
+          }
+          label.append(caption, pick);
+          studySamples.append(label);
+        }
+        studyLoaded = Boolean(source.features || source.rna_seq);
+        if (!studyLoaded) showMessage('study-error', '该系列只有样本信息，当前无可用的表达矩阵。');
+        byId('study-submit').disabled = !studyLoaded;
+        updateStudyDirection();
+      } catch (error) {
+        if (studyParent === job.id) {
+          byId('study-source').textContent = '';
+          showMessage('study-error', error.message);
+        }
+      }
+    }
+
+    studyForm.addEventListener('change', updateStudyDirection);
+    studyForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!studyParent || !studyLoaded || byId('study-submit').disabled) return;
+      const parent = studyParent;
+      byId('study-submit').disabled = true;
+      showMessage('study-error', '');
+      try {
+        const job = await api(`/api/jobs/${parent}/study`, studySelection());
+        if (studyParent === parent) select(job.id, job);
+      } catch (error) {
+        if (studyParent === parent) showMessage('study-error', error.message);
+      } finally {
+        if (studyParent === parent) byId('study-submit').disabled = !studyLoaded;
+      }
+    });
+
     function showJob(job) {
       current = job;
+      showStudy(job);
       byId('waiting').hidden = Boolean(job);
       byId('job-details').hidden = !job;
       const badge = byId('status');
@@ -529,7 +634,7 @@
             data.topology = await readFile(topology, '.pdb', 4);
             data.trajectory = await readFile(trajectory, '.dcd', 12);
           } else if (workflow === 'geo-expression-import') {
-            data.geo = {accession: byId('geo-accession').value.trim(), platform: byId('geo-platform').value.trim()};
+            data.geo = {accession: byId('geo-accession').value.trim(), platform: byId('geo-platform').value.trim(), study_preview: true};
           } else if (workflow === 'human-gene-annotation') {
             const table = byId('annotation-table').files[0];
             const format = table?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[1];

@@ -10,6 +10,7 @@
 | 科研表格绘图 | 教学图可在 WorkBuddy 提交。自带 CSV、TSV 在网页选择列并绘图。 | 有表头的 CSV 或 TSV |
 | GEO 公开人类矩阵导入 | 网页输入 GSE，必要时填 GPL。WorkBuddy 可演示。 | 公开的、含表达值的 GEO Series Matrix |
 | 人类基因 ID 注释 | 网页上传基因表或差异表达结果。WorkBuddy 可演示。 | 含人类 ENSG `feature_id` 列的 CSV 或 TSV |
+| GEO 人类转录组复现报告 | GEO 导入完成后在网页选择样本分组，交付统计、图和复跑包。WorkBuddy 可演示。 | 已导入的公开 GEO 人类样本及提交者矩阵或 NCBI 原始基因计数 |
 | 单细胞表达分析 | Scanpy 和 Seurat 安装指引 | 正式工作流还需支持稀疏矩阵、细胞及样本注释 |
 | 通路或基因集富集 | GSEApy 安装指引 | 正式工作流还需确认物种、基因 ID、基因集版本及参考背景 |
 

@@ -54,9 +54,12 @@ def require_analysis_dependencies():
     """This workflow uses the standard library."""
 
 
+def series_folder(accession):
+    return accession[:-3] + "nnn" if len(accession) > 6 else "GSEnnn"
+
+
 def source_url(accession, platform):
-    prefix = accession[:-3] + "nnn" if len(accession) > 6 else "GSEnnn"
-    # For 1- to 3-digit identifiers the directory is GSEnnn.
+    prefix = series_folder(accession)
     suffix = f"-{platform}" if platform else ""
     return f"https://ftp.ncbi.nlm.nih.gov/geo/series/{prefix}/{accession}/matrix/{accession}{suffix}_series_matrix.txt.gz"
 
@@ -64,7 +67,7 @@ def source_url(accession, platform):
 def prepare_plan(request, *, options=None):
     source = None
     if options is not None:
-        if not isinstance(options, dict) or not {"accession"} <= options.keys() <= {"accession", "platform"}:
+        if not isinstance(options, dict) or not {"accession"} <= options.keys() <= {"accession", "platform", "study_preview"}:
             raise SourceError("请填写 GEO Series 编号及可选的平台编号。")
         accession = options["accession"]
         platform = options.get("platform", "")
@@ -74,6 +77,10 @@ def prepare_plan(request, *, options=None):
         if not GSE.fullmatch(accession) or (platform and not GPL.fullmatch(platform)):
             raise SourceError("请填写有效的 GSE 编号；多平台数据可再填 GPL 编号。")
         source = {"accession": accession, "platform": platform, "url": source_url(accession, platform)}
+        if "study_preview" in options:
+            if type(options["study_preview"]) is not bool:
+                raise SourceError("复现预览设置须为布尔值。")
+            source["study_preview"] = options["study_preview"]
     return {"id": WORKFLOW_ID, "title": TITLE, "engine": "NCBI GEO", "request": request,
             "input_mode": "public-geo" if source else "demo", "geo": source,
             "input_summary": f"{accession} {platform}".strip() if source else "内置合成 GEO 表格",
@@ -97,10 +104,11 @@ def _sheet_text(value):
     return "'" + value if value.startswith(("=", "+", "-", "@")) else value
 
 
-def import_matrix(stream, directory, accession, platform, progress):
+def import_matrix(stream, directory, accession, platform, progress, *, allow_metadata_only=False):
     records = _records(stream)
     fields = {"!Series_geo_accession", "!Sample_geo_accession", "!Sample_organism_ch1", "!Sample_title", "!Sample_platform_id"}
     metadata = {}
+    series_types = []
     for row in records:
         if row == ["!series_matrix_table_begin"]:
             break
@@ -110,10 +118,15 @@ def import_matrix(stream, directory, accession, platform, progress):
             if row[0] in metadata:
                 raise SourceError("GEO 样本元数据含重复字段。")
             metadata[row[0]] = row[1:]
+        if row and row[0] == "!Series_type":
+            series_types.extend(row[1:])
     else:
         raise SourceError("该 GEO 文件没有可导入的 Series Matrix 数据表。")
 
     header = next(records, [])
+    if allow_metadata_only and header == ["!series_matrix_table_end"]:
+        header = ["ID_REF", *metadata.get("!Sample_geo_accession", [])]
+        records = iter([["!series_matrix_table_end"]])
     sample_ids = header[1:]
     count = len(sample_ids)
     if (header[:1] != ["ID_REF"] or not 2 <= count <= MAX_SAMPLES or len(set(sample_ids)) != count
@@ -158,14 +171,17 @@ def import_matrix(stream, directory, accession, platform, progress):
                 progress(65, f"已导入 {len(features)} 个特征。")
         else:
             raise SourceError("GEO 文件提前结束，缺少矩阵结束标记。")
-    if not features:
+    if not features and not allow_metadata_only:
         raise SourceError("该 Series Matrix 只有样本注释，未包含表达值。")
     with (directory / "samples.tsv").open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, delimiter="\t", lineterminator="\n")
         writer.writerow(["sample_id", "title", "organism", "platform_id"])
         writer.writerows((sample, _sheet_text(title), "Homo sapiens", platforms[0]) for sample, title in zip(sample_ids, titles))
     (directory / "groups.tsv").write_bytes(("sample_id\tgroup\n" + "".join(f"{sample}\t\n" for sample in sample_ids)).encode())
-    return {"samples": count, "features": len(features), "missing": missing, "platform": platforms[0]}
+    result = {"samples": count, "features": len(features), "missing": missing, "platform": platforms[0]}
+    if allow_metadata_only:
+        result["rna_seq"] = "Expression profiling by high throughput sequencing" in series_types
+    return result
 
 
 def run_analysis(directory, mode, progress, *, source):
@@ -175,12 +191,13 @@ def run_analysis(directory, mode, progress, *, source):
     progress(40, "正在校验样本物种和矩阵结构。")
     try:
         with (gzip.GzipFile(fileobj=BytesIO(content)) if source else BytesIO(content)) as stream:
-            summary = import_matrix(stream, directory, accession, source["platform"] if source else "", progress)
+            summary = import_matrix(stream, directory, accession, source["platform"] if source else "", progress,
+                                    allow_metadata_only=bool(source and source.get("study_preview")))
     except (OSError, EOFError, UnicodeError, csv.Error, zlib.error) as error:
         raise SourceError("无法读取该 GEO 压缩表格，请核对下载文件。") from error
     write_record(directory, {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(),
                              "source": source, "source_sha256": sha256(content).hexdigest(), "summary": summary,
-                             "organism": "Homo sapiens", "measurement_type": "submitter_series_matrix"})
+                             "organism": "Homo sapiens", "measurement_type": "submitter_series_matrix" if summary["features"] else "metadata_only"})
     label = escape(accession) if source else "合成教学数据"
     report = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title><h1>{TITLE}</h1>'
               f"<p>来源 {label} · 平台 {summary['platform']}</p><p>样本 {summary['samples']}，特征 {summary['features']}，"

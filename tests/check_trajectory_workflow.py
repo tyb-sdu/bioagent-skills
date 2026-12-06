@@ -126,7 +126,8 @@ async def check_demo(store):
                                          "observations": 16, "groups": 2, "skipped": 0}, result
 
         jobs = (("prepare_geo_import_demo", "expression.tsv", {"samples": 3, "features": 3, "missing": 1}),
-                ("prepare_gene_annotation_demo", "annotations.tsv", {"matched": 1, "multiple": 1, "unmatched": 1}))
+                ("prepare_gene_annotation_demo", "annotations.tsv", {"matched": 1, "multiple": 1, "unmatched": 1}),
+                ("prepare_geo_reproduction_demo", "study.zip", {"features": 3, "n_reference": 1, "n_comparison": 2}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
