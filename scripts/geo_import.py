@@ -107,8 +107,12 @@ def _sheet_text(value):
 def import_matrix(stream, directory, accession, platform, progress, *, allow_metadata_only=False):
     records = _records(stream)
     fields = {"!Series_geo_accession", "!Sample_geo_accession", "!Sample_organism_ch1", "!Sample_title", "!Sample_platform_id"}
+    if allow_metadata_only:
+        fields.add("!Sample_source_name_ch1")
     metadata = {}
     series_types = []
+    characteristics = []
+    pubmed = set()
     for row in records:
         if row == ["!series_matrix_table_begin"]:
             break
@@ -120,6 +124,11 @@ def import_matrix(stream, directory, accession, platform, progress, *, allow_met
             metadata[row[0]] = row[1:]
         if row and row[0] == "!Series_type":
             series_types.extend(row[1:])
+        if allow_metadata_only and row:
+            if row[0] == "!Sample_characteristics_ch1" and len(characteristics) < 8:
+                characteristics.append(row[1:])
+            if row[0] == "!Series_pubmed_id" and len(pubmed) < 8:
+                pubmed.update(value for value in row[1:9] if re.fullmatch(r"[1-9][0-9]{0,9}", value))
     else:
         raise SourceError("该 GEO 文件没有可导入的 Series Matrix 数据表。")
 
@@ -175,12 +184,21 @@ def import_matrix(stream, directory, accession, platform, progress, *, allow_met
         raise SourceError("该 Series Matrix 只有样本注释，未包含表达值。")
     with (directory / "samples.tsv").open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, delimiter="\t", lineterminator="\n")
-        writer.writerow(["sample_id", "title", "organism", "platform_id"])
-        writer.writerows((sample, _sheet_text(title), "Homo sapiens", platforms[0]) for sample, title in zip(sample_ids, titles))
+        labels = ["sample_id", "title", "organism", "platform_id"]
+        extras = ["source_name", "characteristics"] if allow_metadata_only else []
+        writer.writerow([*labels, *extras])
+        sample_source = metadata.get("!Sample_source_name_ch1", [])
+        for index, (sample, title) in enumerate(zip(sample_ids, titles)):
+            record = [sample, _sheet_text(title), "Homo sapiens", platforms[0]]
+            if extras:
+                notes = " · ".join(row[index] for row in characteristics if len(row) == count and row[index])
+                record.extend((_sheet_text(sample_source[index] if len(sample_source) == count else ""), _sheet_text(notes)))
+            writer.writerow(record)
     (directory / "groups.tsv").write_bytes(("sample_id\tgroup\n" + "".join(f"{sample}\t\n" for sample in sample_ids)).encode())
     result = {"samples": count, "features": len(features), "missing": missing, "platform": platforms[0]}
     if allow_metadata_only:
         result["rna_seq"] = "Expression profiling by high throughput sequencing" in series_types
+        result["pubmed_ids"] = sorted(pubmed)[:8]
     return result
 
 

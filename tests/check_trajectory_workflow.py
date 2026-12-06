@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import base64
 import csv
+import gzip
 import hashlib
 from http.client import HTTPConnection
 import json
@@ -14,6 +15,8 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
 import traceback
+from unittest.mock import patch
+from zipfile import ZipFile
 
 from bioagent_skills.jobs import JobStore
 
@@ -274,7 +277,36 @@ def main():
         positive_effect = asyncio.run(check_demo(store))
         check_pdb_dcd(store, root)
         check_uploaded_counts(store, positive_effect)
+        check_raw_geo_report(root)
     print("All workflow smoke tests passed: trajectory, expression QC, bulk differential expression and table plotting via MCP and HTTP.")
+
+
+def check_raw_geo_report(root):
+    from bioagent_skills import differential, geo_study
+
+    metadata = root / "geo-raw-preview"
+    metadata.mkdir()
+    (metadata / "run.json").write_text(json.dumps({"source": None, "source_sha256": "synthetic", "summary": {}}), encoding="utf-8")
+    (metadata / "samples.tsv").write_text("sample_id\ttitle\n", encoding="utf-8")
+    counts, _ = differential.demo_inputs(human_ids=True)
+    samples = [f"GSM{i}" for i in range(1, 9)]
+    raw = ["GeneID\t" + "\t".join(samples)]
+    hgnc = ["hgnc_id\tsymbol\tstatus\tensembl_gene_id\tentrez_id"]
+    for idx, line in enumerate(counts.decode().splitlines()[1:], start=1):
+        identifier, values = line.split("\t", 1)
+        raw.append(f"{idx}\t{values}")
+        hgnc.append(f"HGNC:{idx}\tDEMO{idx}\tApproved\t{identifier}\t{idx}")
+    destination = root / "geo-raw-report"
+    destination.mkdir()
+    with patch.object(geo_study, "download", side_effect=[gzip.compress(("\n".join(raw) + "\n").encode()), "\n".join(hgnc).encode()]):
+        geo_study.run_analysis(destination, "reviewed-geo", lambda *_: None, source_dir=metadata,
+                               spec={"accession": "GSE999999999", "mode": "raw-counts", "reference": samples[:4], "comparison": samples[4:]})
+    record = json.loads((destination / "run.json").read_text(encoding="utf-8"))
+    assert record["summary"]["up"] >= 8 and record["summary"]["down"] >= 8, record
+    with ZipFile(destination / "study.zip") as archive:
+        assert archive.testzip() is None and {"sample-qc.png", "matrix.tsv", "groups.tsv", "de-run.json"} <= set(archive.namelist())
+        rows = {row["gene_symbol"]: row for row in csv.DictReader(archive.read("statistics.csv").decode().splitlines())}
+        assert rows["DEMO1"]["status"] == "up" and rows["DEMO1"]["entrez_id"] == "1"
 
 
 if __name__ == "__main__":

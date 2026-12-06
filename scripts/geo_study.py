@@ -68,7 +68,8 @@ def preview(directory: Path):
         raise SourceError("GEO 导入中的样本表无效。")
     return {"accession": accession, "platform": record["summary"]["platform"],
             "features": record["summary"]["features"], "rna_seq": record["summary"].get("rna_seq") is True,
-            "samples": [{"id": row["sample_id"], "title": row["title"]} for row in rows]}
+            "samples": [{"id": row["sample_id"], "title": row["title"], "source": row.get("source_name", ""),
+                         "characteristics": row.get("characteristics", "")} for row in rows]}
 
 
 def prepare_plan(request, *, parent_id=None, source=None, selection=None):
@@ -295,6 +296,9 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
     shutil.copyfile(source_dir / "samples.tsv", directory / "source-samples.tsv")
     shutil.copyfile(source_dir / "run.json", directory / "geo-run.json")
     citations = {"GEO data format": GEO_DOC}
+    for pmid in source_record["summary"].get("pubmed_ids", []):
+        if isinstance(pmid, str) and re.fullmatch(r"[1-9][0-9]{0,9}", pmid):
+            citations[f"PubMed {pmid}"] = f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
     if is_raw:
         citations.update({"NCBI gene counts": SOURCE_DOC, "DESeq2": DE_DOC, "HGNC": HGNC_DOC})
     try:
@@ -312,7 +316,7 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
         dataset = f'<a href="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={dataset}">{dataset}</a>'
     numbers = (f"检验 {summary['tested']} 个基因。FDR ≤ 0.05：上调 {summary['up']}，下调 {summary['down']}。"
                if is_raw else f"{summary['features']} 个特征中，{summary['comparable']} 个在两个组都有观测。")
-    details = (differential.METHOD + " 仅对唯一 HGNC 映射且通过低计数过滤的基因建模。见运行记录中的排除计数。"
+    details = (differential.METHOD + " 仅对唯一 HGNC 映射且通过低计数过滤的基因计算质控并建模。见运行记录中的排除计数。"
                if is_raw else "组均值及均值差按发布者原始尺度计算，缺失不填补。图上每点为一个样本的观测中位数，横线为组内中位数。")
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in citations.items())
     figure = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")

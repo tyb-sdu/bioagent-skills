@@ -63,6 +63,7 @@
     #study-samples { max-height: 19rem; overflow: auto; }
     #study-samples label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 11rem); gap: 8px; align-items: center; }
     #study-samples label span { overflow-wrap: anywhere; }
+    #study-samples small { display: block; font-weight: normal; }
     #study-samples select { margin-bottom: 4px; }
     input[type=file] { display: block; border: 1px solid var(--line); border-radius: 8px; width: 100%; margin-top: 5px; padding: 6px; font-size: 12px; font-weight: 400; }
     input[type=file]::file-selector-button { border: 0; background: #e5eade; padding: 6px 8px; border-radius: 4px; margin-right: 8px; cursor: pointer; }
@@ -425,13 +426,18 @@
         studyMode.options[0].disabled = source.features === 0;
         studyMode.options[1].disabled = !source.rna_seq;
         studyMode.value = source.features ? 'descriptive' : 'raw-counts';
-        byId('study-source').textContent = `${source.accession} · ${source.platform} · ${source.samples.length} 个 GEO 样本。按样本标题核对分组。`;
+        byId('study-source').textContent = `${source.accession} · ${source.platform} · ${source.samples.length} 个 GEO 样本。按样本标题与来源注释核对分组。`;
         byId('study-independent').checked = false;
         for (const sample of source.samples) {
           const label = document.createElement('label');
           const caption = document.createElement('span');
           const pick = document.createElement('select');
           caption.textContent = `${sample.id} ${sample.title}`;
+          if (sample.source || sample.characteristics) {
+            const detail = document.createElement('small');
+            detail.textContent = [sample.source, sample.characteristics].filter(Boolean).join(' · ');
+            caption.append(detail);
+          }
           pick.className = 'workflow';
           pick.dataset.sample = sample.id;
           for (const [value, text] of [['omit', '不纳入'], ['reference', '参考组'], ['comparison', '比较组']]) {
