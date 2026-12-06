@@ -199,6 +199,7 @@ def run_analysis(job_dir: Path, mode: str, progress: Callable[[int, str], None],
     else:
         raise DifferentialError("未知差异表达输入类型。")
     inputs = read_inputs(counts, groups, contrast['comparison'], contrast['reference'], demo=mode == "demo")
+    contrast = inputs.contrast
     matrix = np.asarray(inputs.counts, dtype=np.int64)
     eligible = (matrix >= 10).sum(axis=1) >= 3
     if int(eligible.sum()) < MIN_TEST_FEATURES:
