@@ -143,9 +143,10 @@ class TerminalAgentTests(unittest.TestCase):
 
     def test_bundled_skills_are_discoverable(self):
         names = [source.name for source in bioagent.bundled_skills()]
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 11)
         self.assertIn("bio-install", names)
         self.assertIn("verify-install", names)
+        self.assertIn("bioagent-scientific-plot", names)
 
     def test_skill_export_preview_does_not_write(self):
         with tempfile.TemporaryDirectory(prefix="bioagent-export-") as temp_root:
