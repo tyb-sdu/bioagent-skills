@@ -140,6 +140,7 @@
             <option value="trajectory-geometry">轨迹几何分析</option>
             <option value="expression-matrix-qc">表达计数矩阵质控</option>
             <option value="bulk-rnaseq-de">批量 RNA-seq 差异表达</option>
+            <option value="scientific-table-plot">科研表格绘图</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -163,6 +164,37 @@
             <label class="label" for="comparison">比较组 <input class="workflow" id="comparison" type="text" maxlength="32" autocomplete="off"></label>
             <label class="label" for="reference">参考组 <input class="workflow" id="reference" type="text" maxlength="32" autocomplete="off"></label>
             <p class="help">正的 log₂ 倍数变化表示比较组表达较高。</p>
+          </div>
+          <div class="files" id="plot-options" hidden>
+            <label for="plot-chart">图形类型</label>
+            <select class="workflow" id="plot-chart">
+              <option value="scatter">散点图</option>
+              <option value="line">折线图</option>
+              <option value="box">箱线图与原始观测</option>
+              <option value="histogram">直方图</option>
+            </select>
+            <label for="plot-theme">输出版式</label>
+            <select class="workflow" id="plot-theme">
+              <option value="paper">论文</option>
+              <option value="slides">演示</option>
+            </select>
+            <div id="plot-custom" hidden>
+              <label for="plot-table">CSV 或 TSV <span class="help">（UTF-8，最多 2 MiB）</span><input id="plot-table" type="file" accept=".csv,.tsv"></label>
+              <p class="help" id="plot-column-guide">填写完整表头名称。</p>
+              <label class="label" for="plot-x">X 列 <input class="workflow" id="plot-x" type="text" maxlength="64" autocomplete="off"></label>
+              <label class="label" for="plot-y" id="plot-y-field">Y 列 <input class="workflow" id="plot-y" type="text" maxlength="64" autocomplete="off"></label>
+              <label class="label" for="plot-group" id="plot-group-field">分组列（可选）<input class="workflow" id="plot-group" type="text" maxlength="64" autocomplete="off"></label>
+              <label class="label" for="plot-title">图标题（可选）<input class="workflow" id="plot-title" type="text" maxlength="80" autocomplete="off"></label>
+              <label class="label" for="plot-xlabel">X 轴标签及单位（可选）<input class="workflow" id="plot-xlabel" type="text" maxlength="80" autocomplete="off"></label>
+              <label class="label" for="plot-ylabel" id="plot-ylabel-field">Y 轴标签及单位（可选）<input class="workflow" id="plot-ylabel" type="text" maxlength="80" autocomplete="off"></label>
+              <div id="plot-missing-field">
+                <label for="plot-missing">遇到空白或 NA</label>
+                <select class="workflow" id="plot-missing">
+                  <option value="error">提示错误</option>
+                  <option value="skip">跳过缺失行并记录数量</option>
+                </select>
+              </div>
+            </div>
           </div>
           <p id="file-note" class="help" hidden>所选文件会发送到当前工作台所在的计算主机。</p>
           <label class="label" for="job-request">分析需求</label>
@@ -233,12 +265,19 @@
     const artifacts = {
       'report.html': 'HTML 报告', 'metrics.csv': 'CSV 指标', 'similarity.csv': 'CSV 相关矩阵',
       'differential.csv': 'CSV 差异结果',
-      'plot.png': 'PNG 图', 'run.json': '运行记录',
+      'plot.png': 'PNG 图', 'figure.svg': 'SVG 矢量图', 'figure.pdf': 'PDF 矢量图', 'run.json': '运行记录',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
       'expression-matrix-qc': {demo: '质控这份教学表达计数矩阵', custom: '质控这份表达计数矩阵', format: '使用表达计数 TSV'},
       'bulk-rnaseq-de': {demo: '运行教学 RNA-seq 差异表达分析', custom: '进行差异表达分析', format: '使用计数 TSV 和分组 TSV'},
+      'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
+    };
+    const plotColumnGuide = {
+      scatter: '填写完整表头名称，X 和 Y 都是数值列。',
+      line: '填写数值 X、Y 列名，同组内 X 值须唯一。',
+      box: 'X 列填写类别列名，Y 列填写数值列名。',
+      histogram: 'X 列填写数值列名，Y 轴显示观测频数。',
     };
     const suggestedRequests = Object.values(workflows).flatMap(({demo, custom}) => [demo, custom]);
     const form = byId('new-job');
@@ -431,9 +470,18 @@
       const mode = form.elements.mode.value;
       const workflow = byId('workflow').value;
       const custom = mode === 'custom';
+      const chart = byId('plot-chart').value;
+      const plotting = workflow === 'scientific-table-plot';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
-      byId('matrix-file').hidden = !custom || workflow === 'trajectory-geometry';
+      byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
+      byId('plot-options').hidden = !plotting;
+      byId('plot-custom').hidden = !custom;
+      byId('plot-column-guide').textContent = plotColumnGuide[chart];
+      byId('plot-y-field').hidden = chart === 'histogram';
+      byId('plot-ylabel-field').hidden = chart === 'histogram';
+      byId('plot-group-field').hidden = !['scatter', 'line'].includes(chart);
+      byId('plot-missing-field').hidden = chart === 'line';
       byId('file-note').hidden = mode !== 'custom' || !computeHost;
       byId('custom-format').textContent = workflows[workflow].format;
       if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
@@ -441,7 +489,7 @@
     }
 
     form.addEventListener('change', (event) => {
-      if (['mode', 'workflow'].includes(event.target.name)) updateInput();
+      if (['mode', 'workflow'].includes(event.target.name) || event.target.id === 'plot-chart') updateInput();
     });
 
     form.addEventListener('submit', async (event) => {
@@ -452,12 +500,29 @@
       try {
         const workflow = byId('workflow').value;
         const data = {request: field.value.trim(), workflow};
+        if (workflow === 'scientific-table-plot') {
+          data.plot = {chart: byId('plot-chart').value, theme: byId('plot-theme').value};
+        }
         if (form.elements.mode.value === 'custom') {
           if (workflow === 'trajectory-geometry') {
             const topology = byId('topology').files[0];
             const trajectory = byId('trajectory').files[0];
             data.topology = await readFile(topology, '.pdb', 4);
             data.trajectory = await readFile(trajectory, '.dcd', 12);
+          } else if (workflow === 'scientific-table-plot') {
+            const table = byId('plot-table').files[0];
+            const format = table?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[1];
+            if (!format) throw new Error('请选择一个 UTF-8 CSV 或 TSV 文件。');
+            const chart = data.plot.chart;
+            data.table = await readFile(table, `.${format}`, 2);
+            Object.assign(data.plot, {
+              format, x: byId('plot-x').value.trim(),
+              y: chart === 'histogram' ? '' : byId('plot-y').value.trim(),
+              group: ['scatter', 'line'].includes(chart) ? byId('plot-group').value.trim() : '',
+              title: byId('plot-title').value.trim(), xlabel: byId('plot-xlabel').value.trim(),
+              ylabel: chart === 'histogram' ? '' : byId('plot-ylabel').value.trim(),
+              missing: chart === 'line' ? 'error' : byId('plot-missing').value,
+            });
           } else {
             const matrix = byId('matrix').files[0];
             const groups = byId('groups').files[0];

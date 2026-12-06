@@ -1,6 +1,6 @@
 # 远端生物数据分析
 
-BioAgent 可以在指定计算主机上分析已有轨迹、检查表达计数矩阵质量，以及运行两组批量 RNA-seq 差异表达。浏览器与 MCP 共用任务记录。各流程使用计算主机的 CPU。
+BioAgent 可以在指定计算主机上完成轨迹分析、表达计数质控、两组批量 RNA-seq 差异表达和科研表格绘图。浏览器与 MCP 共用任务记录。各流程使用计算主机的 CPU。
 
 ## 启动计算主机
 
@@ -10,7 +10,7 @@ Linux
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk]'
+.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots]'
 umask 077
 .venv/bin/python -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .venv/bin/bioagent-web --compute-host --no-browser --access-token-file "$HOME/.bioagent-web-token"
@@ -20,7 +20,7 @@ Windows PowerShell
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory,expression,bulk]"
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots]"
 .\.venv\Scripts\python.exe -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .\.venv\Scripts\bioagent-web.exe --compute-host --no-browser --access-token-file "$env:USERPROFILE\.bioagent-web-token"
 ```
@@ -54,6 +54,14 @@ Gene_C	3	10
 
 在网页明确填写比较组与参考组。正的 log₂ 倍数变化表示比较组表达较高。流程使用单因素设计，对低计数进行预筛选，执行双侧 Wald 检验并进行 BH 校正。结果保留筛除或无法估计的行，提供火山图、`differential.csv` 和记录实际参数的 `run.json`。配对、重复测量或需要批次校正的研究应另行设计。 [PyDESeq2 版本和参考论文](https://pypi.org/project/pydeseq2/0.7.0/) · [DESeq2 方法和设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html) · [Ensembl 编号规范](https://www.ensembl.org/info/genome/stable_ids/index.html)
 
+### 科研表格绘图
+
+在网页选择「科研表格绘图」，上传含表头的 UTF-8 CSV 或 TSV。文件上限 2 MiB，支持至多 5,000 行、48 列和 6 组。散点和折线使用两个数值列，可增选类别列。箱线图用一个类别和一个数值，展示中位数、四分位数、1.5 倍四分位距内的最远观测及叠加的原始点。直方图用一列数值和等宽区间，记录每箱边界和频数。可把轨迹 `metrics.csv` 的帧编号和 RMSD 列画为折线，或从 `differential.csv` 选择平均计数和 log₂ 倍数变化列画散点。选择跳过缺失时，计划和报告都会记录跳过数量。
+
+绘图版式有「论文」和「演示」。每项任务提供 300 DPI PNG、SVG、PDF、HTML 预览和含输入 SHA-256、列名、绘图参数及 Matplotlib 版本的 `run.json`。SVG 保留文字，打开时需要相应字体。PDF 嵌入所用字形。中文标题和标签需要计算主机安装适用字体，例如 Noto Sans CJK SC。 [Matplotlib 导出文档](https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.savefig.html) · [科研图中的原始观测展示](https://doi.org/10.1371/journal.pbio.1002128)
+
+绘图工作流借鉴了两个开源 Skill 的设计原则。K-Dense Scientific Visualization（MIT）强调记录数据选择和缺失值，以及颜色和点形配合使用。Nature Figure（Apache-2.0）提供了按用途选版式和审查导出文件的思路。BioAgent 的指令和渲染器独立实现，沿用项目的 MIT 许可。 [K-Dense Scientific Visualization](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-visualization) · [Nature Skills](https://github.com/Yuan1z0825/nature-skills)
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
@@ -64,9 +72,9 @@ Gene_C	3	10
 
 WorkBuddy 的自定义连接器可以用 `stdio` 启动 `ssh.exe`。SSH 将 MCP 消息传给 5090 上的 BioAgent，任务和结果都存在计算主机上。WorkBuddy 可在对话里提交教学任务并查询完成状态和摘要。下载文件时打开网页，并保持前面的 SSH 端口转发。 [WorkBuddy 连接器规范](https://open.workbuddy.cn/docs/connector)
 
-1. 在计算主机的 Python 3.12 项目环境中安装 MCP 和分析依赖。在项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,mcp]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
+1. 在计算主机的 Python 3.12 项目环境中安装 MCP 和分析依赖。在项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,mcp]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
 2. 在用户电脑上配置 SSH 别名 `bioagent-5090`。如果走公司已有的本机转发，让别名指向该转发地址和端口。经独立渠道核对主机指纹，并为有权访问服务器的用户配置 SSH 密钥或代理。用 `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -T bioagent-5090 hostname` 检查该别名能无交互登录，输出应为计算主机名。私钥、密码留在各自的认证渠道。
 3. 在 WorkBuddy 依次打开「专家 · 技能 · 连接器」→「连接器」→「自定义连接器」→「添加 MCP」。在 `mcpServers` 中加入[连接器示例](../examples/workbuddy/mcp.example.json)中的 `bioagent-5090` 条目，把 `/home/bioagent/app/.venv/bin/bioagent-mcp` 换成实际绝对路径。示例给出 Windows OpenSSH 的标准路径，如果系统位置不同也应替换。保存并完成 WorkBuddy 的信任确认。 [腾讯桌面端配置指引](https://docs.ardot.tencent.com/ardot-mcp/ide-integration.html#workbuddy)
 4. 当计算主机管理员授权对话内提交教学任务时，保留示例末尾的 `--allow-teaching-submit 5090` 两个参数，其中 `5090` 要与上一步核对的主机名一致。移除这两个参数即可采用默认的网页确认流程。可选[配套 Skill](../examples/workbuddy/bioagent-trajectory/SKILL.md)用于提示 WorkBuddy 如何使用工具。WorkBuddy 版本和企业策略可能影响能否使用自定义连接器。
 
-配置后可试「在 5090 上运行教学 RNA-seq 差异表达，给我结果摘要」「运行内置教学轨迹分析」或「告诉我如何安装 Scanpy」。执行任务会先生成教学计划，再用 `submit_teaching_analysis` 提交。自带 TSV 和 PDB/DCD 从网页选择并提交。使用已有连接器时，重新连接以刷新工具列表。 [WorkBuddy Skill 上传说明](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market#上传技能)
+配置后可试「在 5090 上用教学数据画一张演示版折线图」「在 5090 上运行教学 RNA-seq 差异表达」或「告诉我如何安装 Scanpy」。绘图用 `prepare_table_plot` 选择图形和版式，再用 `submit_teaching_analysis` 提交。自带文件从网页选择并提交。使用已有连接器时，重新连接以刷新工具列表。 [绘图 Skill](../.agents/skills/bioagent-scientific-plot/SKILL.md) · [WorkBuddy Skill 上传说明](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market#上传技能)

@@ -9,6 +9,7 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import socket
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
@@ -113,6 +114,16 @@ async def check_demo(store):
         with store.artifact(demo["id"], "differential.csv").open(encoding="utf-8", newline="") as stream:
             forward = {row["feature_id"]: row for row in csv.DictReader(stream)}
         assert float(forward["DEMO_001"]["log2FoldChange"]) > 1.0, forward["DEMO_001"]
+
+        for chart in ("scatter", "line"):
+            demo = (await client.call_tool("prepare_table_plot", {"chart": chart, "theme": "slides"})).structured_content
+            args = {"job_id": demo["id"]}
+            started = await client.call_tool("submit_teaching_analysis", args)
+            assert not started.is_error, started
+            await asyncio.to_thread(wait_for_completed, store, started.structured_content)
+            result = (await client.call_tool("get_job", args)).structured_content
+            assert result["summary"] == {"compute_host": socket.gethostname(), "chart": chart, "theme": "slides",
+                                         "observations": 16, "groups": 2, "skipped": 0}, result
         return float(forward["DEMO_001"]["log2FoldChange"])
 
 
@@ -211,6 +222,30 @@ def check_uploaded_counts(store, positive_effect):
             assert reverse["ENSG00000000001"]["status"] == "down", reverse["ENSG00000000001"]
             assert abs(float(reverse["ENSG00000000001"]["log2FoldChange"]) + positive_effect) < 1e-6, reverse["ENSG00000000001"]
             assert request("GET", files + "plot.png").startswith(b"\x89PNG\r\n\x1a\n")
+
+            measurements = b"Group\tSignal\nBaseline\t1\nBaseline\t4\nControl\t2\nControl\tNA\n"
+            for chart in ("box", "histogram"):
+                plan = json.loads(request("POST", "/api/jobs", {
+                    "workflow": "scientific-table-plot", "request": "Draw these observations",
+                    "table": base64.b64encode(measurements).decode("ascii"),
+                    "plot": {"format": "tsv", "chart": chart, "missing": "skip", "title": "Signal <baseline>",
+                             **({"x": "Group", "y": "Signal"} if chart == "box" else {"x": "Signal"})},
+                }))
+                assert plan["plan"]["input_mode"] == "table", plan
+                path = f"/api/jobs/{plan['id']}"
+                wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+                files = path + "/artifacts/"
+                metadata = json.loads(request("GET", files + "run.json"))
+                assert metadata["input_sha256"] == hashlib.sha256(measurements).hexdigest(), metadata
+                assert metadata["summary"] == {"observations": 3, "skipped": 1, "groups": 2 if chart == "box" else 1}, metadata
+                if chart == "histogram":
+                    assert sum(metadata["render"]["bin_counts"]) == 3, metadata
+                else:
+                    assert [group["observations"] for group in metadata["group_sizes"]] == [2, 1], metadata
+                assert request("GET", files + "figure.pdf").startswith(b"%PDF-")
+                svg = request("GET", files + "figure.svg")
+                assert b"<text " in svg and b"Signal &lt;baseline&gt;" in svg, svg[:300]
+                assert b"Signal &lt;baseline&gt;" in request("GET", files + "report.html")
         finally:
             server.shutdown()
             thread.join(timeout=3)
@@ -226,7 +261,7 @@ def main():
         positive_effect = asyncio.run(check_demo(store))
         check_pdb_dcd(store, root)
         check_uploaded_counts(store, positive_effect)
-    print("All workflow smoke tests passed: trajectory, expression QC, and bulk differential expression via MCP and HTTP.")
+    print("All workflow smoke tests passed: trajectory, expression QC, bulk differential expression and table plotting via MCP and HTTP.")
 
 
 if __name__ == "__main__":

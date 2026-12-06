@@ -85,7 +85,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(report["automatic_install_count"], 26)
         self.assertEqual(report["guidance_only_count"], 43)
         self.assertEqual(report["task_count"], 88)
-        self.assertEqual(report["skill_count"], 10)
+        self.assertEqual(report["skill_count"], 11)
         self.assertEqual(len(report["automatic_install_ids"]), report["automatic_install_count"])
         self.assertEqual(len(report["guidance_only_ids"]), report["guidance_only_count"])
         self.assertEqual(set(report["automatic_install_ids"]) & set(report["guidance_only_ids"]), set())

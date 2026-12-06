@@ -6,6 +6,7 @@ on:
       - 'scripts/trajectory.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
+      - 'scripts/plots.py'
       - 'scripts/jobs.py'
       - 'scripts/webapp.py'
       - 'scripts/web_ui.html'
@@ -35,8 +36,8 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent workflow and MCP
         run: |
-          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,mcp]"
-      - name: Run synthetic trajectory, expression QC and differential expression checks
+          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,mcp]"
+      - name: Run synthetic analysis and table plotting checks
         run: python tests/check_trajectory_workflow.py --compute-host
       - name: Check MCP client and server over stdio
         run: python -m unittest discover -s tests -p test_mcp_adapter.py

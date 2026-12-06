@@ -11,12 +11,13 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, differential, expression, trajectory
+    from . import bioinstall, differential, expression, plots, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
     import differential
     import expression
+    import plots
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 
@@ -90,6 +91,14 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
                     or summary["tested"] + summary["filtered"] + summary["unavailable"] != summary["total_features"]):
                 return None
             return {"compute_host": host, "comparison": "treatment", "reference": "control", "fdr_threshold": differential.ALPHA, **summary}
+        if workflow_id == plots.WORKFLOW_ID:
+            chart = record["plot"]["chart"]
+            theme = record["plot"]["theme"]
+            summary = {key: record["summary"][key] for key in ("observations", "groups", "skipped")}
+            expected_groups = 1 if chart == "histogram" else 2
+            if (chart in plots.CHARTS and theme in plots.THEMES and all(type(value) is int for value in summary.values())
+                    and summary == {"observations": 16, "groups": expected_groups, "skipped": 0}):
+                return {"compute_host": host, "chart": chart, "theme": theme, **summary}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -101,7 +110,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     if store is None:
         store = JobStore()
-    instructions = "Create a pending plan for a built-in trajectory, expression count QC, or bulk differential expression example. "
+    instructions = "Create a pending plan for a built-in trajectory, expression count QC, bulk differential expression, or scientific plotting example. "
     if allow_teaching_submit:
         instructions += "Submit it if the user asks to run the example, then check the job for the in-chat result summary. "
     else:
@@ -156,6 +165,15 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         """Prepare the built-in two-group bulk RNA-seq example. User-supplied files require the browser workbench."""
         try:
             return browser_job(store.create(request, workflow_id=differential.WORKFLOW_ID), port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_table_plot(chart: str = "scatter", theme: str = "paper", request: str = plots.DEFAULT_REQUEST) -> dict[str, Any]:
+        """Prepare a built-in scatter, line, box, or histogram example. Theme is paper or slides. Use the browser for private tables."""
+        try:
+            record = store.create(request, workflow_id=plots.WORKFLOW_ID, plot_options={"chart": chart, "theme": theme})
+            return browser_job(record, port)
         except JobError as error:
             raise ToolError(str(error)) from error
 

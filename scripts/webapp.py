@@ -20,11 +20,13 @@ if __package__:
     from .differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from .expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+    from .plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
     from differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+    from plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
 
@@ -38,6 +40,8 @@ ARTIFACT_TYPES = {
     "differential.csv": "text/csv; charset=utf-8",
     "similarity.csv": "text/csv; charset=utf-8",
     "plot.png": "image/png",
+    "figure.svg": "image/svg+xml",
+    "figure.pdf": "application/pdf",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -215,6 +219,16 @@ class Handler(BaseHTTPRequestHandler):
                     job_args.update(matrix=decode_upload(payload["matrix"], MAX_MATRIX_BYTES),
                                     groups=decode_upload(payload["groups"], MAX_GROUP_BYTES),
                                     comparison=payload["comparison"], reference=payload["reference"])
+            elif workflow == PLOT_ID:
+                if set(payload) not in ({"request"}, {"request", "plot"}, {"request", "table", "plot"}):
+                    raise RequestError(400, "使用自带表格时须提供 CSV 或 TSV 和绘图设置。")
+                job_args["workflow_id"] = PLOT_ID
+                if "plot" in payload:
+                    if not isinstance(payload["plot"], dict):
+                        raise RequestError(400, "绘图设置须为 JSON 对象。")
+                    job_args["plot_options"] = payload["plot"]
+                if "table" in payload:
+                    job_args["table"] = decode_upload(payload["table"], MAX_TABLE_BYTES)
             else:
                 raise RequestError(400, "没有这个分析工作流。")
             try:

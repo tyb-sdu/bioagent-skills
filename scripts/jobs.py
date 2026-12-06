@@ -18,15 +18,16 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import differential, expression
+    from . import differential, expression, plots
 else:
     import trajectory as analysis
     import differential
     import expression
+    import plots
 
 
 JOB_ID = re.compile(r"[a-f0-9]{32}")
-WORKFLOWS = {module.WORKFLOW_ID: module for module in (analysis, expression, differential)}
+WORKFLOWS = {module.WORKFLOW_ID: module for module in (analysis, expression, differential, plots)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -110,19 +111,21 @@ class JobStore:
 
     def create(self, request: str, *, topology: bytes | None = None, trajectory: bytes | None = None,
                workflow_id: str = analysis.WORKFLOW_ID, matrix: bytes | None = None,
-               groups: bytes | None = None, comparison: str | None = None, reference: str | None = None) -> dict:
+               groups: bytes | None = None, comparison: str | None = None, reference: str | None = None,
+               table: bytes | None = None, plot_options: dict | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
         workflow = workflow_for(workflow_id)
         uploads = {}
-        if workflow is analysis:
-            if matrix is not None:
-                raise JobError("轨迹分析使用 PDB 和 DCD 文件。")
-        elif topology is not None or trajectory is not None:
-            raise JobError("该流程需要表达计数 TSV，不能使用轨迹文件。")
+        if workflow not in (expression, differential) and matrix is not None:
+            raise JobError("表达计数矩阵应用于质控或差异表达流程。")
+        if workflow is not analysis and (topology is not None or trajectory is not None):
+            raise JobError("轨迹文件应用于轨迹几何分析流程。")
         if workflow is not differential and any(value is not None for value in (groups, comparison, reference)):
             raise JobError("只有差异表达流程接受分组表和比较方向。")
+        if workflow is not plots and (table is not None or plot_options is not None):
+            raise JobError("绘图表格和设置应用于科研表格绘图流程。")
         if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
                 raise JobError("请同时提供 PDB 拓扑和 DCD 轨迹文件。")
@@ -141,6 +144,10 @@ class JobStore:
                     uploads["groups.tsv"] = groups
                 files = (matrix, groups) if uploads else None
                 plan = workflow.prepare_plan(request, files=files, comparison=comparison, reference=reference)
+            elif workflow is plots:
+                plan = workflow.prepare_plan(request, table=table, options=plot_options)
+                if table is not None:
+                    uploads[plots.INPUT_NAME] = table
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -341,6 +348,8 @@ class JobStore:
             progress(1, "正在读取分析输入。")
             if workflow is differential:
                 artifacts = workflow.run_analysis(directory, mode, progress, contrast=plan["contrast"])
+            elif workflow is plots:
+                artifacts = workflow.run_analysis(directory, mode, progress, spec=plan["plot"])
             else:
                 artifacts = workflow.run_analysis(directory, mode, progress)
             if len(artifacts) != len(workflow.OUTPUTS) or set(artifacts) != set(workflow.OUTPUTS):
@@ -350,7 +359,7 @@ class JobStore:
             self._finish(job_id, "completed", "分析完成。", artifacts)
         except _JobCancelled:
             self._finish(job_id, "cancelled", "任务已取消。")
-        except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError) as error:
+        except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)
