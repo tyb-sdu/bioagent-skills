@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "bioagent-5090": {
+      "type": "stdio",
+      "command": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+      "args": [
+        "-T",
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", "ConnectTimeout=10",
+        "bioagent-5090",
+        "/home/bioagent/app/.venv/bin/bioagent-mcp",
+        "--allow-teaching-submit", "5090"
+      ]
+    }
+  }
+}

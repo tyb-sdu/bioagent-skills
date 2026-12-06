@@ -1,6 +1,7 @@
 """Exercise real calculations on disposable CI or an explicitly designated compute host."""
 
 import argparse
+import asyncio
 import csv
 import hashlib
 import json
@@ -36,38 +37,50 @@ class SmokeJobStore(JobStore):
             self.worker_exited[job_id].set()
 
 
-def run_and_inspect(store, plan, *, expected_frames, expected_atoms):
-    assert plan["status"] == "pending", plan
-    record = store.submit(plan["id"])
+def run_and_inspect(store, record, *, expected_frames, expected_atoms):
+    job_id = record["id"]
     deadline = time.monotonic() + 90
     while record["status"] in {"queued", "running"} and time.monotonic() < deadline:
         time.sleep(0.2)
-        record = store.get(plan["id"])
+        record = store.get(job_id)
     if record["status"] != "completed":
-        log = store.root / plan["id"] / "worker.log"
+        log = store.root / job_id / "worker.log"
         if log.exists():
             with log.open(encoding="utf-8", errors="replace") as stream:
                 details = stream.read(1800)
             raise AssertionError(f"Worker did not complete ({record['status']}): {record['message']}\n{details}")
-    assert store.worker_exited[plan["id"]].wait(15), "Background worker did not exit"
+    assert store.worker_exited[job_id].wait(15), "Background worker did not exit"
     assert record["status"] == "completed", record
     assert record["progress"] == 100, record
     assert set(record["artifacts"]) == {"report.html", "plot.png", "metrics.csv", "run.json"}, record
-    with store.artifact(plan["id"], "metrics.csv").open(encoding="utf-8", newline="") as stream:
+    with store.artifact(job_id, "metrics.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == expected_frames, rows
     assert abs(float(rows[0]["rmsd_angstrom"])) < 1e-6, rows[0]
-    assert store.artifact(plan["id"], "plot.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    assert "轨迹几何分析报告" in store.artifact(plan["id"], "report.html").read_text(encoding="utf-8")
-    metadata = json.loads(store.artifact(plan["id"], "run.json").read_text(encoding="utf-8"))
+    assert store.artifact(job_id, "plot.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert "轨迹几何分析报告" in store.artifact(job_id, "report.html").read_text(encoding="utf-8")
+    metadata = json.loads(store.artifact(job_id, "run.json").read_text(encoding="utf-8"))
     assert metadata["frames"] == expected_frames and metadata["atoms"] == expected_atoms, metadata
     return rows, metadata
 
 
-def check_demo(store):
-    rows, _ = run_and_inspect(store, store.create("分析这条教学轨迹"), expected_frames=60, expected_atoms=6)
-    assert 0.05 < max(float(row["rmsd_angstrom"]) for row in rows) < 1.0
-    assert float(rows[-1]["rmsd_angstrom"]) < 1e-6
+async def check_demo(store):
+    from mcp import Client
+    from bioagent_skills.mcp_server import build_server
+
+    async with Client(build_server(store, allow_teaching_submit=True)) as client:
+        plan = (await client.call_tool("prepare_trajectory_analysis", {"request": "分析这条教学轨迹"})).structured_content
+        assert plan["status"] == "pending", plan
+        args = {"job_id": plan["id"]}
+        started = await client.call_tool("submit_teaching_analysis", args)
+        assert not started.is_error, started
+        rows, metadata = await asyncio.to_thread(run_and_inspect, store, started.structured_content,
+                                                  expected_frames=60, expected_atoms=6)
+        result = (await client.call_tool("get_job", args)).structured_content
+        assert result["status"] == "completed", result
+        assert result["summary"]["compute_host"] == metadata["compute_host"], result
+        assert 0.05 < result["summary"]["max_rmsd_angstrom"] < 1.0, result
+        assert float(rows[-1]["rmsd_angstrom"]) < 1e-6
 
 
 def check_pdb_dcd(store, root):
@@ -94,7 +107,8 @@ def check_pdb_dcd(store, root):
             writer.write(universe.atoms)
     pdb, dcd = topology.read_bytes(), trajectory.read_bytes()
     plan = store.create("分析这条已有轨迹", topology=pdb, trajectory=dcd)
-    rows, metadata = run_and_inspect(store, plan, expected_frames=3, expected_atoms=3)
+    assert plan["status"] == "pending", plan
+    rows, metadata = run_and_inspect(store, store.submit(plan["id"]), expected_frames=3, expected_atoms=3)
     assert abs(float(rows[1]["rmsd_angstrom"])) < 1e-6, rows[1]
     assert abs(float(rows[2]["rmsd_angstrom"]) - 2 / 3) < 1e-6, rows[2]
     assert abs(float(rows[2]["geometric_radius_angstrom"]) - 4 / 3) < 1e-6, rows[2]
@@ -108,7 +122,7 @@ def main():
     with TemporaryDirectory(prefix="bioagent-trajectory-check-") as directory:
         root = Path(directory)
         store = SmokeJobStore(root / "jobs")
-        check_demo(store)
+        asyncio.run(check_demo(store))
         check_pdb_dcd(store, root)
     print("Trajectory jobs passed: demo and synthetic PDB/DCD, with verified reports and data.")
 

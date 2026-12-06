@@ -1,13 +1,54 @@
 import asyncio
 from importlib.util import find_spec
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 @unittest.skipUnless(find_spec("mcp"), "the MCP extra is not installed")
 class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_opted_in_connector_submits_only_teaching_input_and_returns_summary(self):
+        from mcp import Client
+        from scripts import jobs, mcp_server
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = jobs.JobStore(Path(directory))
+            custom = store.create("分析我的已有轨迹", topology=b"PDB", trajectory=b"DCD")
+            async with Client(mcp_server.build_server(store, allow_teaching_submit=True)) as client:
+                self.assertIn("submit_teaching_analysis", {tool.name for tool in (await client.list_tools()).tools})
+                denied = await client.call_tool("submit_teaching_analysis", {"job_id": custom["id"]})
+                self.assertTrue(denied.is_error)
+                self.assertTrue((await client.call_tool("get_job", {"job_id": custom["id"]})).is_error)
+                self.assertEqual((await client.call_tool("list_jobs")).structured_content["jobs"], [])
+                job = (await client.call_tool("prepare_trajectory_analysis")).structured_content
+                args = {"job_id": job["id"]}
+                with patch.object(jobs.analysis, "require_analysis_dependencies"), patch.object(store, "_launch") as launch:
+                    first = await client.call_tool("submit_teaching_analysis", args)
+                    repeated = await client.call_tool("submit_teaching_analysis", args)
+                    self.assertEqual(first.structured_content["status"], "queued")
+                    self.assertEqual(repeated.structured_content["status"], "queued")
+                    launch.assert_called_once_with(job["id"])
+
+                expected = {"mean_rmsd_angstrom": 0.2, "max_rmsd_angstrom": 0.3, "mean_geometric_radius_angstrom": 1.4}
+
+                def analyze(job_dir, mode, progress):
+                    self.assertEqual(mode, "demo")
+                    for artifact in jobs.ARTIFACTS:
+                        (job_dir / artifact).touch()
+                    (job_dir / "run.json").write_text(json.dumps({
+                        "input_mode": "demo", "compute_host": "5090", "frames": 60, "atoms": 6, "summary": expected,
+                    }), encoding="utf-8")
+                    return list(jobs.ARTIFACTS)
+
+                with patch.object(jobs.analysis, "run_analysis", side_effect=analyze):
+                    store._run_worker(job["id"])
+                completed = await client.call_tool("get_job", args)
+                self.assertEqual(completed.structured_content["summary"], {"frames": 60, "atoms": 6, "compute_host": "5090", **expected})
+                self.assertEqual(store.get(custom["id"])["status"], "pending")
+
     async def test_stdio_creates_plan_without_launching_analysis(self):
         from mcp import Client, StdioServerParameters
 

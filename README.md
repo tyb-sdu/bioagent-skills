@@ -8,6 +8,8 @@
 
 网页版和 MCP 共用一套任务记录。输入「分析这条教学轨迹，给我一份报告」，或在页面选取已经生成的 PDB 与 DCD，预览后确认。分析完成后可下载 HTML 报告、PNG 图、CSV 和运行记录。提交计算需要在指定计算主机上启用服务。使用者可以通过 SSH 转发打开网页。部署方式和示例见[远端轨迹分析](docs/REMOTE_ANALYSIS.md)。
 
+腾讯 WorkBuddy 可将 BioAgent 加为自定义 MCP 连接器。计算主机显式开放教学示例后，用户可在 WorkBuddy 对话里提交示例任务并查看数值摘要。 [配置示例](examples/workbuddy/mcp.example.json) · [可选教学轨迹 Skill](examples/workbuddy/bioagent-trajectory/SKILL.md)
+
 ## 当前范围
 
 | 流程 | 状态 | 首批软件 |

@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 import re
+import socket
 import struct
 import unicodedata
 import warnings
@@ -232,6 +233,12 @@ def run_analysis(job_dir: Path, mode: str, progress: Callable[[int, str], None])
         "workflow": WORKFLOW_ID, "workflow_version": 1, "input_mode": mode,
         "atoms": n_atoms, "frames": n_frames, "reference_frame": 0, "weighting": "uniform", "length_unit": "angstrom",
         "periodic_boundary_processing": False, "input_sha256": hashes,
+        "compute_host": socket.gethostname(),
+        "summary": {
+            "mean_rmsd_angstrom": sum(row[1] for row in rows) / len(rows),
+            "max_rmsd_angstrom": max(row[1] for row in rows),
+            "mean_geometric_radius_angstrom": sum(row[2] for row in rows) / len(rows),
+        },
         "versions": {"MDAnalysis": mda.__version__, "numpy": np.__version__, "matplotlib": matplotlib.__version__},
     }
     _write_plot(job_dir / "plot.png", rows)
