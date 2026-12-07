@@ -19,7 +19,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import zlib
 
 if __package__:
-    from . import differential, expression, gene_annotation, geo_import, plots, study_diagnostics
+    from . import differential, expression, gene_annotation, geo_import, plots, study_diagnostics, study_enrichment
     from .public_source import SourceError, download, write_record
 else:
     import differential
@@ -28,6 +28,7 @@ else:
     import geo_import
     import plots
     import study_diagnostics
+    import study_enrichment
     from public_source import SourceError, download, write_record
 
 
@@ -47,7 +48,7 @@ COUNT = re.compile(r"[0-9]{1,10}")
 
 def describe_workflows():
     return [{"id": WORKFLOW_ID, "title": TITLE, "engine": "BioAgent", "input_modes": ["demo", "reviewed-geo"],
-             "outputs": list(OUTPUTS), "description": "从已完成的 GEO 导入选择样本，获得比较报告、样本 PCA 和聚类热图。"}]
+             "outputs": list(OUTPUTS), "description": "从已完成的 GEO 导入选择样本，获得比较报告、样本 PCA 和聚类热图。原始计数模式还提供 GO BP 和 Reactome 富集分析。"}]
 
 
 def require_analysis_dependencies():
@@ -104,9 +105,12 @@ def prepare_plan(request, *, parent_id=None, source=None, selection=None):
         summary = f"{source['accession']} · 比较组 {len(selected['comparison'])} · 参考组 {len(selected['reference'])}"
     else:
         mode, summary = "descriptive", "内置教学矩阵 · 比较组 2 · 参考组 1"
+    method = f"{MODES[mode]}，方向为比较组相对参考组。"
+    if mode == "raw-counts":
+        method += "将上调和下调基因分别用于 GO Biological Process 和 Reactome 过度代表分析。"
     return {"id": WORKFLOW_ID, "title": TITLE, "engine": "BioAgent", "request": request, "study": spec,
             "input_mode": "reviewed-geo" if spec else "demo", "input_summary": summary,
-            "method": f"{MODES[mode]}，方向为比较组相对参考组。", "compute": "计算主机 CPU",
+            "method": method, "compute": "计算主机 CPU",
             "outputs": list(OUTPUTS), "limitations": (
                 differential.LIMITS if mode == "raw-counts" else "使用提交者发布的数值做描述统计。报告仅汇总观测，不计算显著性。")}
 
@@ -297,6 +301,37 @@ def _diagnostics_html(directory, diagnostics, files):
             f"图示用于探索样本结构，解释方差基于选入 PCA 的特征。</p>{pca}{heatmap}")
 
 
+def _enrichment_html(directory, record, files):
+    heading = "<h2>GO 生物过程与 Reactome 富集</h2>"
+    if record["status"] == "no_differential_genes":
+        return heading + "<p>没有达到基因 FDR 阈值的上调或下调基因，未进行富集检验。</p>"
+    if record["status"] == "reference_unavailable":
+        return heading + f"<p>未进行富集检验。{escape(record['message'])} 差异表达结果已保留。</p>"
+    methods = (f"<p>使用 Bader Lab {escape(record['reference']['release'])} 人类快照。"
+               f"上调和下调基因分别做单侧超几何检验，基因 FDR ≤ {record['gene_fdr_threshold']:g}。"
+               "每个库的背景为本次有有效差异结果且在该库有注释的基因。"
+               f"只检验背景中含 {record['term_size_in_background'][0]} 至 {record['term_size_in_background'][1]} 个基因的条目。"
+               "两个数据库和两个方向的全部有效检验合并进行 BH 校正。</p>")
+    details = []
+    for collection, values in record["collections"].items():
+        by_direction = []
+        for direction, label in (("up", "上调"), ("down", "下调")):
+            props = values["directions"][direction]
+            by_direction.append(f"{label}选入 {props['foreground']} 个基因，检验 {props['tests']} 项，显著 {props['significant']} 项")
+        details.append(f"<li>{escape(collection)}，背景 {values['background']} 个基因。{'。'.join(by_direction)}。</li>")
+    if "enrichment.png" in files:
+        result = (f"<p>图中展示 FDR 最低的 {record['plotted']} 项显著结果。"
+                  "方向表示入选基因的表达变化。通路活性需结合独立证据判定。</p>"
+                  + _embedded_plot(directory, "enrichment.png", "富集结果点图"))
+    elif not record["tests"]:
+        result = "<p>注释后没有符合条件的基因与条目组合，未进行检验。</p>"
+    else:
+        result = f"<p>没有条目达到富集 FDR ≤ {record['term_fdr_threshold']:g}。</p>"
+    return (heading + methods + "<ul>" + "".join(details) + "</ul>" + result
+            + "<p>复跑包中的 <code>enrichment.csv</code> 记录全部检验和命中基因。"
+            "<code>enrichment-background.tsv</code> 记录每个数据库的背景及基因方向。</p>")
+
+
 def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
     if mode == "demo":
         source_dir = directory / "teaching"
@@ -324,6 +359,11 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
             citations[f"PubMed {pmid}"] = f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
     if is_raw:
         citations.update({"NCBI gene counts": SOURCE_DOC, "DESeq2": DE_DOC, "HGNC": HGNC_DOC})
+        citations.update(study_enrichment.SOURCES)
+        citations["Bader Lab human GMT snapshot"] = study_enrichment.SOURCE_URL
+        progress(89, "正在检验 GO 生物过程与 Reactome 富集。")
+        enrichment, enrichment_files = study_enrichment.create_enrichment(directory)
+        extra["enrichment"] = enrichment
     try:
         release = version("bioagent-skills")
     except PackageNotFoundError:
@@ -345,18 +385,20 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in citations.items())
     figure = _embedded_plot(directory, "plot.png", "本项任务的表达比较图")
     diagnostic_section = _diagnostics_html(directory, diagnostics, diagnostic_files)
+    enrichment_section = _enrichment_html(directory, enrichment, enrichment_files) if is_raw else ""
     report = f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title>
 <style>body{{font:16px/1.65 system-ui;margin:32px auto;max-width:820px;padding:0 18px;color:#182535}}img{{width:100%;height:auto}}</style>
 <h1>{TITLE}</h1><p>{dataset} · {MODES[spec['mode']]}</p>
 <p>比较组 {len(spec['comparison'])} 个样本相对参考组 {len(spec['reference'])} 个样本。{numbers}</p><p>{details}</p>
 {figure}
 {diagnostic_section}
+{enrichment_section}
 <p>复跑包保留选定的矩阵、分组、统计表、源样本表、图和运行记录。</p><h2>方法与数据来源</h2><ul>{links}</ul></html>'''
     (directory / "report.html").write_text(report, encoding="utf-8")
     progress(93, "正在打包复跑材料。")
     files = [name for name in OUTPUTS if name != "study.zip"] + ["matrix.tsv", "sample-qc.csv", "source-samples.tsv", "geo-run.json"]
     if is_raw:
-        files += ["sample-qc.png", "qc-run.json", "de-run.json"]
+        files += ["sample-qc.png", "qc-run.json", "de-run.json", *enrichment_files]
     files.extend(diagnostic_files)
     with ZipFile(directory / "study.zip", "w", compression=ZIP_DEFLATED) as archive:
         for name in files:

@@ -318,7 +318,7 @@ def main():
 
 
 def check_raw_geo_report(root):
-    from bioagent_skills import differential, geo_study
+    from bioagent_skills import differential, geo_study, study_enrichment
 
     metadata = root / "geo-raw-preview"
     metadata.mkdir()
@@ -334,18 +334,35 @@ def check_raw_geo_report(root):
         hgnc.append(f"HGNC:{idx}\tDEMO{idx}\tApproved\t{identifier}\t{idx}")
     destination = root / "geo-raw-report"
     destination.mkdir()
-    with patch.object(geo_study, "download", side_effect=[gzip.compress(("\n".join(raw) + "\n").encode()), "\n".join(hgnc).encode()]):
+    def gmt(key, name, ids):
+        return "\t".join([key, name, *map(str, ids), ""]) + "\n"
+    terms = (gmt("First set%GOBP%GO:0000001", "First set", range(1, 13))
+             + gmt("Background%GOBP%GO:0000002", "Other GO genes", range(13, 97))
+             + gmt("Down set%REACTOME%R-HSA-123.1", "Down set", range(13, 25))
+             + gmt("Background%REACTOME%R-HSA-456.5", "Other pathways", [*range(1, 13), *range(25, 97)]))
+    count_downloads = [gzip.compress(("\n".join(raw) + "\n").encode()), "\n".join(hgnc).encode()]
+    with patch.object(geo_study, "download", side_effect=count_downloads), \
+            patch.object(study_enrichment, "download", return_value=terms.encode()), \
+            patch.object(study_enrichment, "SOURCE_SHA256", hashlib.sha256(terms.encode()).hexdigest()):
         geo_study.run_analysis(destination, "reviewed-geo", lambda *_: None, source_dir=metadata,
                                spec={"accession": "GSE999999999", "mode": "raw-counts", "reference": samples[:4], "comparison": samples[4:]})
     record = json.loads((destination / "run.json").read_text(encoding="utf-8"))
     assert record["summary"]["up"] >= 8 and record["summary"]["down"] >= 8, record
     diag = record["diagnostics"]
     assert diag["transform"] == "log1p(CPM)" and diag["pca_features"] == 96 and diag["heatmap_features"] == 40, diag
+    enrichment = record["enrichment"]
+    assert enrichment["status"] == "tested" and enrichment["tests"] == 8 and enrichment["significant"] >= 1, enrichment
     with ZipFile(destination / "study.zip") as archive:
         assert archive.testzip() is None and {"sample-qc.png", "matrix.tsv", "groups.tsv", "de-run.json",
                                              "pca.csv", "heatmap.tsv", "diagnostic-features.tsv"} <= set(archive.namelist())
         rows = {row["gene_symbol"]: row for row in csv.DictReader(archive.read("statistics.csv").decode().splitlines())}
         assert rows["DEMO1"]["status"] == "up" and rows["DEMO1"]["entrez_id"] == "1"
+        assert {"enrichment.csv", "enrichment-background.tsv", "enrichment.png", "enrichment.svg"} <= set(archive.namelist())
+        enriched = list(csv.DictReader(archive.read("enrichment.csv").decode().splitlines()))
+        assert len(enriched) == 8 and any(row["hits"] == "0" and float(row["pvalue"]) == 1 for row in enriched)
+        target = next(row for row in enriched if row["term_id"] == "GO:0000001" and row["direction"] == "up")
+        assert "1" in target["hit_entrez_ids"].split(";") and float(target["fdr_bh"]) < .05, target
+        assert "GO 生物过程与 Reactome 富集" in archive.read("report.html").decode()
 
 
 if __name__ == "__main__":

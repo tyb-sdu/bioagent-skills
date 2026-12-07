@@ -11,6 +11,7 @@ on:
       - 'scripts/geo_discovery.py'
       - 'scripts/geo_study.py'
       - 'scripts/study_diagnostics.py'
+      - 'scripts/study_enrichment.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'

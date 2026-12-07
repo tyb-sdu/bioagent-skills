@@ -4,8 +4,9 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from scripts import geo_import, geo_study
+from scripts import geo_import, geo_study, study_enrichment
 from scripts.public_source import SourceError
 
 
@@ -55,3 +56,21 @@ class GeoStudyTests(unittest.TestCase):
                 data = csv.reader(stream, delimiter="\t")
                 self.assertEqual(next(data), ["feature_id", *samples])
                 self.assertEqual(next(data), ["ENSG00000000001", "100", "80", "20", "14", "13", "12"])
+
+    def test_enrichment_skips_empty_foregrounds_and_preserves_stats_on_reference_error(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            statistics = root / "statistics.csv"
+            statistics.write_text("entrez_id,status\n1,not_significant\n2,unavailable\n", encoding="utf-8")
+            with patch.object(study_enrichment, "download", side_effect=AssertionError("Unexpected fetch")):
+                record, files = study_enrichment.create_enrichment(root)
+            self.assertEqual((record["status"], record["n_with_valid_differential_results"], files),
+                             ("no_differential_genes", 1, []))
+
+            source = "entrez_id,status\n1,up\n2,not_significant\n"
+            statistics.write_text(source, encoding="utf-8")
+            with patch.object(study_enrichment, "download", return_value=b"unexpected reference"):
+                record, files = study_enrichment.create_enrichment(root)
+            self.assertEqual((record["status"], files), ("reference_unavailable", []))
+            self.assertIn("校验值", record["message"])
+            self.assertEqual(statistics.read_text(encoding="utf-8"), source)

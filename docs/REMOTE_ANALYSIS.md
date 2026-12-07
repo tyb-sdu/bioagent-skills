@@ -81,6 +81,10 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 报告中的 **样本 PCA 与聚类热图**用于探索样本差异。Series Matrix 沿用发布者的数值尺度。原始计数以报告所用基因的样本总计数为分母，计算 `log1p(CPM)` 供可视化，差异表达使用整数计数。诊断排除任一样本有缺失或方差为零的特征。PCA 使用至多 500 个方差最高的特征，保存坐标和解释方差比例。热图在其中至多 40 个特征上使用逐行 z-score，以欧氏距离和平均连接对样本与特征聚类。`study.zip` 还包括 PNG、SVG、PCA 坐标、热图矩阵和特征清单。 [DESeq2 样本诊断](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#data-quality-assessment-by-sample-clustering-and-visualization) · [SciPy 聚类方法](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html)
 
+在原始计数模式中，报告用基因 FDR ≤ 0.05 的上调或下调基因分别计算 **GO 生物过程和 Reactome 富集**。使用 Bader Lab 的人类 Entrez Gene 归档 `November_01_2026` 中的两个集合。GO 使用该归档排除 IEA、ND 与 RCA 注释的版本。每个集合以本次有有效差异表达结果且在该集合有注释的基因为背景。仅检验与背景交集为 10 至 500 个基因的条目，使用单侧超几何检验。两个集合、两个方向的全部有效检验合并做 BH 校正，零命中条目也参与校正。 [GO 富集说明](https://geneontology.org/docs/go-enrichment-analysis/) · [Bader Lab 归档](https://download.baderlab.org/EM_Genesets/November_01_2026/Human/entrezgene/) · [同行评议分析指南](https://doi.org/10.1038/s41596-018-0103-9) · [BH 原始论文](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)
+
+`study.zip` 中的 `enrichment.csv` 提供每个条目的基因数、命中 Entrez ID、富集倍数、p 值和 FDR。`enrichment-background.tsv` 提供背景和基因方向。`run.json` 记录注释归档及 SHA-256。显著条目按 FDR 最多展示 12 项，图随包提供 PNG 和 SVG。没有差异基因或引用文件暂不可用时，报告会标明原因并保留差异表达结果。
+
 ### 人类基因 ID 注释
 
 选择「人类基因 ID 注释」，上传含 `feature_id` 的 UTF-8 CSV 或 TSV，可直接上传本工作台的 `differential.csv`。最多 30,000 行、4 MiB。接受 `ENSG` 基因编号及其版本后缀。计算主机读取固定的 HGNC 2026-12-01 快照，以基础 ENSG 编号查询获批基因符号、HGNC 和 Entrez ID。`annotations.tsv` 保留原编号和输入数据行序号，并区分唯一匹配、一对多、未匹配。每条映射占一行。可以按原编号或输入行序号关联回源表。 [HGNC 官方快照及字段说明](https://www.genenames.org/download/archive/)
