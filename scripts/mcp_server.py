@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, plots, trajectory
+    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, plots, singlecell, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
@@ -21,6 +21,7 @@ else:
     import geo_import
     import geo_study
     import plots
+    import singlecell
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 
@@ -112,6 +113,12 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
             expected = {"features": 3, "comparable": 3, "samples_with_values": 3, "n_reference": 1, "n_comparison": 2}
             if record["summary"] == expected:
                 return {"compute_host": host, **expected}
+        if workflow_id == singlecell.WORKFLOW_ID:
+            expected = {"cells": 120, "genes": 48, "samples": 2, "mt_genes": 1}
+            observed = record["summary"]
+            retained = observed["retained"]
+            if all(observed[name] == value for name, value in expected.items()) and type(retained) is int and 0 < retained <= 120:
+                return {"compute_host": host, "retained": retained, **expected}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -204,6 +211,11 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_geo_reproduction_demo() -> dict[str, Any]:
         """Prepare the synthetic study report; choose samples for real GEO reports in the browser."""
         return browser_job(store.create(geo_study.DEFAULT_REQUEST, workflow_id=geo_study.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_singlecell_qc_demo() -> dict[str, Any]:
+        """Prepare synthetic single-cell QC and UMAP. Submit de-identified H5AD files in the workbench."""
+        return browser_job(store.create(singlecell.DEFAULT_REQUEST, workflow_id=singlecell.WORKFLOW_ID), port)
 
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"

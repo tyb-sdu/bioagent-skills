@@ -44,9 +44,9 @@ class SmokeJobStore(JobStore):
             self.worker_exited[job_id].set()
 
 
-def wait_for_completed(store, record):
+def wait_for_completed(store, record, timeout=90):
     job_id = record["id"]
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + timeout
     while record["status"] in {"queued", "running"} and time.monotonic() < deadline:
         time.sleep(0.2)
         record = store.get(job_id)
@@ -141,6 +141,19 @@ async def check_demo(store):
             result = (await client.call_tool("get_job", args)).structured_content
             assert all(result["summary"][key] == value for key, value in expected.items()), result
             assert artifact in {item["name"] for item in result["artifacts"]}, result
+        demo = (await client.call_tool("prepare_singlecell_qc_demo")).structured_content
+        args = {"job_id": demo["id"]}
+        started = await client.call_tool("submit_teaching_analysis", args)
+        assert not started.is_error, started
+        await asyncio.to_thread(wait_for_completed, store, started.structured_content, 180)
+        result = (await client.call_tool("get_job", args)).structured_content
+        assert result["summary"] == {"compute_host": socket.gethostname(), "retained": 117, "cells": 120,
+                                     "genes": 48, "samples": 2, "mt_genes": 1}, result
+        with ZipFile(store.artifact(demo["id"], "singlecell.zip")) as archive:
+            record = json.loads(archive.read("run.json"))
+            assert record["embedding"]["status"] == "computed", record["embedding"]
+            coords = list(csv.DictReader(archive.read("cell-umap.csv").decode().splitlines()))
+            assert len(coords) == 117 and set(coords[0]) == {"cell_index", "sample_id", "umap_1", "umap_2"}
         return float(forward["DEMO_001"]["log2FoldChange"])
 
 
@@ -265,6 +278,7 @@ def check_uploaded_counts(store, positive_effect):
                 assert b"<text " in svg and b"Signal &lt;baseline&gt;" in svg, svg[:300]
                 assert b"Signal &lt;baseline&gt;" in request("GET", files + "report.html")
 
+            check_singlecell_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
             # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
@@ -315,6 +329,41 @@ def main():
         check_uploaded_counts(store, positive_effect)
         check_raw_geo_report(root)
     print("All workflow smoke tests passed, including GEO reports and annotated raw-count replay.")
+
+
+def check_singlecell_upload(store, request):
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+    from scipy.sparse import csc_matrix
+
+    counts = np.array([[0, 0, 0, 0], [6, 1, 1, 0], [1, 3, 3, 3],
+                       [0, 4, 0, 0], [0, 1, 2, 2], [1, 1, 1, 1]], dtype=np.int32)
+    obs = pd.DataFrame({"run_id": pd.Categorical(["A"] * 3 + ["B"] * 3)},
+                       index=pd.Index([f"input_barcode_{i}" for i in range(6)], dtype=object))
+    var = pd.DataFrame({"gene": pd.Categorical(["MT-CO1", "DEMO2", "DEMO3", "DEMO4"])},
+                       index=pd.Index([f"Feature{i}" for i in range(4)], dtype=object))
+    data = ad.AnnData(X=np.log1p(counts), obs=obs, var=var)
+    data.layers["counts"] = csc_matrix(counts)
+    path = store.root.parent / "singlecell-fixture.h5ad"
+    data.write_h5ad(path, compression="gzip")
+    created = json.loads(request("POST", "/api/jobs", {
+        "workflow": "human-singlecell-qc", "request": "Inspect the H5AD",
+        "h5ad": base64.b64encode(path.read_bytes()).decode("ascii"),
+        "singlecell": {"counts_source": "layers/counts", "sample_column": "run_id", "gene_symbols": "gene",
+                       "min_genes": 3, "max_mt_percent": 25},
+    }))
+    base = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    samples = list(csv.DictReader(request("GET", base + "/artifacts/sample-qc.csv").decode().splitlines()))
+    assert [sample["retained"] for sample in samples] == ["1", "2"], samples
+    raw = request("GET", base + "/artifacts/cell-qc.csv")
+    assert b"input_barcode" not in raw
+    assert [row["exclusion_reasons"] for row in csv.DictReader(raw.decode().splitlines())] == [
+        "zero_counts", "high_mt_percent", "", "low_detected_genes", "", "",
+    ]
+    short = json.loads(request("GET", base + "/artifacts/run.json"))
+    assert short["embedding"]["status"] == "too_few_cells" and short["source_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def check_raw_geo_report(root):

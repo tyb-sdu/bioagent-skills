@@ -155,6 +155,7 @@
             <option value="scientific-table-plot">科研表格绘图</option>
             <option value="geo-expression-import">GEO 人类表达矩阵导入</option>
             <option value="human-gene-annotation">人类基因 ID 注释</option>
+            <option value="human-singlecell-qc">人类单细胞 RNA 表达质控</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -171,6 +172,30 @@
           <div class="files" id="matrix-file" hidden>
             <label for="matrix">表达计数 TSV <span class="help">（最多 4 MiB）</span><input id="matrix" type="file" accept=".tsv"></label>
             <p class="help">使用 UTF-8 编码。首列为 feature_id，后续每列为一个样本，数值为原始非负整数计数。</p>
+          </div>
+          <div class="files" id="singlecell-file" hidden>
+            <label for="singlecell-h5ad">去标识的 .h5ad <span class="help">（最多 16 MiB）</span>
+              <input id="singlecell-h5ad" type="file" accept=".h5ad">
+            </label>
+            <p class="help">最多 10,000 个细胞、40,000 个基因和 20 个样本。样本标签请使用 S01 等编码。</p>
+            <label for="singlecell-counts">原始计数位置
+              <select class="workflow" id="singlecell-counts">
+                <option value="layers/counts">layers/counts</option>
+                <option value="X">X（这里保存原始计数时）</option>
+              </select>
+            </label>
+            <label for="singlecell-sample">obs 中的样本列
+              <input class="workflow" id="singlecell-sample" type="text" maxlength="64" value="sample_id" autocomplete="off">
+            </label>
+            <label for="singlecell-symbols">var 中的基因符号列 <span class="help">（留空使用 var 索引）</span>
+              <input class="workflow" id="singlecell-symbols" type="text" maxlength="64" autocomplete="off">
+            </label>
+            <label for="singlecell-min-genes">最低检测基因数
+              <input class="workflow" id="singlecell-min-genes" type="text" maxlength="5" value="0" inputmode="numeric">
+            </label>
+            <label for="singlecell-max-mt">线粒体比例上限（%） <span class="help">（留空则仅统计）</span>
+              <input class="workflow" id="singlecell-max-mt" type="text" maxlength="7" inputmode="decimal">
+            </label>
           </div>
           <div class="files" id="groups-file" hidden>
             <label for="groups">样本分组 TSV <span class="help">（最多 16 KiB）</span><input id="groups" type="file" accept=".tsv"></label>
@@ -324,11 +349,13 @@
       'expression.tsv': 'TSV 表达矩阵', 'samples.tsv': 'TSV 样本信息', 'groups.tsv': 'TSV 分组模板',
       'annotations.tsv': 'TSV 基因注释',
       'statistics.csv': 'CSV 比较统计', 'study.zip': '复跑资料包',
+      'cell-qc.csv': 'CSV 逐细胞质控', 'sample-qc.csv': 'CSV 逐样本质控', 'singlecell.zip': '单细胞质控结果包',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
       'expression-matrix-qc': {demo: '质控这份教学表达计数矩阵', custom: '质控这份表达计数矩阵', format: '使用表达计数 TSV'},
       'bulk-rnaseq-de': {demo: '运行教学 RNA-seq 差异表达分析', custom: '进行差异表达分析', format: '使用计数 TSV 和分组 TSV'},
+      'human-singlecell-qc': {demo: '演示单细胞质控与 UMAP', custom: '按样本做单细胞质控与 UMAP', format: '使用人类单细胞原始计数 H5AD'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -694,6 +721,7 @@
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
+      byId('singlecell-file').hidden = !custom || workflow !== 'human-singlecell-qc';
       byId('plot-options').hidden = !plotting;
       byId('plot-custom').hidden = !custom;
       byId('plot-column-guide').textContent = plotColumnGuide[chart];
@@ -736,6 +764,18 @@
             if (!format) throw new Error('请选择一个 UTF-8 CSV 或 TSV 文件。');
             data.format = format;
             data.table = await readFile(table, `.${format}`, 4);
+          } else if (workflow === 'human-singlecell-qc') {
+            const sample = byId('singlecell-sample').value.trim();
+            const symbols = byId('singlecell-symbols').value.trim();
+            const min = byId('singlecell-min-genes').value.trim();
+            const mt = byId('singlecell-max-mt').value.trim();
+            if (!sample || (min && !/^\d+$/.test(min)) || Number(min) > 40000 ||
+                (mt && (!/^\d+(\.\d+)?$/.test(mt) || Number(mt) > 100))) {
+              throw new Error('请填写样本列，以及有效的检测基因数和线粒体比例阈值。');
+            }
+            data.singlecell = {counts_source: byId('singlecell-counts').value, sample_column: sample,
+              gene_symbols: symbols, min_genes: Number(min), max_mt_percent: mt ? Number(mt) : null};
+            data.h5ad = await readFile(byId('singlecell-h5ad').files[0], '.h5ad', 16);
           } else if (workflow === 'scientific-table-plot') {
             const table = byId('plot-table').files[0];
             const format = table?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[1];

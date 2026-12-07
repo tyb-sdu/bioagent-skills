@@ -10,9 +10,10 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 教学轨迹用 `prepare_trajectory_analysis`，教学表达计数质控用 `prepare_expression_qc`，教学差异表达用 `prepare_bulk_differential_expression`。用户要求运行时，用 `submit_teaching_analysis` 提交计划返回的 `job_id`。提交工具不可用时提供 `review_url`。
 - GEO 导入和基因注释演示分别用 `prepare_geo_import_demo`、`prepare_gene_annotation_demo`。真实 GSE 和自己的 CSV/TSV 在工作台选择对应工作流。导入后先核对样本标签、分组和原始测量单位。注释结果可按 `feature_id` 或 `input_row` 关联回原表，同一行出现多条匹配时保留各条记录。
 - 用 `prepare_geo_reproduction_demo` 演示 GEO 复现报告，并用 `submit_teaching_analysis` 提交。真实 GEO 报告从工作台的导入任务继续，查看样本标题后选择比较组和参考组。复现包保留选定矩阵、图表和运行记录。报告使用哪种统计方法以任务模式为准。
+- 用 `prepare_singlecell_qc_demo` 演示单细胞质控和 UMAP，然后用 `submit_teaching_analysis` 执行。真实数据在工作台提交已去标识的人类单细胞 RNA 原始计数 `.h5ad`，并核对计数位置和样本列。结果按样本汇总，并保留排除原因。
 - 用户尚无 GSE 编号时，打开工作台「GEO 人类表达矩阵导入」中的主题检索，按主题、测定类型和样本数筛选候选研究。
 - 用 `find_transcriptomics_tools` 查看软件用途和安装指引。只查询能力或安装方案时，调用读取工具。任务目录以 `list_workflows` 返回为准。
 
 以后用 `get_job` 查询同一编号。正在排队或运行时报告实际状态和编号。完成后按 `summary` 报告计算主机和结果。轨迹指标用 Å，表达质控用样本数、特征数和原始计数总量，差异表达须报告比较方向、FDR 阈值及上调和下调数。以工具返回为准。
 
-自带文件在网页选择和确认。差异表达须另提供分组 TSV，并明确比较组和参考组。输入来源不明确时先问清楚。对公开 GEO 人类 RNA-seq 的通路富集，引导用户在复现报告中选 NCBI 原始计数模式，再打开工作台报告或下载 `study.zip`。单细胞分析和独立 GSEApy 提供安装指引。
+自带文件在网页选择和确认。差异表达须另提供分组 TSV，并明确比较组和参考组。输入来源不明确时先问清楚。对公开 GEO 人类 RNA-seq 的通路富集，引导用户在复现报告中选 NCBI 原始计数模式，再打开工作台报告或下载 `study.zip`。
