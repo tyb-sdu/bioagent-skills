@@ -284,6 +284,20 @@ def check_uploaded_counts(store, positive_effect):
                 assert record["study"]["parent_id"] == source["id"], record
                 table = list(csv.DictReader(archive.read("statistics.csv").decode().splitlines()))
                 assert "pvalue" not in table[0] and float(table[0]["mean_difference"]) == 1.75, table[0]
+                diagnostics = record["diagnostics"]
+                assert diagnostics["transform"] == "series-matrix-values" and diagnostics["missing_features"] == 1, diagnostics
+                assert diagnostics["heatmap_features"] == 2 and diagnostics["pca_features"] == 2, diagnostics
+                variance = diagnostics["pca_explained_variance_ratio"]
+                assert len(variance) == 2 and variance[0] > variance[1] > 0 and abs(sum(variance) - 1) < 1e-12, variance
+                scores = list(csv.DictReader(archive.read("pca.csv").decode().splitlines()))
+                assert {row["sample_id"]: row["group"] for row in scores} == {ids[0]: "reference", ids[1]: "comparison", ids[2]: "comparison"}
+                heatmap = list(csv.reader(archive.read("heatmap.tsv").decode().splitlines(), delimiter="\t"))
+                assert sorted(heatmap[0][1:]) == sorted(ids), heatmap
+                assert {row[0] for row in heatmap[1:]} == {"probe_01", "probe_03"}, heatmap
+                assert all(abs(sum(map(float, row[1:]))) < 1e-12 for row in heatmap[1:]), heatmap
+                for name in ("pca", "heatmap"):
+                    assert archive.read(f"{name}.png").startswith(b"\x89PNG\r\n\x1a\n")
+                    assert b"<svg" in archive.read(f"{name}.svg")
         finally:
             server.shutdown()
             thread.join(timeout=3)
@@ -325,8 +339,11 @@ def check_raw_geo_report(root):
                                spec={"accession": "GSE999999999", "mode": "raw-counts", "reference": samples[:4], "comparison": samples[4:]})
     record = json.loads((destination / "run.json").read_text(encoding="utf-8"))
     assert record["summary"]["up"] >= 8 and record["summary"]["down"] >= 8, record
+    diag = record["diagnostics"]
+    assert diag["transform"] == "log1p(CPM)" and diag["pca_features"] == 96 and diag["heatmap_features"] == 40, diag
     with ZipFile(destination / "study.zip") as archive:
-        assert archive.testzip() is None and {"sample-qc.png", "matrix.tsv", "groups.tsv", "de-run.json"} <= set(archive.namelist())
+        assert archive.testzip() is None and {"sample-qc.png", "matrix.tsv", "groups.tsv", "de-run.json",
+                                             "pca.csv", "heatmap.tsv", "diagnostic-features.tsv"} <= set(archive.namelist())
         rows = {row["gene_symbol"]: row for row in csv.DictReader(archive.read("statistics.csv").decode().splitlines())}
         assert rows["DEMO1"]["status"] == "up" and rows["DEMO1"]["entrez_id"] == "1"
 

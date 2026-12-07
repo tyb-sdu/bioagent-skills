@@ -10,6 +10,7 @@ on:
       - 'scripts/geo_import.py'
       - 'scripts/geo_discovery.py'
       - 'scripts/geo_study.py'
+      - 'scripts/study_diagnostics.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'
@@ -41,7 +42,7 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent workflow and MCP
         run: |
-          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,mcp]"
+          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study,mcp]"
       - name: Run synthetic analysis and table plotting checks
         run: python tests/check_trajectory_workflow.py --compute-host
       - name: Check MCP client and server over stdio

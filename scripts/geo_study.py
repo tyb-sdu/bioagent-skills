@@ -19,7 +19,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import zlib
 
 if __package__:
-    from . import differential, expression, gene_annotation, geo_import, plots
+    from . import differential, expression, gene_annotation, geo_import, plots, study_diagnostics
     from .public_source import SourceError, download, write_record
 else:
     import differential
@@ -27,6 +27,7 @@ else:
     import gene_annotation
     import geo_import
     import plots
+    import study_diagnostics
     from public_source import SourceError, download, write_record
 
 
@@ -39,17 +40,18 @@ SOURCE_DOC = "https://www.ncbi.nlm.nih.gov/geo/info/rnaseqcounts.html"
 GEO_DOC = "https://www.ncbi.nlm.nih.gov/geo/info/download.html"
 DE_DOC = "https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html"
 HGNC_DOC = "https://www.genenames.org/download/archive/"
+CLUSTER_DOC = "https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html"
 ENTREZ = re.compile(r"[1-9][0-9]{0,11}")
 COUNT = re.compile(r"[0-9]{1,10}")
 
 
 def describe_workflows():
     return [{"id": WORKFLOW_ID, "title": TITLE, "engine": "BioAgent", "input_modes": ["demo", "reviewed-geo"],
-             "outputs": list(OUTPUTS), "description": "从完成的 GEO 导入选择样本并确认对比。"}]
+             "outputs": list(OUTPUTS), "description": "从已完成的 GEO 导入选择样本，获得比较报告、样本 PCA 和聚类热图。"}]
 
 
 def require_analysis_dependencies():
-    plots.require_analysis_dependencies()
+    study_diagnostics.require_dependencies()
 
 
 def preview(directory: Path):
@@ -276,6 +278,25 @@ def _raw_counts(directory, spec, selection, progress):
                                              "differential_settings": record["settings"], "versions": record["versions"]}
 
 
+def _embedded_plot(directory, name, alt):
+    data = base64.b64encode((directory / name).read_bytes()).decode("ascii")
+    return f'<img alt="{alt}" src="data:image/png;base64,{data}">'
+
+
+def _diagnostics_html(directory, diagnostics, files):
+    scale = ("在分析用基因范围内按样本总量计算 log1p(CPM)" if diagnostics["transform"] == "log1p(CPM)"
+             else "沿用发布者的表达尺度，不再归一化")
+    variance = "、".join(f"PC{index} {value:.1%}" for index, value in
+                       enumerate(diagnostics["pca_explained_variance_ratio"], 1))
+    pca = (_embedded_plot(directory, "pca.png", "样本主成分图") + f"<p>解释方差比例 {variance}。</p>"
+           if "pca.png" in files else "<p>缺少足够的有效变化，未绘制样本 PCA。</p>")
+    heatmap = (_embedded_plot(directory, "heatmap.png", "样本与表达特征聚类热图") if "heatmap.png" in files else "")
+    return (f"<h2>样本 PCA 与表达聚类</h2><p>{scale}。排除 {diagnostics['missing_features']} 个存在缺失的特征和"
+            f" {diagnostics['constant_features']} 个零方差特征。</p><p>PCA 使用至多 500 个最高方差特征。"
+            f"热图使用其中至多 40 个，按特征做 z-score 后用欧氏距离和平均连接聚类。"
+            f"图示用于探索样本结构，解释方差基于选入 PCA 的特征。</p>{pca}{heatmap}")
+
+
 def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
     if mode == "demo":
         source_dir = directory / "teaching"
@@ -293,9 +314,11 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
     is_raw = spec["mode"] == "raw-counts"
     summary, extra = (_raw_counts(directory, spec, selection, progress) if is_raw else
                       _descriptive(source_dir, directory, selection, progress))
+    progress(86, "正在生成样本 PCA 和表达聚类热图。")
+    diagnostics, diagnostic_files = study_diagnostics.create_diagnostics(directory, selection, raw_counts=is_raw)
     shutil.copyfile(source_dir / "samples.tsv", directory / "source-samples.tsv")
     shutil.copyfile(source_dir / "run.json", directory / "geo-run.json")
-    citations = {"GEO data format": GEO_DOC}
+    citations = {"GEO data format": GEO_DOC, "SciPy hierarchical clustering": CLUSTER_DOC}
     for pmid in source_record["summary"].get("pubmed_ids", []):
         if isinstance(pmid, str) and re.fullmatch(r"[1-9][0-9]{0,9}", pmid):
             citations[f"PubMed {pmid}"] = f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
@@ -309,6 +332,7 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
               "source": source_record.get("source"), "geo_sha256": source_record["source_sha256"],
               "matrix_sha256": sha256((directory / "matrix.tsv").read_bytes()).hexdigest(), "citations": citations,
               "software": {"bioagent-skills": release, "matplotlib": version("matplotlib")},
+              "diagnostics": diagnostics,
               "summary": {**summary, "n_reference": len(spec["reference"]), "n_comparison": len(spec["comparison"])}, **extra}
     write_record(directory, record)
     dataset = escape(spec["accession"]) if mode != "demo" else "合成教学数据"
@@ -319,18 +343,21 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
     details = (differential.METHOD + " 仅对唯一 HGNC 映射且通过低计数过滤的基因计算质控并建模。见运行记录中的排除计数。"
                if is_raw else "组均值及均值差按发布者原始尺度计算，缺失不填补。图上每点为一个样本的观测中位数，横线为组内中位数。")
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in citations.items())
-    figure = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
+    figure = _embedded_plot(directory, "plot.png", "本项任务的表达比较图")
+    diagnostic_section = _diagnostics_html(directory, diagnostics, diagnostic_files)
     report = f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title>
 <style>body{{font:16px/1.65 system-ui;margin:32px auto;max-width:820px;padding:0 18px;color:#182535}}img{{width:100%;height:auto}}</style>
 <h1>{TITLE}</h1><p>{dataset} · {MODES[spec['mode']]}</p>
 <p>比较组 {len(spec['comparison'])} 个样本相对参考组 {len(spec['reference'])} 个样本。{numbers}</p><p>{details}</p>
-<img alt="本项任务的表达比较图" src="data:image/png;base64,{figure}">
+{figure}
+{diagnostic_section}
 <p>复跑包保留选定的矩阵、分组、统计表、源样本表、图和运行记录。</p><h2>方法与数据来源</h2><ul>{links}</ul></html>'''
     (directory / "report.html").write_text(report, encoding="utf-8")
     progress(93, "正在打包复跑材料。")
     files = [name for name in OUTPUTS if name != "study.zip"] + ["matrix.tsv", "sample-qc.csv", "source-samples.tsv", "geo-run.json"]
     if is_raw:
         files += ["sample-qc.png", "qc-run.json", "de-run.json"]
+    files.extend(diagnostic_files)
     with ZipFile(directory / "study.zip", "w", compression=ZIP_DEFLATED) as archive:
         for name in files:
             archive.write(directory / name, name)

@@ -10,7 +10,7 @@ Linux
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots]'
+.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,study]'
 umask 077
 .venv/bin/python -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .venv/bin/bioagent-web --compute-host --no-browser --access-token-file "$HOME/.bioagent-web-token"
@@ -20,7 +20,7 @@ Windows PowerShell
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots]"
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study]"
 .\.venv\Scripts\python.exe -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .\.venv\Scripts\bioagent-web.exe --compute-host --no-browser --access-token-file "$env:USERPROFILE\.bioagent-web-token"
 ```
@@ -79,6 +79,8 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 下载 `study.zip` 可保留选定矩阵、样本分组、来源与校验值、统计、图和版本记录。复跑原始计数模式时，可把包内的 `matrix.tsv` 和 `groups.tsv` 交给现有两组差异表达流程，并填 `comparison` 与 `reference`。WorkBuddy 的教学入口为 `prepare_geo_reproduction_demo`。
 
+报告中的 **样本 PCA 与聚类热图**用于探索样本差异。Series Matrix 沿用发布者的数值尺度。原始计数以报告所用基因的样本总计数为分母，计算 `log1p(CPM)` 供可视化，差异表达使用整数计数。诊断排除任一样本有缺失或方差为零的特征。PCA 使用至多 500 个方差最高的特征，保存坐标和解释方差比例。热图在其中至多 40 个特征上使用逐行 z-score，以欧氏距离和平均连接对样本与特征聚类。`study.zip` 还包括 PNG、SVG、PCA 坐标、热图矩阵和特征清单。 [DESeq2 样本诊断](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#data-quality-assessment-by-sample-clustering-and-visualization) · [SciPy 聚类方法](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html)
+
 ### 人类基因 ID 注释
 
 选择「人类基因 ID 注释」，上传含 `feature_id` 的 UTF-8 CSV 或 TSV，可直接上传本工作台的 `differential.csv`。最多 30,000 行、4 MiB。接受 `ENSG` 基因编号及其版本后缀。计算主机读取固定的 HGNC 2026-12-01 快照，以基础 ENSG 编号查询获批基因符号、HGNC 和 Entrez ID。`annotations.tsv` 保留原编号和输入数据行序号，并区分唯一匹配、一对多、未匹配。每条映射占一行。可以按原编号或输入行序号关联回源表。 [HGNC 官方快照及字段说明](https://www.genenames.org/download/archive/)
@@ -95,7 +97,7 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 WorkBuddy 的自定义连接器可以用 `stdio` 启动 `ssh.exe`。SSH 将 MCP 消息传给 5090 上的 BioAgent，任务和结果都存在计算主机上。WorkBuddy 可在对话里提交教学任务并查询完成状态和摘要。下载文件时打开网页，并保持前面的 SSH 端口转发。 [WorkBuddy 连接器规范](https://open.workbuddy.cn/docs/connector)
 
-1. 在计算主机的 Python 3.12 项目环境中安装 MCP 和分析依赖。在项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,mcp]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
+1. 在计算主机的 Python 3.12 项目环境中安装 MCP 和分析依赖。在项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,study,mcp]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
 2. 在用户电脑上配置 SSH 别名 `bioagent-5090`。如果走公司已有的本机转发，让别名指向该转发地址和端口。经独立渠道核对主机指纹，并为有权访问服务器的用户配置 SSH 密钥或代理。用 `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -T bioagent-5090 hostname` 检查该别名能无交互登录，输出应为计算主机名。私钥、密码留在各自的认证渠道。
 3. 在 WorkBuddy 依次打开「专家 · 技能 · 连接器」→「连接器」→「自定义连接器」→「添加 MCP」。在 `mcpServers` 中加入[连接器示例](../examples/workbuddy/mcp.example.json)中的 `bioagent-5090` 条目，把 `/home/bioagent/app/.venv/bin/bioagent-mcp` 换成实际绝对路径。示例给出 Windows OpenSSH 的标准路径，如果系统位置不同也应替换。保存并完成 WorkBuddy 的信任确认。 [腾讯桌面端配置指引](https://docs.ardot.tencent.com/ardot-mcp/ide-integration.html#workbuddy)
 4. 当计算主机管理员授权对话内提交教学任务时，保留示例末尾的 `--allow-teaching-submit 5090` 两个参数，其中 `5090` 要与上一步核对的主机名一致。移除这两个参数即可采用默认的网页确认流程。可选[配套 Skill](../examples/workbuddy/bioagent-trajectory/SKILL.md)用于提示 WorkBuddy 如何使用工具。WorkBuddy 版本和企业策略可能影响能否使用自定义连接器。
