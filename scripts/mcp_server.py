@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, plots, singlecell, trajectory
+    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, plots, singlecell, spatial, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
@@ -22,6 +22,7 @@ else:
     import geo_study
     import plots
     import singlecell
+    import spatial
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 
@@ -119,6 +120,10 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
             retained = observed["retained"]
             if all(observed[name] == value for name, value in expected.items()) and type(retained) is int and 0 < retained <= 120:
                 return {"compute_host": host, "retained": retained, **expected}
+        if workflow_id == spatial.WORKFLOW_ID:
+            expected = {"spots": 120, "samples": 2, "genes": 48, "retained": 117, "mt_genes": 1}
+            if record["summary"] == expected:
+                return {"compute_host": host, **expected}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -216,6 +221,11 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_singlecell_qc_demo() -> dict[str, Any]:
         """Prepare synthetic single-cell QC and UMAP. Submit de-identified H5AD files in the workbench."""
         return browser_job(store.create(singlecell.DEFAULT_REQUEST, workflow_id=singlecell.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_spatial_qc_demo() -> dict[str, Any]:
+        """Prepare a synthetic human spatial RNA QC example. Submit a de-identified H5AD in the workbench."""
+        return browser_job(store.create(spatial.DEFAULT_REQUEST, workflow_id=spatial.WORKFLOW_ID), port)
 
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"

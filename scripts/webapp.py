@@ -26,6 +26,7 @@ if __package__:
     from .geo_discovery import QueryError, search_studies
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
+    from .spatial import WORKFLOW_ID as SPATIAL_ID
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -38,6 +39,7 @@ else:
     from geo_discovery import QueryError, search_studies
     from geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
+    from spatial import WORKFLOW_ID as SPATIAL_ID
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -63,6 +65,8 @@ ARTIFACT_TYPES = {
     "cell-qc.csv": "text/csv; charset=utf-8",
     "sample-qc.csv": "text/csv; charset=utf-8",
     "singlecell.zip": "application/zip",
+    "spot-qc.csv": "text/csv; charset=utf-8",
+    "spatial.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -267,14 +271,14 @@ class Handler(BaseHTTPRequestHandler):
                 if set(payload) not in ({"request"}, {"request", "geo"}) or ("geo" in payload and not isinstance(payload["geo"], dict)):
                     raise RequestError(400, "请填写 GSE 编号和可选的 GPL 编号。")
                 job_args.update(workflow_id=GEO_ID, geo_options=payload.get("geo"))
-            elif workflow == SINGLECELL_ID:
-                job_args["workflow_id"] = SINGLECELL_ID
+            elif workflow in (SINGLECELL_ID, SPATIAL_ID):
+                job_args["workflow_id"] = workflow
+                option = "singlecell" if workflow == SINGLECELL_ID else "spatial"
                 if set(payload) != {"request"}:
-                    if (set(payload) != {"request", "h5ad", "singlecell"}
-                            or not isinstance(payload["singlecell"], dict)):
+                    if set(payload) != {"request", "h5ad", option} or not isinstance(payload[option], dict):
                         raise RequestError(400, "请上传 H5AD 和质控设置。")
-                    job_args.update(h5ad=decode_upload(payload["h5ad"], MAX_H5AD_BYTES),
-                                    singlecell_options=payload["singlecell"])
+                    job_args["h5ad"] = decode_upload(payload["h5ad"], MAX_H5AD_BYTES)
+                    job_args[f"{option}_options"] = payload[option]
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")

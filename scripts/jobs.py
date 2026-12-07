@@ -18,7 +18,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import differential, expression, gene_annotation, geo_import, geo_study, plots, singlecell
+    from . import differential, expression, gene_annotation, geo_import, geo_study, plots, singlecell, spatial
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -29,12 +29,13 @@ else:
     import geo_study
     import plots
     import singlecell
+    import spatial
     from public_source import SourceError
 
 
 JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
-             (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study, singlecell)}
+             (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study, singlecell, spatial)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -122,7 +123,8 @@ class JobStore:
                table: bytes | None = None, plot_options: dict | None = None,
                geo_options: dict | None = None, annotation_format: str | None = None,
                geo_parent: str | None = None, study_selection: dict | None = None,
-               h5ad: bytes | None = None, singlecell_options: dict | None = None) -> dict:
+               h5ad: bytes | None = None, singlecell_options: dict | None = None,
+               spatial_options: dict | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -140,7 +142,9 @@ class JobStore:
                 or workflow is not geo_import and geo_options is not None
                 or workflow is not gene_annotation and annotation_format is not None
                 or workflow is not geo_study and (geo_parent is not None or study_selection is not None)
-                or workflow is not singlecell and (h5ad is not None or singlecell_options is not None)):
+                or workflow not in (singlecell, spatial) and h5ad is not None
+                or workflow is not singlecell and singlecell_options is not None
+                or workflow is not spatial and spatial_options is not None):
             raise JobError("任务参数与所选工作流不相符。")
         if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
@@ -173,10 +177,11 @@ class JobStore:
             elif workflow is geo_study:
                 source = self.geo_preview(geo_parent) if study_selection is not None else None
                 plan = workflow.prepare_plan(request, parent_id=geo_parent, source=source, selection=study_selection)
-            elif workflow is singlecell:
-                plan = workflow.prepare_plan(request, upload=h5ad, options=singlecell_options)
+            elif workflow in (singlecell, spatial):
+                options = singlecell_options if workflow is singlecell else spatial_options
+                plan = workflow.prepare_plan(request, upload=h5ad, options=options)
                 if h5ad is not None:
-                    uploads[singlecell.INPUT_NAME] = h5ad
+                    uploads[workflow.INPUT_NAME] = h5ad
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -407,6 +412,8 @@ class JobStore:
                 artifacts = workflow.run_analysis(directory, mode, progress, spec=spec, source_dir=source)
             elif workflow is singlecell:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["singlecell"])
+            elif workflow is spatial:
+                artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["spatial"])
             else:
                 artifacts = workflow.run_analysis(directory, mode, progress)
             if len(artifacts) != len(workflow.OUTPUTS) or set(artifacts) != set(workflow.OUTPUTS):

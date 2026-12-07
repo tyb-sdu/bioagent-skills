@@ -55,11 +55,11 @@ def require_analysis_dependencies():
         raise SingleCellError('计算主机缺少单细胞分析依赖，请安装 ".[singlecell]"。') from error
 
 
-def prepare_plan(request, *, upload=None, options=None):
+def prepare_settings(upload, options, defaults=DEMO):
     if upload is None:
         if options is not None:
             raise SingleCellError("请同时提供 H5AD 文件及其质控设置。")
-        settings = DEMO.copy()
+        settings = defaults.copy()
     else:
         if not isinstance(upload, bytes) or not 0 < len(upload) <= MAX_UPLOAD_BYTES:
             raise SingleCellError("H5AD 文件必须非空且不超过 16 MiB。")
@@ -76,6 +76,11 @@ def prepare_plan(request, *, upload=None, options=None):
             raise SingleCellError("最低检测基因数须为 0 至 40,000 的整数。")
         if maximum is not None and (type(maximum) not in (int, float) or not 0 <= maximum <= 100):
             raise SingleCellError("线粒体计数比例上限须为 0 至 100，或留空。")
+    return settings
+
+
+def prepare_plan(request, *, upload=None, options=None):
+    settings = prepare_settings(upload, options)
     mt = settings["max_mt_percent"]
     threshold = f"检测基因数 ≥ {settings['min_genes']}" + (f"，线粒体计数比例 ≤ {mt:g}%" if mt is not None else "")
     source = "内置合成数据" if upload is None else f"H5AD · {settings['counts_source']} · 样本列 {settings['sample_column']}"
@@ -101,7 +106,7 @@ def demo_counts():
     return sparse.csr_matrix(counts.astype(float)), np.repeat(["S01", "S02"], 60), np.arange(48) == 0
 
 
-def _qc(counts, mt, settings):
+def qc_metrics(counts, mt, settings):
     import numpy as np
 
     totals = np.asarray(counts.sum(axis=1)).ravel()
@@ -146,7 +151,7 @@ def _embedding(counts, totals):
                        "neighbors": neighbors, "min_dist": .3, "random_state": SEED}
 
 
-def _write_table(path, fields, rows):
+def write_table(path, fields, rows):
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(fields)
@@ -245,7 +250,7 @@ def run_analysis(directory, mode, progress, *, settings):
         counts, samples, mt = read_h5ad(path, settings)
         source_hash = sha256(path.read_bytes()).hexdigest()
     progress(30, "正在计算逐细胞和逐样本质量指标。")
-    totals, detected, percent, reasons = _qc(counts, mt, settings)
+    totals, detected, percent, reasons = qc_metrics(counts, mt, settings)
     retained = ~np.logical_or.reduce(list(reasons.values()))
     groups = {sample: samples == sample for sample in sorted(set(samples))}
     sample_rows = []
@@ -254,8 +259,8 @@ def run_analysis(directory, mode, progress, *, settings):
         sample_rows.append((sample, int(mask.sum()), int((mask & retained).sum()), int((mask & ~retained).sum()),
                             float(np.median(totals[mask])), float(np.median(detected[mask])),
                             float(np.median(observed_mt)) if len(observed_mt) else None))
-    _write_table(directory / "sample-qc.csv", SAMPLE_FIELDS, sample_rows)
-    _write_table(directory / "cell-qc.csv",
+    write_table(directory / "sample-qc.csv", SAMPLE_FIELDS, sample_rows)
+    write_table(directory / "cell-qc.csv",
                  ("cell_index", "sample_id", "total_counts", "detected_genes", "mt_percent", "retained", "exclusion_reasons"),
                  ((i + 1, sample, int(totals[i]), int(detected[i]), float(percent[i]) if math.isfinite(percent[i]) else "",
                    int(retained[i]), ";".join(reason for reason, flags in reasons.items() if flags[i]))
@@ -263,7 +268,7 @@ def run_analysis(directory, mode, progress, *, settings):
     progress(52, "正在生成降维概览，首次运行需初始化 UMAP。")
     coords, embed = _embedding(counts[retained], totals[retained])
     if coords is not None:
-        _write_table(directory / "cell-umap.csv", ("cell_index", "sample_id", "umap_1", "umap_2"),
+        write_table(directory / "cell-umap.csv", ("cell_index", "sample_id", "umap_1", "umap_2"),
                      ((row + 1, samples[row], float(x), float(y)) for row, (x, y) in zip(np.flatnonzero(retained), coords)))
     progress(86, "正在生成图表和归档。")
     _plot(directory, groups, (totals, detected), retained, coords)

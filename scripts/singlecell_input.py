@@ -134,7 +134,7 @@ def _labels(node, n):
     return values[codes]
 
 
-def read_h5ad(path, options):
+def read_h5ad(path, options, *, spatial=False):
     import h5py
     import numpy as np
 
@@ -153,6 +153,16 @@ def read_h5ad(path, options):
             if not isinstance(field, str) or not COLUMN.fullmatch(field):
                 raise SingleCellError("H5AD 的基因符号列或 var 索引无效。")
             symbols = _labels(_member(var, field), genes)
+            if spatial:
+                dataset = _dataset(_member(_member(handle, "obsm"), "spatial"), (cells, 2))
+                if dataset.dtype.kind not in "iuf":
+                    raise SingleCellError("obsm/spatial 须为数值型点位 × 2 数组。")
+                xy = dataset[...].astype(np.float64)
+                if not np.isfinite(xy).all() or np.any(np.abs(xy) > 1e9):
+                    raise SingleCellError("空间坐标须为有限数值，绝对值不得超过 10 亿。")
+                if len(set(zip(samples, xy[:, 0], xy[:, 1]))) != cells:
+                    raise SingleCellError("同一切片有点位共享坐标，请核对样本列和 obsm/spatial。")
     except (OSError, UnicodeError, TypeError, OverflowError, KeyError) as error:
         raise SingleCellError("无法从 H5AD 读取所选计数或注释。请检查 H5AD 文件。") from error
-    return counts, samples, np.array([label.upper().startswith("MT-") for label in symbols])
+    mt = np.array([label.upper().startswith("MT-") for label in symbols])
+    return (counts, samples, mt, xy) if spatial else (counts, samples, mt)

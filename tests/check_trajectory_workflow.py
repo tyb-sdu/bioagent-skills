@@ -131,7 +131,8 @@ async def check_demo(store):
 
         jobs = (("prepare_geo_import_demo", "expression.tsv", {"samples": 3, "features": 3, "missing": 1}),
                 ("prepare_gene_annotation_demo", "annotations.tsv", {"matched": 1, "multiple": 1, "unmatched": 1}),
-                ("prepare_geo_reproduction_demo", "study.zip", {"features": 3, "n_reference": 1, "n_comparison": 2}))
+                ("prepare_geo_reproduction_demo", "study.zip", {"features": 3, "n_reference": 1, "n_comparison": 2}),
+                ("prepare_spatial_qc_demo", "spatial.zip", {"spots": 120, "samples": 2, "retained": 117}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -376,13 +377,15 @@ def check_singlecell_upload(store, request):
                        index=pd.Index([f"Feature{i}" for i in range(4)], dtype=object))
     data = ad.AnnData(X=np.log1p(counts), obs=obs, var=var)
     data.layers["counts"] = csc_matrix(counts)
+    data.obsm["spatial"] = np.tile([[2., 3.], [4., 5.], [6., 7.]], (2, 1))
     path = store.root.parent / "singlecell-fixture.h5ad"
     data.write_h5ad(path, compression="gzip")
+    config = {"counts_source": "layers/counts", "sample_column": "run_id", "gene_symbols": "gene",
+              "min_genes": 3, "max_mt_percent": 25}
     created = json.loads(request("POST", "/api/jobs", {
         "workflow": "human-singlecell-qc", "request": "Inspect the H5AD",
         "h5ad": base64.b64encode(path.read_bytes()).decode("ascii"),
-        "singlecell": {"counts_source": "layers/counts", "sample_column": "run_id", "gene_symbols": "gene",
-                       "min_genes": 3, "max_mt_percent": 25},
+        "singlecell": config,
     }))
     base = f"/api/jobs/{created['id']}"
     wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
@@ -395,6 +398,31 @@ def check_singlecell_upload(store, request):
     ]
     short = json.loads(request("GET", base + "/artifacts/run.json"))
     assert short["embedding"]["status"] == "too_few_cells" and short["source_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+    created = json.loads(request("POST", "/api/jobs", {
+        "workflow": "human-spatial-qc", "request": "Check the two tissue sections",
+        "h5ad": base64.b64encode(path.read_bytes()).decode("ascii"),
+        "spatial": {**config, "y_axis": "up"},
+    }))
+    base = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    raw = request("GET", base + "/artifacts/spot-qc.csv")
+    rows = list(csv.DictReader(raw.decode().splitlines()))
+    assert [(row["x"], row["y"]) for row in rows[:3]] == [(row["x"], row["y"]) for row in rows[3:]]
+    assert [row["retained"] for row in rows] == ["0", "0", "1", "0", "1", "1"]
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/spatial.zip"))) as archive:
+        assert archive.testzip() is None
+        assert {"section-01.png", "section-01.svg", "section-02.png", "section-02.svg"} <= set(archive.namelist())
+        spatial = json.loads(archive.read("run.json"))
+        assert spatial["summary"]["retained"] == 3 and spatial["options"]["y_axis"] == "up"
+        assert spatial["source_sha256"] == short["source_sha256"] and archive.read("spot-qc.csv") == raw
+    from bioagent_skills.singlecell_input import SingleCellError, read_h5ad
+    import h5py
+
+    with h5py.File(path, "r+") as file:
+        file["obsm"]["spatial"][1] = file["obsm"]["spatial"][0]
+    with np.testing.assert_raises(SingleCellError):
+        read_h5ad(path, config, spatial=True)
 
 
 def check_raw_geo_report(root):
