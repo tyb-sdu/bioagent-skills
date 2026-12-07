@@ -199,7 +199,8 @@
           </div>
           <div class="files" id="groups-file" hidden>
             <label for="groups">样本分组 TSV <span class="help">（最多 16 KiB）</span><input id="groups" type="file" accept=".tsv"></label>
-            <p class="help">分组表头为 sample_id 和 group。使用去标识的人类 Ensembl 基因计数，每组至少 3 个独立的生物学重复。</p>
+            <p class="help">分组表包含 <code>sample_id</code> 和 <code>group</code>，可添加 <code>pair_id</code> 或 <code>batch</code>。
+              独立比较每组至少 3 个生物学重复。配对比较至少 3 对，每对在两个条件下各有 1 个样本。</p>
             <label class="label" for="comparison">比较组 <input class="workflow" id="comparison" type="text" maxlength="32" autocomplete="off"></label>
             <label class="label" for="reference">参考组 <input class="workflow" id="reference" type="text" maxlength="32" autocomplete="off"></label>
             <p class="help">正的 log₂ 倍数变化表示比较组表达较高。</p>

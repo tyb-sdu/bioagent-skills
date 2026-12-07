@@ -50,9 +50,16 @@ Gene_C	3	10
 
 ### 两组批量 RNA-seq 差异表达
 
-内置教学样例可直接提交。自带数据请使用已去标识的、适用于两独立样本组比较的人类表达基因计数。计数表为 UTF-8 TSV，首列 `feature_id` 使用人类 Ensembl 基因编号（可附版本号），其余列为样本，单元格为原始非负整数计数。样本分组表使用 `sample_id` 和 `group` 两列，样本 ID 必须和计数表一一对应。两个文件上限为 4 MiB 和 16 KiB。流程接收 6–32 个样本和 20–20,000 个基因，每组至少 3 个生物学重复。
+内置教学样例可直接提交。自带数据请使用去标识的人类 RNA 原始计数。计数表为 UTF-8 TSV，首列 `feature_id` 使用人类 Ensembl 基因编号（可附版本号），其余列为样本，单元格为原始非负整数计数。样本分组表必须有 `sample_id` 和 `group`，样本 ID 与计数表一一对应。两个文件上限为 4 MiB 和 16 KiB。流程接收 6–32 个样本和 20–20,000 个基因。
 
-在网页明确填写比较组与参考组。正的 log₂ 倍数变化表示比较组表达较高。流程使用单因素设计，对低计数进行预筛选，执行双侧 Wald 检验并进行 BH 校正。结果保留筛除或无法估计的行，提供火山图、`differential.csv` 和记录实际参数的 `run.json`。配对、重复测量或需要批次校正的研究应另行设计。 [PyDESeq2 版本和参考论文](https://pypi.org/project/pydeseq2/0.7.0/) · [DESeq2 方法和设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html) · [Ensembl 编号规范](https://www.ensembl.org/info/genome/stable_ids/index.html)
+| 分组表中的可选列 | 模型 | 样本要求 |
+| --- | --- | --- |
+| 无 | `~condition` | 每组至少 3 个独立生物学重复 |
+| `pair_id` | `~pair_id + condition` | 至少 3 个完整配对，每对各有 1 个参考组和比较组样本 |
+| `batch` | `~batch + condition` | 至少 2 个已知批次，且分组与批次能够独立估计 |
+| `pair_id` 和 `batch` | `~pair_id + batch + condition` | 至少 3 个完整配对，且两个固定效应能够独立估计 |
+
+在网页明确填写比较组与参考组。系统按分组表的列选择模型，建立任务前校验完整配对、矩阵秩和剩余自由度。批次在每对内恒定时，配对项已经吸收该批次差异，可以只保留 `pair_id`。支持两个条件的加性固定效应。正的 log₂ 倍数变化表示比较组表达较高。流程先预筛低计数，再做双侧 Wald 检验及 BH 校正。火山图和 `differential.csv` 交付结果，`run.json` 包含实际设计矩阵、对比向量、逐样本大小因子和离散度拟合方式。 [PyDESeq2 实现](https://pydeseq2.readthedocs.io/en/v0.7.0/generated/pydeseq2.dds.DeseqDataSet.html) · [DESeq2 模型与配对设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html) · [DESeq2 方法论文](https://doi.org/10.1186/s13059-014-0550-8)
 
 ### 科研表格绘图
 

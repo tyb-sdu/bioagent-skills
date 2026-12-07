@@ -31,3 +31,39 @@ class DifferentialInputTests(unittest.TestCase):
             prepare_plan("分析我的 RNA-seq 差异表达")
         with self.assertRaises(DifferentialError):
             prepare_plan("进行差异表达", files=demo_inputs(), comparison="treatment", reference="control")
+
+    def _with_design(self, **columns):
+        header, *rows = self.groups.decode().splitlines()
+        records = ["\t".join([row, *extra]) for row, extra in zip(rows, zip(*columns.values()))]
+        return "\n".join(["\t".join([header, *columns]), *records]).encode()
+
+    def test_paired_and_crossed_batch_design_preserve_sample_order_and_direction(self):
+        pairs = ["D1", "D2", "D3", "D4"] * 2
+        batches = ["B1", "B2", "B1", "B2", "B2", "B1", "B1", "B2"]
+        for fields, params in (({"pair_id": pairs}, 5), ({"batch": batches}, 3),
+                               ({"batch": batches, "pair_id": pairs}, 6)):
+            with self.subTest(fields=tuple(fields)):
+                header, *rows = self._with_design(**fields).splitlines()
+                shuffled = b"\n".join([header, *reversed(rows)])
+                inputs = read_inputs(self.matrix, shuffled, "control", "treatment")
+                design = inputs.design
+                self.assertEqual(design.summary["rank"], params)
+                self.assertEqual(design.summary["residual_df"], 8 - params)
+                self.assertEqual(design.columns[-1], "condition[control]")
+                self.assertEqual([row[-1] for row in design.values], [1] * 4 + [0] * 4)
+                self.assertEqual(design.covariates, fields)
+
+    def test_rejects_missing_pairs_aliased_batches_and_saturated_models(self):
+        pairs = ["D1", "D2", "D3", "D4"] * 2
+        cross = ["B1", "B1", "B2", "B2", "B1", "B2", "B1", "B2"]
+        for fields, error in [
+            ({"pair_id": pairs[:-1] + ["D1"]}, "恰好"),
+            ({"batch": ["B1"] * 4 + ["B2"] * 4}, "完全混杂"),
+            ({"pair_id": pairs, "batch": ["B1", "B1", "B2", "B2"] * 2}, "每对内恒定"),
+            ({"pair_id": ["D1", "D2", "D3", "D4", "D1", "D3", "D2", "D4"],
+              "batch": ["B1", "B2", "B3", "B4", "B2", "B3", "B4", "B1"]}, "满秩"),
+            ({"batch": ["B0", "B1", "B2", "B3", "B0", "B4", "B5", "B6"]}, "没有剩余自由度"),
+            ({"pair_id": pairs, "batch": cross[:-1] + [""]}, "完整填写"),
+        ]:
+            with self.subTest(fields=fields), self.assertRaisesRegex(DifferentialError, error):
+                read_inputs(self.matrix, self._with_design(**fields), "treatment", "control")

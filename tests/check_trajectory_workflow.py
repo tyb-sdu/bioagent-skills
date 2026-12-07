@@ -253,6 +253,7 @@ def check_uploaded_counts(store, positive_effect):
             assert reverse["ENSG00000000001"]["status"] == "down", reverse["ENSG00000000001"]
             assert abs(float(reverse["ENSG00000000001"]["log2FoldChange"]) + positive_effect) < 1e-6, reverse["ENSG00000000001"]
             assert request("GET", files + "plot.png").startswith(b"\x89PNG\r\n\x1a\n")
+            check_adjusted_de(store, request, counts, groups)
 
             measurements = b"Group\tSignal\nBaseline\t1\nBaseline\t4\nControl\t2\nControl\tNA\n"
             for chart in ("box", "histogram"):
@@ -329,6 +330,36 @@ def main():
         check_uploaded_counts(store, positive_effect)
         check_raw_geo_report(root)
     print("All workflow smoke tests passed, including GEO reports and annotated raw-count replay.")
+
+
+def check_adjusted_de(store, request, counts, groups):
+    header, *rows = groups.decode().splitlines()
+    batches = ["B1", "B2", "B1", "B2", "B2", "B1", "B1", "B2"]
+    for paired in (False, True):
+        terms = ["pair_id", "batch"] if paired else ["batch"]
+        matrix = ["\t".join([header, *terms])]
+        for index, (row, batch) in enumerate(zip(rows, batches)):
+            info = [f"P{index % 4 + 1}", batch] if paired else [batch]
+            matrix.append("\t".join([row, *info]))
+        plan = json.loads(request("POST", "/api/jobs", {
+            "workflow": "bulk-rnaseq-de", "request": "Fit bulk RNA-seq differential expression",
+            "matrix": base64.b64encode(counts).decode(), "groups": base64.b64encode("\n".join(matrix).encode()).decode(),
+            "comparison": "control" if paired else "treatment", "reference": "treatment" if paired else "control",
+        }))
+        assert plan["plan"]["design"]["rank"] == (6 if paired else 3), plan
+        base = f"/api/jobs/{plan['id']}"
+        wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+        output = base + "/artifacts/"
+        record = json.loads(request("GET", output + "run.json"))
+        model = record["model"]
+        assert model["formula"] == "~" + " + ".join([*terms, "condition"]), model
+        assert model["rank"] == len(model["design_columns"]) and model["n_pairs"] == (4 if paired else 0), model
+        assert model["contrast_vector"] == [0.0] * (model["rank"] - 1) + [1.0], model
+        assert [row["design_row"][-1] for row in model["samples"]] == ([1, 1, 1, 1, 0, 0, 0, 0] if paired else
+                                                                      [0, 0, 0, 0, 1, 1, 1, 1]), model
+        records = {row["feature_id"]: row for row in csv.DictReader(request("GET", output + "differential.csv").decode().splitlines())}
+        assert records["ENSG00000000001"]["status"] == ("down" if paired else "up"), records["ENSG00000000001"]
+        assert model["formula"] in request("GET", output + "report.html").decode()
 
 
 def check_singlecell_upload(store, request):
