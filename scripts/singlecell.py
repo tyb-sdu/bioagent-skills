@@ -55,14 +55,14 @@ def require_analysis_dependencies():
         raise SingleCellError('计算主机缺少单细胞分析依赖，请安装 ".[singlecell]"。') from error
 
 
-def prepare_settings(upload, options, defaults=DEMO):
+def prepare_settings(upload, options, *, limit=MAX_UPLOAD_BYTES):
     if upload is None:
         if options is not None:
             raise SingleCellError("请同时提供 H5AD 文件及其质控设置。")
-        settings = defaults.copy()
+        settings = DEMO.copy()
     else:
-        if not isinstance(upload, bytes) or not 0 < len(upload) <= MAX_UPLOAD_BYTES:
-            raise SingleCellError("H5AD 文件必须非空且不超过 16 MiB。")
+        if not isinstance(upload, bytes) or not 0 < len(upload) <= limit:
+            raise SingleCellError(f"H5AD 文件必须非空且不超过 {limit // (1024 * 1024)} MiB。")
         if not isinstance(options, dict) or options.keys() != DEFAULTS.keys():
             raise SingleCellError("请确认计数位置、样本列和过滤设置。")
         settings = options.copy()

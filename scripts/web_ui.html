@@ -175,7 +175,7 @@
             <p class="help">使用 UTF-8 编码。首列为 feature_id，后续每列为一个样本，数值为原始非负整数计数。</p>
           </div>
           <div class="files" id="singlecell-file" hidden>
-            <label for="singlecell-h5ad">去标识的 .h5ad <span class="help">（最多 16 MiB）</span>
+            <label for="singlecell-h5ad">去标识的 .h5ad <span class="help" id="h5ad-limit">（最多 16 MiB）</span>
               <input id="singlecell-h5ad" type="file" accept=".h5ad">
             </label>
             <p class="help" id="h5ad-help">最多 10,000 个细胞、40,000 个基因和 20 个样本。样本标签请使用 S01 等编码。</p>
@@ -734,6 +734,7 @@
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
       byId('singlecell-file').hidden = !custom || (!spatial && workflow !== 'human-singlecell-qc');
       byId('spatial-y-field').hidden = !spatial;
+      byId('h5ad-limit').textContent = spatial ? '（最多 32 MiB）' : '（最多 16 MiB）';
       byId('h5ad-help').textContent = spatial
         ? 'obsm/spatial 须为组织内点位的 X、Y 坐标。最多 10,000 个点位、40,000 个基因和 20 张切片。样本标签请使用 S01 等编码。'
         : '最多 10,000 个细胞、40,000 个基因和 20 个样本。样本标签请使用 S01 等编码。';
@@ -792,7 +793,7 @@
               gene_symbols: symbols, min_genes: Number(min), max_mt_percent: mt ? Number(mt) : null};
             if (workflow === 'human-spatial-qc') data.spatial = {...settings, y_axis: byId('spatial-y').value};
             else data.singlecell = settings;
-            data.h5ad = await readFile(byId('singlecell-h5ad').files[0], '.h5ad', 16);
+            data.h5ad = await readFile(byId('singlecell-h5ad').files[0], '.h5ad', workflow === 'human-spatial-qc' ? 32 : 16);
           } else if (workflow === 'scientific-table-plot') {
             const table = byId('plot-table').files[0];
             const format = table?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[1];

@@ -10,11 +10,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 if __package__:
     from . import singlecell
     from .public_source import write_record
-    from .singlecell_input import SingleCellError, read_h5ad
+    from .singlecell_input import MAX_SPATIAL_UPLOAD_BYTES, SingleCellError, read_h5ad
 else:
     import singlecell
     from public_source import write_record
-    from singlecell_input import SingleCellError, read_h5ad
+    from singlecell_input import MAX_SPATIAL_UPLOAD_BYTES, SingleCellError, read_h5ad
 
 
 WORKFLOW_ID = "human-spatial-qc"
@@ -51,7 +51,8 @@ def prepare_plan(request, *, upload=None, options=None):
     else:
         if not isinstance(options, dict) or options.get("y_axis") not in ("down", "up"):
             raise SingleCellError("请选择空间坐标的 Y 轴方向。")
-        config = singlecell.prepare_settings(upload, {key: value for key, value in options.items() if key != "y_axis"})
+        shared = {key: value for key, value in options.items() if key != "y_axis"}
+        config = singlecell.prepare_settings(upload, shared, limit=MAX_SPATIAL_UPLOAD_BYTES)
         config["y_axis"] = options["y_axis"]
     mode = "demo" if upload is None else "h5ad"
     data_source = "内置合成切片" if mode == "demo" else f"H5AD · {config['counts_source']} · {config['sample_column']}"

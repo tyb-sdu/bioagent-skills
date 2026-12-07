@@ -4,10 +4,12 @@ import re
 
 
 MAX_UPLOAD_BYTES = 16 * 1024 * 1024
+MAX_SPATIAL_UPLOAD_BYTES = 32 * 1024 * 1024
 MAX_CELLS = 10_000
 MAX_GENES = 40_000
 MAX_SAMPLES = 20
 MAX_SPARSE_ENTRIES = 8_000_000
+MAX_SPATIAL_SPARSE_ENTRIES = 30_000_000
 MAX_DENSE_ENTRIES = 4_000_000
 MAX_CHUNK_BYTES = 16 * 1024 * 1024
 MAX_COUNT = 100_000_000
@@ -66,7 +68,7 @@ def _counts(node, shape):
     return values.astype(np.float64, copy=False)
 
 
-def _matrix(node):
+def _matrix(node, max_sparse_entries):
     import h5py
     import numpy as np
     from scipy import sparse
@@ -91,8 +93,8 @@ def _matrix(node):
         return sparse.csr_matrix(_counts(node, (cells, genes)))
 
     data = _member(node, "data")
-    if not isinstance(data, h5py.Dataset) or data.ndim != 1 or data.size > MAX_SPARSE_ENTRIES:
-        raise SingleCellError("稀疏计数数组无效或超过 800 万个存储值。")
+    if not isinstance(data, h5py.Dataset) or data.ndim != 1 or data.size > max_sparse_entries:
+        raise SingleCellError(f"稀疏计数数组无效或超过 {max_sparse_entries:,} 个存储值。")
     total = data.size
     major, minor = (cells, genes) if encoding == "csr_matrix" else (genes, cells)
     ptr = _index_array(_member(node, "indptr"), (major + 1,), total + 1)
@@ -139,11 +141,13 @@ def read_h5ad(path, options, *, spatial=False):
     import numpy as np
 
     try:
-        if not 0 < path.stat().st_size <= MAX_UPLOAD_BYTES:
-            raise SingleCellError("H5AD 文件必须非空且不超过 16 MiB。")
+        limit = MAX_SPATIAL_UPLOAD_BYTES if spatial else MAX_UPLOAD_BYTES
+        if not 0 < path.stat().st_size <= limit:
+            raise SingleCellError(f"H5AD 文件必须非空且不超过 {limit // (1024 * 1024)} MiB。")
         with h5py.File(path, "r") as handle:
             group = _member(handle, "layers") if options["counts_source"] == "layers/counts" else handle
-            counts = _matrix(_member(group, options["counts_source"].rsplit("/", 1)[-1]))
+            max_entries = MAX_SPATIAL_SPARSE_ENTRIES if spatial else MAX_SPARSE_ENTRIES
+            counts = _matrix(_member(group, options["counts_source"].rsplit("/", 1)[-1]), max_entries)
             cells, genes = counts.shape
             samples = _labels(_member(_member(handle, "obs"), options["sample_column"]), cells)
             if len(set(samples)) > MAX_SAMPLES or any(not SAMPLE.fullmatch(label) for label in samples):

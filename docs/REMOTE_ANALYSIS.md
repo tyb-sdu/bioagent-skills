@@ -108,7 +108,7 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 ## 人类空间转录组质控
 
-在工作台选择「人类空间转录组质控」，上传包含组织内点位的人类原始计数 `.h5ad`。沿用上述 16 MiB、10,000 个观测和 40,000 个基因的输入限制，最多包含 20 张切片。选择 `X` 或 `layers/counts` 作为计数来源，在 `obs` 中填切片列。坐标从 `obsm/spatial` 读取，两列依次为 X、Y，单位沿用输入。同一切片的坐标须唯一。Visium 像素坐标选择 Y 向下，笛卡尔坐标可以选 Y 向上。 [AnnData 文件规范](https://anndata.scverse.org/en/stable/fileformat-prose.html)
+在工作台选择「人类空间转录组质控」，上传包含组织内点位的人类原始计数 `.h5ad`。最多 32 MiB、10,000 个点位、40,000 个基因和 20 张切片。稀疏矩阵支持至多 3,000 万个存储值，稠密矩阵支持至多 400 万个元素。选择 `X` 或 `layers/counts` 作为计数来源，在 `obs` 中填切片列。坐标从 `obsm/spatial` 读取，两列依次为 X、Y，单位沿用输入。同一切片的坐标须唯一。Visium 像素坐标选择 Y 向下，笛卡尔坐标可以选 Y 向上。 [AnnData 文件规范](https://anndata.scverse.org/en/stable/fileformat-prose.html)
 
 每张切片有总计数、检出基因数、线粒体比例和筛选状态四张图，同一指标跨切片使用统一色标。默认只排除零计数点位，最低基因数及线粒体比例阈值由用户指定。低覆盖可能来自组织区域的真实差异，宜同时查看空间图和原始组织信息。结果包括逐点位和逐切片 CSV、每张切片的 PNG/SVG、HTML 和运行记录。图以点位坐标绘制，适用于质控筛选与定位。WorkBuddy 的合成教学示例为 `prepare_spatial_qc_demo`。 [Bioconductor 空间转录组质控](https://bioconductor.org/books/release/OSTA/pages/seq-quality-control.html) · [SpotSweeper 方法论文](https://doi.org/10.1038/s41592-025-02713-3)
 

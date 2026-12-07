@@ -26,7 +26,7 @@ if __package__:
     from .geo_discovery import QueryError, search_studies
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
-    from .spatial import WORKFLOW_ID as SPATIAL_ID
+    from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -39,7 +39,7 @@ else:
     from geo_discovery import QueryError, search_studies
     from geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
-    from spatial import WORKFLOW_ID as SPATIAL_ID
+    from spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -47,6 +47,7 @@ else:
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_REQUEST_BYTES = 4 * ((MAX_TOPOLOGY_BYTES + 2) // 3 + (MAX_TRAJECTORY_BYTES + 2) // 3) + 4096
+MAX_CREATE_BYTES = 4 * ((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3) + 4096
 JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|study|artifacts/([a-z.-]+)))?")
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
@@ -165,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
         html = html.replace("__BIOAGENT_COMPUTE_HOST__", "true" if self.server.compute_host else "false")
         self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", nonce=nonce)
 
-    def _read_json(self) -> dict:
+    def _read_json(self, limit: int = MAX_REQUEST_BYTES) -> dict:
         if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Encoding"):
             raise RequestError(400, "请发送标准 JSON 请求。")
         if self.headers.get_content_type() != "application/json":
@@ -174,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,8}", lengths[0]):
             raise RequestError(411, "请求需要有效的长度。")
         length = int(lengths[0])
-        if length > MAX_REQUEST_BYTES:
+        if length > limit:
             raise RequestError(413, "上传文件超过大小限制。")
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -230,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, result)
             return
         if self.path == "/api/jobs":
-            payload = self._read_json()
+            payload = self._read_json(MAX_CREATE_BYTES)
             workflow = payload.pop("workflow", TRAJECTORY_ID)
             if not isinstance(payload.get("request"), str):
                 raise RequestError(400, "请输入分析需求。")
@@ -277,7 +278,8 @@ class Handler(BaseHTTPRequestHandler):
                 if set(payload) != {"request"}:
                     if set(payload) != {"request", "h5ad", option} or not isinstance(payload[option], dict):
                         raise RequestError(400, "请上传 H5AD 和质控设置。")
-                    job_args["h5ad"] = decode_upload(payload["h5ad"], MAX_H5AD_BYTES)
+                    limit = MAX_H5AD_BYTES if workflow == SINGLECELL_ID else MAX_SPATIAL_UPLOAD_BYTES
+                    job_args["h5ad"] = decode_upload(payload["h5ad"], limit)
                     job_args[f"{option}_options"] = payload[option]
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
