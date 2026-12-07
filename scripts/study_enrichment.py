@@ -56,7 +56,8 @@ def _parse_gmt(content):
         label, pattern = SOURCE_COLLECTIONS[source]
         if fields[-1:] == [""]:
             fields.pop()
-        if len(fields) < 2 or not fields[0].strip() or not pattern.fullmatch(code):
+        # Some terms have a valid identifier but no translated Entrez members.
+        if not fields or not fields[0].strip() or not pattern.fullmatch(code):
             raise SourceError("人类基因集快照中的条目格式无效。")
         name, *members = fields
         if not all(ENTREZ.fullmatch(gene) for gene in members) or code.partition(".")[0] in terms[label]:

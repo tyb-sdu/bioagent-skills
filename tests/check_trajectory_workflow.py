@@ -338,6 +338,7 @@ def check_raw_geo_report(root):
         return "\t".join([key, name, *map(str, ids), ""]) + "\n"
     terms = (gmt("First set%GOBP%GO:0000001", "First set", range(1, 13))
              + gmt("Background%GOBP%GO:0000002", "Other GO genes", range(13, 97))
+             + gmt("Empty set%GOBP%GO:0000003", "No Entrez members", [])
              + gmt("Down set%REACTOME%R-HSA-123.1", "Down set", range(13, 25))
              + gmt("Background%REACTOME%R-HSA-456.5", "Other pathways", [*range(1, 13), *range(25, 97)]))
     count_downloads = [gzip.compress(("\n".join(raw) + "\n").encode()), "\n".join(hgnc).encode()]
@@ -352,6 +353,7 @@ def check_raw_geo_report(root):
     assert diag["transform"] == "log1p(CPM)" and diag["pca_features"] == 96 and diag["heatmap_features"] == 40, diag
     enrichment = record["enrichment"]
     assert enrichment["status"] == "tested" and enrichment["tests"] == 8 and enrichment["significant"] >= 1, enrichment
+    assert enrichment["reference"]["n_terms"] == {"GO BP": 3, "Reactome": 2}, enrichment
     with ZipFile(destination / "study.zip") as archive:
         assert archive.testzip() is None and {"sample-qc.png", "matrix.tsv", "groups.tsv", "de-run.json",
                                              "pca.csv", "heatmap.tsv", "diagnostic-features.tsv"} <= set(archive.namelist())
