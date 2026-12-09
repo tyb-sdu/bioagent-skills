@@ -157,6 +157,7 @@
             <option value="human-gene-annotation">人类基因 ID 注释</option>
             <option value="human-singlecell-qc">人类单细胞 RNA 表达质控</option>
             <option value="human-spatial-qc">人类空间转录组质控</option>
+            <option value="human-proteomics-qc">人类定量蛋白组质控</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -203,6 +204,23 @@
             <label for="singlecell-max-mt">线粒体比例上限（%） <span class="help">（留空则仅统计）</span>
               <input class="workflow" id="singlecell-max-mt" type="text" maxlength="7" inputmode="decimal">
             </label>
+          </div>
+          <div class="files" id="proteomics-files" hidden>
+            <label for="protein-table">蛋白丰度 TSV <span class="help">（最多 4 MiB）</span>
+              <input id="protein-table" type="file" accept=".tsv">
+            </label>
+            <p class="help">首列为 protein_id，后续各列为样本。缺失值填 NA 或留空。</p>
+            <label for="protein-scale">强度尺度
+              <select class="workflow" id="protein-scale">
+                <option value="">请选择原始表的尺度</option>
+                <option value="linear">线性强度（0 作为缺失值）</option>
+                <option value="log2">已取 log₂ 的强度（0 作为有效值）</option>
+              </select>
+            </label>
+            <label for="protein-groups">样本分组 TSV <span class="help">（可选，最多 16 KiB）</span>
+              <input id="protein-groups" type="file" accept=".tsv">
+            </label>
+            <p class="help">分组表使用 sample_id 和 group 两列，分组用于图例。</p>
           </div>
           <div class="files" id="groups-file" hidden>
             <label for="groups">样本分组 TSV <span class="help">（最多 16 KiB）</span><input id="groups" type="file" accept=".tsv"></label>
@@ -359,6 +377,7 @@
       'statistics.csv': 'CSV 比较统计', 'study.zip': '复跑资料包',
       'cell-qc.csv': 'CSV 逐细胞质控', 'sample-qc.csv': 'CSV 逐样本质控', 'singlecell.zip': '单细胞质控结果包',
       'spot-qc.csv': 'CSV 逐点位质控', 'spatial.zip': '空间质控结果包',
+      'proteomics.zip': '定量蛋白组质控结果包',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
@@ -366,6 +385,7 @@
       'bulk-rnaseq-de': {demo: '运行教学 RNA-seq 差异表达分析', custom: '进行差异表达分析', format: '使用计数 TSV 和分组 TSV'},
       'human-singlecell-qc': {demo: '演示单细胞质控与 UMAP', custom: '按样本做单细胞质控与 UMAP', format: '使用人类单细胞原始计数 H5AD'},
       'human-spatial-qc': {demo: '演示空间转录组切片质控', custom: '绘制空间转录组切片质控图', format: '使用带空间坐标的人类原始计数 H5AD'},
+      'human-proteomics-qc': {demo: '演示定量蛋白组质控', custom: '检查定量蛋白组的缺失率和样本结构', format: '使用蛋白丰度 TSV'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -734,6 +754,7 @@
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
       byId('singlecell-file').hidden = !custom || (!spatial && workflow !== 'human-singlecell-qc');
       byId('spatial-y-field').hidden = !spatial;
+      byId('proteomics-files').hidden = !custom || workflow !== 'human-proteomics-qc';
       byId('h5ad-limit').textContent = spatial ? '（最多 32 MiB）' : '（最多 16 MiB）';
       byId('h5ad-help').textContent = spatial
         ? 'obsm/spatial 须为组织内点位的 X、Y 坐标。最多 10,000 个点位、40,000 个基因和 20 张切片。样本标签请使用 S01 等编码。'
@@ -780,6 +801,12 @@
             if (!format) throw new Error('请选择一个 UTF-8 CSV 或 TSV 文件。');
             data.format = format;
             data.table = await readFile(table, `.${format}`, 4);
+          } else if (workflow === 'human-proteomics-qc') {
+            data.scale = byId('protein-scale').value;
+            if (!data.scale) throw new Error('请选择蛋白丰度表的强度尺度。');
+            data.table = await readFile(byId('protein-table').files[0], '.tsv', 4);
+            const groups = byId('protein-groups').files[0];
+            if (groups) data.groups = await readFile(groups, '.tsv', 16 / 1024);
           } else if (['human-singlecell-qc', 'human-spatial-qc'].includes(workflow)) {
             const sample = byId('singlecell-sample').value.trim();
             const symbols = byId('singlecell-symbols').value.trim();

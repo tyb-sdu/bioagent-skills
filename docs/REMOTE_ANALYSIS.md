@@ -106,6 +106,12 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 保留细胞按每细胞 10,000 总计数归一化后做 `log1p`。选用至少在 3 个保留细胞中检测到、方差最高的至多 1,000 个基因，采用最多 30 个主成分和固定随机种子计算 UMAP。保留细胞不足 12 个或有效基因不足时仍输出质控报告。下载 `singlecell.zip` 可获得报告、PNG/SVG、CSV、可用的 UMAP 坐标、输入校验值和运行参数。WorkBuddy 可调用 `prepare_singlecell_qc_demo` 运行合成教学示例。 [UMAP 方法](https://doi.org/10.21105/joss.00861)
 
+## 人类定量蛋白组质控
+
+在工作台选择「人类定量蛋白组质控」。上传 UTF-8 蛋白丰度 TSV，最大 4 MiB，支持 2–32 个样本和至多 20,000 个蛋白条目、500,000 个表格数值。首列为唯一的 `protein_id`，后续列为样本编码。若来源是 MaxQuant，可从去除反向匹配、污染物和仅靠位点识别条目后的表中整理蛋白组编号及 LFQ 强度列。可选样本分组 TSV 含 `sample_id` 和 `group` 两列，上限 16 KiB。 [MaxQuant 蛋白组输入示例与方法](https://doi.org/10.1021/acs.jproteome.9b00496)
+
+选择「线性强度」时，正值转换为 log₂，零作缺失。选择「已取 log₂」时保留零值和负值。两种尺度均以空白或 `NA` 表示缺失。Pearson 相关以各样本对共同观测的蛋白计算，至少需要 3 个共同观测。PCA 采用在所有样本都观测到且非恒定的蛋白，按蛋白中心化，不填补缺失。结果包提供 HTML、可编辑 SVG、样本和蛋白质控 CSV、相关矩阵、成对共同观测数，以及条件满足时的 PCA 坐标和纳入蛋白编号。MCP 教学入口为 `prepare_proteomics_qc_demo`。 [Bioconductor DEP](https://bioconductor.org/packages/release/bioc/html/DEP.html)
+
 ## 人类空间转录组质控
 
 在工作台选择「人类空间转录组质控」，上传包含组织内点位的人类原始计数 `.h5ad`。最多 32 MiB、10,000 个点位、40,000 个基因和 20 张切片。稀疏矩阵支持至多 3,000 万个存储值，稠密矩阵支持至多 400 万个元素。选择 `X` 或 `layers/counts` 作为计数来源，在 `obs` 中填切片列。坐标从 `obsm/spatial` 读取，两列依次为 X、Y，单位沿用输入。同一切片的坐标须唯一。Visium 像素坐标选择 Y 向下，笛卡尔坐标可以选 Y 向上。 [AnnData 文件规范](https://anndata.scverse.org/en/stable/fileformat-prose.html)

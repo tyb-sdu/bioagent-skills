@@ -15,6 +15,7 @@ on:
       - 'scripts/singlecell.py'
       - 'scripts/singlecell_input.py'
       - 'scripts/spatial.py'
+      - 'scripts/proteomics.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'

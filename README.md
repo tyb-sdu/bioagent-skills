@@ -6,7 +6,7 @@
 
 ## 通过计算主机执行分析
 
-网页版和 MCP 共用任务记录。可执行的分析包括轨迹几何、表达计数矩阵质控、两组 RNA-seq 差异表达、科研绘图、GEO 人类表达矩阵导入与复现、人类基因 ID 注释、人类单细胞 RNA 表达质控与 UMAP，以及人类空间转录组切片质控。九个流程均有教学数据。自带文件和真实 GEO 编号在网页提交，由计算主机执行。 [远端部署和输入格式](docs/REMOTE_ANALYSIS.md)
+网页版和 MCP 共用任务记录。可执行的分析包括轨迹几何、表达计数矩阵质控、两组 RNA-seq 差异表达、科研绘图、GEO 人类表达矩阵导入与复现、人类基因 ID 注释、单细胞质控与 UMAP、空间转录组切片质控，以及定量蛋白组质控。十个流程均有教学数据。自带文件和真实 GEO 编号在网页提交，由计算主机执行。 [远端部署和输入格式](docs/REMOTE_ANALYSIS.md)
 
 腾讯 WorkBuddy 可将 BioAgent 加为自定义 MCP 连接器。可在对话中查阅转录组软件安装指引。在计算主机开放教学任务后，可直接提交示例并查询摘要。 [生信能力清单](docs/BIOINFORMATICS.md) · [配置示例](examples/workbuddy/mcp.example.json) · [分析 Skill](examples/workbuddy/bioagent-trajectory/SKILL.md) · [科研绘图 Skill](.agents/skills/bioagent-scientific-plot/SKILL.md)
 

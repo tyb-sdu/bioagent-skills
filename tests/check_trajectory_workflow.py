@@ -132,7 +132,8 @@ async def check_demo(store):
         jobs = (("prepare_geo_import_demo", "expression.tsv", {"samples": 3, "features": 3, "missing": 1}),
                 ("prepare_gene_annotation_demo", "annotations.tsv", {"matched": 1, "multiple": 1, "unmatched": 1}),
                 ("prepare_geo_reproduction_demo", "study.zip", {"features": 3, "n_reference": 1, "n_comparison": 2}),
-                ("prepare_spatial_qc_demo", "spatial.zip", {"spots": 120, "samples": 2, "retained": 117}))
+                ("prepare_spatial_qc_demo", "spatial.zip", {"spots": 120, "samples": 2, "retained": 117}),
+                ("prepare_proteomics_qc_demo", "proteomics.zip", {"proteins": 8, "complete_proteins": 6, "missing_fraction": .125}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -281,6 +282,7 @@ def check_uploaded_counts(store, positive_effect):
                 assert b"Signal &lt;baseline&gt;" in request("GET", files + "report.html")
 
             check_singlecell_upload(store, request)
+            check_proteomics_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
             # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
@@ -361,6 +363,26 @@ def check_adjusted_de(store, request, counts, groups):
         records = {row["feature_id"]: row for row in csv.DictReader(request("GET", output + "differential.csv").decode().splitlines())}
         assert records["ENSG00000000001"]["status"] == ("down" if paired else "up"), records["ENSG00000000001"]
         assert model["formula"] in request("GET", output + "report.html").decode()
+
+
+def check_proteomics_upload(store, request):
+    data = b"protein_id\tA1\tA2\tB1\nP01\t0\t1\t-2\nP02\t1\t2\t1\nP03\t3\t4\t3\nP04\tNA\t5\tNA\n"
+    plan = json.loads(request("POST", "/api/jobs", {
+        "workflow": "human-proteomics-qc", "request": "Inspect abundance data",
+        "table": base64.b64encode(data).decode(), "scale": "log2",
+    }))
+    base = f"/api/jobs/{plan['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/proteomics.zip"))) as archive:
+        assert archive.testzip() is None and "figure.svg" in archive.namelist()
+        record = json.loads(archive.read("run.json"))
+        assert record["zero_is_missing"] is False and record["summary"]["complete_proteins"] == 3
+        assert record["pca"]["used_proteins"] == 3 and "pca.csv" in archive.namelist()
+        assert record["source_sha256"]["protein"] == hashlib.sha256(data).hexdigest()
+        rows = list(csv.DictReader(archive.read("sample-qc.csv").decode().splitlines()))
+        assert [row["observed_proteins"] for row in rows] == ["3", "4", "3"], rows
+        overlap = list(csv.DictReader(archive.read("shared-proteins.csv").decode().splitlines()))
+        assert overlap[0]["B1"] == "3" and overlap[1]["A2"] == "4", overlap
 
 
 def check_singlecell_upload(store, request):

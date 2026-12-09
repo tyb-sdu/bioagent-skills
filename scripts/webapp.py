@@ -27,6 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
+    from . import proteomics
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -40,6 +41,7 @@ else:
     from geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
+    import proteomics
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -68,6 +70,7 @@ ARTIFACT_TYPES = {
     "singlecell.zip": "application/zip",
     "spot-qc.csv": "text/csv; charset=utf-8",
     "spatial.zip": "application/zip",
+    "proteomics.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -281,6 +284,16 @@ class Handler(BaseHTTPRequestHandler):
                     limit = MAX_H5AD_BYTES if workflow == SINGLECELL_ID else MAX_SPATIAL_UPLOAD_BYTES
                     job_args["h5ad"] = decode_upload(payload["h5ad"], limit)
                     job_args[f"{option}_options"] = payload[option]
+            elif workflow == proteomics.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    required = {"request", "table", "scale"}
+                    if not required <= set(payload) <= required | {"groups"}:
+                        raise RequestError(400, "请上传蛋白丰度表并选择强度尺度。")
+                    job_args.update(table=decode_upload(payload["table"], proteomics.MAX_TABLE_BYTES),
+                                    abundance_scale=payload["scale"])
+                    if "groups" in payload:
+                        job_args["groups"] = decode_upload(payload["groups"], proteomics.MAX_GROUP_BYTES)
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")

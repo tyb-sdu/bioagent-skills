@@ -12,6 +12,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_geo_reproduction_demo` 演示 GEO 复现报告，并用 `submit_teaching_analysis` 提交。真实 GEO 报告从工作台的导入任务继续，查看样本标题后选择比较组和参考组。复现包保留选定矩阵、图表和运行记录。报告使用哪种统计方法以任务模式为准。
 - 用 `prepare_singlecell_qc_demo` 演示单细胞质控和 UMAP，然后用 `submit_teaching_analysis` 执行。真实数据在工作台提交已去标识的人类单细胞 RNA 原始计数 `.h5ad`，并核对计数位置和样本列。结果按样本汇总，并保留排除原因。
 - 用 `prepare_spatial_qc_demo` 演示空间转录组切片质控，再用 `submit_teaching_analysis` 执行。真实数据在工作台提交带 `obsm/spatial` 的去标识人类 `.h5ad`，并核对切片列与坐标方向。结果包包含逐点位质控及逐切片图。
+- 用 `prepare_proteomics_qc_demo` 演示定量蛋白组质控，再用 `submit_teaching_analysis` 执行。上传真实丰度 TSV 时，先确认输入是线性强度还是已取 log₂。按报告中的共同观测数和完整观测蛋白数解读相关性和 PCA。
 - 用户尚无 GSE 编号时，打开工作台「GEO 人类表达矩阵导入」中的主题检索，按主题、测定类型和样本数筛选候选研究。
 - 用 `find_transcriptomics_tools` 查看软件用途和安装指引。只查询能力或安装方案时，调用读取工具。任务目录以 `list_workflows` 返回为准。
 
