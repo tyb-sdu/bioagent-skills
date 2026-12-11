@@ -19,7 +19,7 @@ from check_trajectory_workflow import SmokeJobStore, wait_for_completed
 SOURCE = ("https://cf.10xgenomics.com/samples/cell-atac/1.2.0/"
           "atac_v1_pbmc_5k/atac_v1_pbmc_5k_singlecell.csv")
 DATASET = ("https://www.10xgenomics.com/datasets/"
-           "5-k-peripheral-blood-mononuclear-cells-pbm-cs-from-a-healthy-donor-v-1-0-1-1-standard-1-2-0")
+           "5-k-peripheral-blood-mononuclear-cells-pbm-cs-from-a-healthy-donor-1-standard-1-2-0")
 THRESHOLDS = {"min_fragments": 1000, "min_frip": .50}
 
 
@@ -34,7 +34,7 @@ def main(output):
                 assert row["is__cell_barcode"] == "1"
                 fragments = int(row["passed_filters"])
                 expected[row["barcode"]] = (fragments, int(row["peak_region_fragments"]) / fragments)
-    assert len(expected) == 3917 and ignored > 100_000
+    assert len(expected) == 4654 and ignored > 100_000, (len(expected), ignored)
     passed = sum(n >= 1000 and frip >= .50 for n, frip in expected.values())
     assert 0 < passed < len(expected)
     with tempfile.TemporaryDirectory() as temporary:
