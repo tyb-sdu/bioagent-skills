@@ -18,6 +18,7 @@ on:
       - 'scripts/proteomics.py'
       - 'scripts/metabolomics.py'
       - 'scripts/methylation.py'
+      - 'scripts/splicing.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'
@@ -27,6 +28,7 @@ on:
       - 'tests/check_trajectory_workflow.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_methylation_benchmark.py'
+      - 'tests/check_splicing_benchmark.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
   workflow_dispatch:
@@ -89,4 +91,24 @@ jobs:
         with:
           name: GSE40279-methylation-qc
           path: ${{ runner.temp }}/methylation-benchmark
+          if-no-files-found: error
+
+  splicing-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent splicing dependencies
+        run: |
+          python -m pip install --only-binary=:all: ".[expression]"
+      - name: Check the public native rMATS result
+        run: python tests/check_splicing_benchmark.py
+      - name: Upload public splicing QC report
+        uses: actions/upload-artifact@v4
+        with:
+          name: RBFOX2-rMATS-splicing-qc
+          path: ${{ runner.temp }}/splicing-benchmark
           if-no-files-found: error

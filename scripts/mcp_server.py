@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, plots, proteomics, singlecell, spatial, trajectory
+    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, plots, proteomics, singlecell, spatial, splicing, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
@@ -26,6 +26,7 @@ else:
     import proteomics
     import singlecell
     import spatial
+    import splicing
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 
@@ -137,6 +138,11 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
                 return {"compute_host": host, **expected}
         if workflow_id == methylation.WORKFLOW_ID:
             expected = {"samples": 3, "probes": 4, "beta_observed": 11, "beta_usable": 8, "has_detection": True}
+            if record["summary"] == expected:
+                return {"compute_host": host, **expected}
+        if workflow_id == splicing.WORKFLOW_ID:
+            expected = {"events": 5, "samples": 4, "observed_psi": 19, "usable_psi": 17,
+                        "low_support_psi": 2, "same_group_pairs_with_agreement": 2}
             if record["summary"] == expected:
                 return {"compute_host": host, **expected}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
@@ -256,6 +262,11 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_methylation_qc_demo() -> dict[str, Any]:
         """Prepare a synthetic human Infinium beta-value and detection p-value QC example."""
         return browser_job(store.create(methylation.DEFAULT_REQUEST, workflow_id=methylation.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_splicing_qc_demo() -> dict[str, Any]:
+        """Prepare synthetic alternative-splicing PSI, rMATS support and replicate QC."""
+        return browser_job(store.create(splicing.DEFAULT_REQUEST, workflow_id=splicing.WORKFLOW_ID), port)
 
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"

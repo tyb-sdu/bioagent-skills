@@ -160,6 +160,7 @@
             <option value="human-proteomics-qc">人类定量蛋白组质控</option>
             <option value="metabolomics-peak-qc">非靶向代谢组峰面积质控</option>
             <option value="human-methylation-qc">人类 DNA 甲基化芯片质控</option>
+            <option value="bulk-splicing-qc">bulk RNA-seq 剪接事件质控</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -243,6 +244,19 @@
               <input id="methylation-detection" type="file" accept=".tsv">
             </label>
             <p class="help">两表的样本和探针编号须完全对应，排列顺序可以不同。检测 p 值大于 0.01 的单元会标记失败。</p>
+          </div>
+          <div class="files" id="splicing-files" hidden>
+            <label for="splicing-table">剪接事件表（最多 12 MiB）
+              <input id="splicing-table" type="file" accept=".tsv,.txt">
+            </label>
+            <p class="help">上传单个 rMATS MATS.JC/JCEC.txt，或首列为 event_id 的 PSI TSV。PSI 使用 0 至 1，空白和 NA 记为缺失。</p>
+            <label for="splicing-support">支持计数下限（仅 rMATS，默认 10）
+              <input class="workflow" id="splicing-support" type="text" maxlength="6" inputmode="numeric" autocomplete="off">
+            </label>
+            <label for="splicing-groups">分组 TSV（仅普通 PSI 表，选填，最多 16 KiB）
+              <input id="splicing-groups" type="file" accept=".tsv">
+            </label>
+            <p class="help">分组 TSV 包含 sample_id 和 group。rMATS 直接读取文件中的两组。</p>
           </div>
           <div class="files" id="groups-file" hidden>
             <label for="groups">样本分组 TSV <span class="help">（最多 16 KiB）</span><input id="groups" type="file" accept=".tsv"></label>
@@ -402,6 +416,7 @@
       'proteomics.zip': '定量蛋白组质控结果包',
       'metabolomics.zip': '代谢组峰面积质控结果包',
       'methylation.zip': 'DNA 甲基化芯片质控结果包',
+      'splicing.zip': '剪接事件质控结果包',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
@@ -412,6 +427,7 @@
       'human-proteomics-qc': {demo: '演示定量蛋白组质控', custom: '检查定量蛋白组的缺失率和样本结构', format: '使用蛋白丰度 TSV'},
       'metabolomics-peak-qc': {demo: '演示代谢组混合 QC 与进样漂移', custom: '检查代谢组峰面积与进样漂移', format: '使用峰面积 TSV 和进样表'},
       'human-methylation-qc': {demo: '演示 DNA 甲基化芯片质控', custom: '检查 β 值分布、缺失率与检测质量', format: '使用 β 值 TSV 和可选检测 p 值表'},
+      'bulk-splicing-qc': {demo: '演示剪接事件质控', custom: '检查 PSI 分布、事件可用性与样本一致性', format: '使用 rMATS 结果或 PSI TSV'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -783,6 +799,7 @@
       byId('proteomics-files').hidden = !custom || workflow !== 'human-proteomics-qc';
       byId('metabolomics-files').hidden = !custom || workflow !== 'metabolomics-peak-qc';
       byId('methylation-files').hidden = !custom || workflow !== 'human-methylation-qc';
+      byId('splicing-files').hidden = !custom || workflow !== 'bulk-splicing-qc';
       byId('h5ad-limit').textContent = spatial ? '（最多 32 MiB）' : '（最多 16 MiB）';
       byId('h5ad-help').textContent = spatial
         ? 'obsm/spatial 须为组织内点位的 X、Y 坐标。最多 10,000 个点位、40,000 个基因和 20 张切片。样本标签请使用 S01 等编码。'
@@ -836,6 +853,18 @@
             data.table = await readFile(byId('methylation-beta').files[0], '.tsv', 12);
             const detection = byId('methylation-detection').files[0];
             if (detection) data.detection = await readFile(detection, '.tsv', 12);
+          } else if (workflow === 'bulk-splicing-qc') {
+            const table = byId('splicing-table').files[0];
+            const format = table?.name.toLowerCase().match(/\.(tsv|txt)$/)?.[0];
+            if (!format) throw new Error('请选择 rMATS TXT 或 PSI TSV。');
+            data.table = await readFile(table, format, 12);
+            const groups = byId('splicing-groups').files[0];
+            if (groups) data.groups = await readFile(groups, '.tsv', 16 / 1024);
+            const support = byId('splicing-support').value.trim();
+            if (support !== '') {
+              if (!/^\d+$/.test(support) || Number(support) > 100000) throw new Error('请输入 0 至 100000 的支持计数下限。');
+              data.min_support = Number(support);
+            }
           } else if (workflow === 'human-proteomics-qc') {
             data.scale = byId('protein-scale').value;
             if (!data.scale) throw new Error('请选择蛋白丰度表的强度尺度。');

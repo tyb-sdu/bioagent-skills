@@ -106,6 +106,14 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 保留细胞按每细胞 10,000 总计数归一化后做 `log1p`。选用至少在 3 个保留细胞中检测到、方差最高的至多 1,000 个基因，采用最多 30 个主成分和固定随机种子计算 UMAP。保留细胞不足 12 个或有效基因不足时仍输出质控报告。下载 `singlecell.zip` 可获得报告、PNG/SVG、CSV、可用的 UMAP 坐标、输入校验值和运行参数。WorkBuddy 可调用 `prepare_singlecell_qc_demo` 运行合成教学示例。 [UMAP 方法](https://doi.org/10.21105/joss.00861)
 
+## bulk RNA-seq 剪接事件质控
+
+在工作台选择「bulk RNA-seq 剪接事件质控」。上传一份 UTF-8 的 rMATS-turbo `*.MATS.JC.txt` 或 `*.MATS.JCEC.txt`，同一任务对应一种事件类型和一次两组比较。读取 `IncLevel1/2` 和各组 `IJC_SAMPLE_*`、`SJC_SAMPLE_*`。`G1_R1` 对应生成 rMATS 文件时 `--b1` 列表中的第一个样本，`G2_R1` 对应 `--b2` 中的第一个样本。筛查使用包含与跳过支持计数之和，默认小于 10 的已观测 PSI 标为低支持。JC 和 JCEC 的计数口径随 rMATS 输出类型而异，界面可按实验方案调整阈值。 [rMATS 输出格式](https://github.com/Xinglab/rmats-turbo#output) · [rMATS 方法论文](https://doi.org/10.1073/pnas.1419161111)
+
+也可以上传首列为 `event_id`、随后各列为样本的 PSI TSV，例如整理后的 SUPPA2 事件表。样本和事件编号须唯一，支持 2 至 24 个样本。PSI 以 0 至 1 表示，0 和 1 均有效，空白和 `NA` 表示缺失。主表上限为 12 MiB、50,000 个事件或 600,000 个表格单元，以先达到的限制为准。普通 PSI TSV 可另上传最多 16 KiB 的 `sample_id`、`group` 两列分组 TSV，覆盖全部样本。普通表的支持量列留空。 [SUPPA2 方法论文](https://doi.org/10.1186/s13059-018-1417-1)
+
+样本对的描述性一致性指标取共同可用事件的绝对 PSI 差中位数，至少需要 3 个共同事件。报告标记同组或跨组，便于优先检查同组重复。结果包包含 HTML、PNG、可编辑 SVG、逐样本和逐事件汇总、样本对共同事件数和绝对 PSI 差，以及输入校验值。MCP 教学入口为 `prepare_splicing_qc_demo`。
+
 ## 人类 DNA 甲基化芯片质控
 
 在工作台选择「人类 DNA 甲基化芯片质控」。上传 UTF-8 的 β 值 TSV，首列为 `probe_id`，随后为 2 至 32 个样本。探针使用 Infinium CpG 编号，如 `cg00000029`，可保留 EPIC v2 探针后缀。每张表上限为 12 MiB、60 万探针和 200 万个数据单元，以先达到的上限为准。大矩阵可先按研究目的选择样本或探针子集。β 值介于 0 和 1，两个端点均有效，空白及 `NA` 表示缺失。 [Bioconductor 甲基化芯片分析工作流](https://bioconductor.org/packages/release/workflows/vignettes/methylationArrayAnalysis/inst/doc/methylationArrayAnalysis.html)

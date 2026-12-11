@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import metabolomics, methylation, proteomics
+    from . import metabolomics, methylation, proteomics, splicing
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -44,6 +44,7 @@ else:
     import proteomics
     import metabolomics
     import methylation
+    import splicing
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -75,6 +76,7 @@ ARTIFACT_TYPES = {
     "proteomics.zip": "application/zip",
     "metabolomics.zip": "application/zip",
     "methylation.zip": "application/zip",
+    "splicing.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -314,6 +316,19 @@ class Handler(BaseHTTPRequestHandler):
                                     abundance_scale=payload["scale"])
                     if "groups" in payload:
                         job_args["groups"] = decode_upload(payload["groups"], proteomics.MAX_GROUP_BYTES)
+            elif workflow == splicing.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    required = {"request", "table"}
+                    if not required <= set(payload) <= required | {"groups", "min_support"}:
+                        raise RequestError(400, "请上传剪接事件表。")
+                    job_args["table"] = decode_upload(payload["table"], splicing.MAX_TABLE_BYTES)
+                    if "groups" in payload:
+                        job_args["groups"] = decode_upload(payload["groups"], splicing.MAX_GROUP_BYTES)
+                    if "min_support" in payload:
+                        if type(payload["min_support"]) is not int:
+                            raise RequestError(400, "支持计数下限须为整数。")
+                        job_args["min_splicing_support"] = payload["min_support"]
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")

@@ -135,7 +135,8 @@ async def check_demo(store):
                 ("prepare_spatial_qc_demo", "spatial.zip", {"spots": 120, "samples": 2, "retained": 117}),
                 ("prepare_proteomics_qc_demo", "proteomics.zip", {"proteins": 8, "complete_proteins": 6, "missing_fraction": .125}),
                 ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}),
-                ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}))
+                ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
+                ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -287,6 +288,7 @@ def check_uploaded_counts(store, positive_effect):
             check_proteomics_upload(store, request)
             check_metabolomics_upload(store, request)
             check_methylation_upload(store, request)
+            check_splicing_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
             # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
@@ -396,6 +398,52 @@ def check_metabolomics_upload(store, request):
         samples = list(csv.DictReader(archive.read("sample-qc.csv").decode().splitlines()))
         assert samples[-1]["sample_id"] == "QC4" and samples[-1]["median_log2_qc_deviation"] == ""
         assert request("GET", base + "/artifacts/sample-qc.csv") == archive.read("sample-qc.csv")
+
+
+def check_splicing_upload(store, request):
+    from bioagent_skills import splicing
+
+    def encode(value):
+        return base64.b64encode(value).decode("ascii")
+
+    psi = (b"event_id\tA1\tA2\tB1\tB2\ne1\t0\t.1\t.8\t.9\ne2\t.2\t.3\tNA\t0\n"
+           b"e3\t1\t.9\t.7\tNA\ne4\t.4\t.5\tNA\tNA\ne5\tNA\t.6\t.3\tNA\n")
+    groups = b"sample_id\tgroup\nB2\tB\nA1\tA\nA2\tA\nB1\tB\n"
+    payload = {"workflow": splicing.WORKFLOW_ID, "request": "Inspect splicing QC"}
+    generic = {**payload, "table": encode(psi), "groups": encode(groups)}
+    request("POST", "/api/jobs", {**generic, "min_support": 10}, expected=(400,))
+    request("POST", "/api/jobs", {**generic, "groups": encode(groups.replace(b"B2\tB", b"B5\tB"))}, expected=(400,))
+    assert splicing.TITLE in request("GET", "/").decode()
+    plan = json.loads(request("POST", "/api/jobs", generic))
+    assert plan["plan"]["input_mode"] == "psi-tsv"
+    base = f"/api/jobs/{plan['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/splicing.zip"))) as archive:
+        assert archive.testzip() is None and b"<text " in archive.read("figure.svg")
+        record = json.loads(archive.read("run.json"))
+        assert record["summary"]["usable_psi"] == 14 and record["summary"]["low_support_psi"] is None
+        assert record["source_sha256"]["groups"] == hashlib.sha256(groups).hexdigest()
+        pairs = {(row["sample_1"], row["sample_2"]): row for row in
+                 csv.DictReader(archive.read("sample-concordance.csv").decode().splitlines())}
+        within = pairs["A1", "A2"]
+        assert within["relationship"] == "within_group" and within["shared_usable_events"] == "4"
+        assert abs(float(within["median_absolute_delta_psi"]) - .1) < 1e-10
+        assert pairs["B1", "B2"]["shared_usable_events"] == "1" and pairs["B1", "B2"]["median_absolute_delta_psi"] == ""
+
+    native = {**payload, "table": encode(splicing.DEMO), "min_support": 0}
+    plan = json.loads(request("POST", "/api/jobs", native))
+    assert plan["plan"]["input_mode"] == "rmats" and plan["plan"]["min_support"] == 0
+    base = f"/api/jobs/{plan['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    record = json.loads(request("GET", base + "/artifacts/run.json"))
+    assert record["summary"]["usable_psi"] == 19 and record["summary"]["low_support_psi"] == 0
+
+    malformed = splicing.DEMO.replace(b"\tNA,.3\t.4,.4", b"\tNA\t.4,.4")
+    job = store.create("Truncated rMATS replicate list", workflow_id=splicing.WORKFLOW_ID, table=malformed)
+    store.submit(job["id"])
+    assert store.worker_exited[job["id"]].wait(30)
+    failed = store.get(job["id"])
+    assert failed["status"] == "failed" and "样本数一致" in failed["message"] and not failed["artifacts"]
 
 
 def check_methylation_upload(store, request):
