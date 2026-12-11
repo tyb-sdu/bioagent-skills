@@ -14,6 +14,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_spatial_qc_demo` 演示空间转录组切片质控，再用 `submit_teaching_analysis` 执行。真实数据在工作台提交带 `obsm/spatial` 的去标识人类 `.h5ad`，并核对切片列与坐标方向。结果包包含逐点位质控及逐切片图。
 - 用 `prepare_proteomics_qc_demo` 演示定量蛋白组质控，再用 `submit_teaching_analysis` 执行。上传真实丰度 TSV 时，先确认输入是线性强度还是已取 log₂。按报告中的共同观测数和完整观测蛋白数解读相关性和 PCA。
 - 用 `prepare_metabolomics_qc_demo` 演示混合 QC 重复性与进样顺序图。真实数据在工作台上传线性峰面积 TSV 和进样 TSV。仅将同一混合样本的重复进样标为 `pooled_qc`。
+- 用 `prepare_methylation_qc_demo` 演示人类 DNA 甲基化芯片的 β 值分布、缺失和检测筛查。真实数据在工作台上传已处理的 β 值 TSV，可附同一样本和探针的检测 p 值 TSV。
 - 用户尚无 GSE 编号时，打开工作台「GEO 人类表达矩阵导入」中的主题检索，按主题、测定类型和样本数筛选候选研究。
 - 用 `find_transcriptomics_tools` 查看软件用途和安装指引。只查询能力或安装方案时，调用读取工具。任务目录以 `list_workflows` 返回为准。
 

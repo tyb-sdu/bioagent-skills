@@ -106,6 +106,12 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 保留细胞按每细胞 10,000 总计数归一化后做 `log1p`。选用至少在 3 个保留细胞中检测到、方差最高的至多 1,000 个基因，采用最多 30 个主成分和固定随机种子计算 UMAP。保留细胞不足 12 个或有效基因不足时仍输出质控报告。下载 `singlecell.zip` 可获得报告、PNG/SVG、CSV、可用的 UMAP 坐标、输入校验值和运行参数。WorkBuddy 可调用 `prepare_singlecell_qc_demo` 运行合成教学示例。 [UMAP 方法](https://doi.org/10.21105/joss.00861)
 
+## 人类 DNA 甲基化芯片质控
+
+在工作台选择「人类 DNA 甲基化芯片质控」。上传 UTF-8 的 β 值 TSV，首列为 `probe_id`，随后为 2 至 32 个样本。探针使用 Infinium CpG 编号，如 `cg00000029`，可保留 EPIC v2 探针后缀。每张表上限为 12 MiB、60 万探针和 200 万个数据单元，以先达到的上限为准。大矩阵可先按研究目的选择样本或探针子集。β 值介于 0 和 1，两个端点均有效，空白及 `NA` 表示缺失。 [Bioconductor 甲基化芯片分析工作流](https://bioconductor.org/packages/release/workflows/vignettes/methylationArrayAnalysis/inst/doc/methylationArrayAnalysis.html)
+
+可选上传来自同一批探针和样本的检测 p 值 TSV。两表按编号对齐，允许改变行列顺序。检测失败定义为 p > 0.01，失败率用有 p 值的单元作分母，缺失 p 值单列。提供检测表时，分布图采用 β 值存在且 p ≤ 0.01 的单元。省略检测表时，分布图使用所有有效 β 值。ZIP 包含 HTML、PNG、可编辑 SVG、逐样本和逐探针 CSV、计算主机与输入校验值。教学入口为 `prepare_methylation_qc_demo`。当前流程的输入是已处理矩阵，覆盖描述性质控。 [minfi detectionP 文档](https://rdrr.io/bioc/minfi/man/detectionP.html)
+
 ## 非靶向代谢组峰面积质控
 
 在工作台选择「非靶向代谢组峰面积质控」。峰面积 TSV 的首列为唯一的 `feature_id`，其余各列为进样样本。文件上限 4 MiB，最多 192 针、20,000 个特征及 500,000 个表格数值。提供线性非负峰面积或峰强度，0、留空和 `NA` 记为缺失。另上传 32 KiB 内的进样 TSV，按顺序包含 `sample_id`、`sample_type`、`batch` 和 `injection_order`。类型填写 `study`、`pooled_qc` 或 `blank`，每个批次内进样序号须为唯一的正整数，最多 8 个批次。`pooled_qc` 应为同一混合样本的重复进样。用于平衡仪器的预进样请在准备输入时排除。 [混合 QC 方法指南](https://doi.org/10.1007/s11306-018-1367-3)

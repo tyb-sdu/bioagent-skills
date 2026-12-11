@@ -11,7 +11,7 @@ import sys
 from typing import Any
 
 if __package__:
-    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, plots, proteomics, singlecell, spatial, trajectory
+    from . import bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, plots, proteomics, singlecell, spatial, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import bioinstall
@@ -21,6 +21,7 @@ else:
     import geo_import
     import geo_study
     import metabolomics
+    import methylation
     import plots
     import proteomics
     import singlecell
@@ -132,6 +133,10 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
                 return {"compute_host": host, **expected}
         if workflow_id == metabolomics.WORKFLOW_ID:
             expected = {"features": 4, "samples": 7, "batches": 1, "pooled_qc": 4}
+            if record["summary"] == expected:
+                return {"compute_host": host, **expected}
+        if workflow_id == methylation.WORKFLOW_ID:
+            expected = {"samples": 3, "probes": 4, "beta_observed": 11, "beta_usable": 8, "has_detection": True}
             if record["summary"] == expected:
                 return {"compute_host": host, **expected}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
@@ -246,6 +251,11 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_metabolomics_qc_demo() -> dict[str, Any]:
         """Prepare a synthetic peak area and injection order QC example. Upload real tables in the workbench."""
         return browser_job(store.create(metabolomics.DEFAULT_REQUEST, workflow_id=metabolomics.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_methylation_qc_demo() -> dict[str, Any]:
+        """Prepare a synthetic human Infinium beta-value and detection p-value QC example."""
+        return browser_job(store.create(methylation.DEFAULT_REQUEST, workflow_id=methylation.WORKFLOW_ID), port)
 
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"

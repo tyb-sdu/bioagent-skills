@@ -18,7 +18,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import differential, expression, gene_annotation, geo_import, geo_study, metabolomics, plots, proteomics, singlecell, spatial
+    from . import differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, plots, proteomics, singlecell, spatial
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -28,6 +28,7 @@ else:
     import geo_import
     import geo_study
     import metabolomics
+    import methylation
     import plots
     import proteomics
     import singlecell
@@ -38,7 +39,7 @@ else:
 JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
-              singlecell, spatial, proteomics, metabolomics)}
+              singlecell, spatial, proteomics, metabolomics, methylation)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -127,7 +128,8 @@ class JobStore:
                geo_options: dict | None = None, annotation_format: str | None = None,
                geo_parent: str | None = None, study_selection: dict | None = None,
                h5ad: bytes | None = None, singlecell_options: dict | None = None,
-               spatial_options: dict | None = None, abundance_scale: str | None = None) -> dict:
+               spatial_options: dict | None = None, abundance_scale: str | None = None,
+               detection: bytes | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -140,7 +142,7 @@ class JobStore:
         if (workflow is not differential and (comparison is not None or reference is not None)
                 or workflow not in (differential, proteomics, metabolomics) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
-        if workflow not in (plots, gene_annotation, proteomics, metabolomics) and table is not None:
+        if workflow not in (plots, gene_annotation, proteomics, metabolomics, methylation) and table is not None:
             raise JobError("此流程不接收通用表格。")
         if (workflow is not plots and plot_options is not None
                 or workflow is not geo_import and geo_options is not None
@@ -149,7 +151,8 @@ class JobStore:
                 or workflow not in (singlecell, spatial) and h5ad is not None
                 or workflow is not singlecell and singlecell_options is not None
                 or workflow is not spatial and spatial_options is not None
-                or workflow is not proteomics and abundance_scale is not None):
+                or workflow is not proteomics and abundance_scale is not None
+                or workflow is not methylation and detection is not None):
             raise JobError("任务参数与所选工作流不相符。")
         if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
@@ -197,6 +200,12 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, metadata=groups)
                 if table is not None:
                     uploads = {"peaks.tsv": table, "injections.tsv": groups}
+            elif workflow is methylation:
+                plan = workflow.prepare_plan(request, table=table, detection=detection)
+                if table is not None:
+                    uploads[methylation.BETA_NAME] = table
+                if detection is not None:
+                    uploads[methylation.DETECTION_NAME] = detection
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -441,7 +450,8 @@ class JobStore:
         except _JobCancelled:
             self._finish(job_id, "cancelled", "任务已取消。")
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
-                singlecell.SingleCellError, metabolomics.MetabolomicsError, SourceError, JobError) as error:
+                singlecell.SingleCellError, metabolomics.MetabolomicsError, methylation.MethylationError,
+                SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

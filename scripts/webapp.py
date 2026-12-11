@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import metabolomics, proteomics
+    from . import metabolomics, methylation, proteomics
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -43,6 +43,7 @@ else:
     from spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
     import proteomics
     import metabolomics
+    import methylation
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -73,6 +74,7 @@ ARTIFACT_TYPES = {
     "spatial.zip": "application/zip",
     "proteomics.zip": "application/zip",
     "metabolomics.zip": "application/zip",
+    "methylation.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -293,6 +295,15 @@ class Handler(BaseHTTPRequestHandler):
                         raise RequestError(400, "请同时上传峰面积表和进样表。")
                     job_args.update(table=decode_upload(payload["table"], metabolomics.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["injections"], metabolomics.MAX_METADATA_BYTES))
+            elif workflow == methylation.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    required = {"request", "table"}
+                    if not required <= set(payload) <= required | {"detection"}:
+                        raise RequestError(400, "请上传 β 值表，可另附检测 p 值表。")
+                    job_args["table"] = decode_upload(payload["table"], methylation.MAX_TABLE_BYTES)
+                    if "detection" in payload:
+                        job_args["detection"] = decode_upload(payload["detection"], methylation.MAX_TABLE_BYTES)
             elif workflow == proteomics.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if set(payload) != {"request"}:

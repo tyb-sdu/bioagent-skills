@@ -17,6 +17,7 @@ on:
       - 'scripts/spatial.py'
       - 'scripts/proteomics.py'
       - 'scripts/metabolomics.py'
+      - 'scripts/methylation.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'
@@ -25,6 +26,7 @@ on:
       - 'scripts/mcp_server.py'
       - 'tests/check_trajectory_workflow.py'
       - 'tests/check_metabolomics_benchmark.py'
+      - 'tests/check_methylation_benchmark.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
   workflow_dispatch:
@@ -68,3 +70,22 @@ jobs:
         run: |
           bioagent-web --help
           bioagent-mcp --help
+
+  methylation-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent methylation dependencies
+        run: python -m pip install --only-binary=:all: ".[expression]"
+      - name: Check the public GSE40279 beta-value subset
+        run: python tests/check_methylation_benchmark.py
+      - name: Upload public methylation example
+        uses: actions/upload-artifact@v4
+        with:
+          name: GSE40279-methylation-qc
+          path: ${{ runner.temp }}/methylation-benchmark
+          if-no-files-found: error

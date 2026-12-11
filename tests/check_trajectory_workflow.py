@@ -134,7 +134,8 @@ async def check_demo(store):
                 ("prepare_geo_reproduction_demo", "study.zip", {"features": 3, "n_reference": 1, "n_comparison": 2}),
                 ("prepare_spatial_qc_demo", "spatial.zip", {"spots": 120, "samples": 2, "retained": 117}),
                 ("prepare_proteomics_qc_demo", "proteomics.zip", {"proteins": 8, "complete_proteins": 6, "missing_fraction": .125}),
-                ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}))
+                ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}),
+                ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -205,13 +206,13 @@ def check_uploaded_counts(store, positive_effect):
         headers = {"Authorization": f"Basic {credentials}", "Origin": server.origin,
                    "X-BioAgent-CSRF": server.csrf_token, "Content-Type": "application/json"}
 
-        def request(method, path, payload=None):
+        def request(method, path, payload=None, *, expected=(200, 201)):
             connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
             try:
                 connection.request(method, path, body=None if payload is None else json.dumps(payload), headers=headers)
                 response = connection.getresponse()
                 data = response.read()
-                assert response.status in (200, 201), (response.status, data[:1000])
+                assert response.status in expected, (response.status, data[:1000])
                 return data
             finally:
                 connection.close()
@@ -285,6 +286,7 @@ def check_uploaded_counts(store, positive_effect):
             check_singlecell_upload(store, request)
             check_proteomics_upload(store, request)
             check_metabolomics_upload(store, request)
+            check_methylation_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
             # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
@@ -394,6 +396,53 @@ def check_metabolomics_upload(store, request):
         samples = list(csv.DictReader(archive.read("sample-qc.csv").decode().splitlines()))
         assert samples[-1]["sample_id"] == "QC4" and samples[-1]["median_log2_qc_deviation"] == ""
         assert request("GET", base + "/artifacts/sample-qc.csv") == archive.read("sample-qc.csv")
+
+
+def check_methylation_upload(store, request):
+    from bioagent_skills import methylation
+
+    def encode(value):
+        return base64.b64encode(value).decode("ascii")
+
+    payload = {"workflow": methylation.WORKFLOW_ID, "request": "Inspect beta and detection QC",
+               "table": encode(methylation.DEMO)}
+    detection_upload = {**payload, "detection": encode(methylation.DEMO_DETECTION)}
+    assert methylation.TITLE in request("GET", "/").decode()
+    request("POST", "/api/jobs", {**detection_upload, "detection": encode(
+        methylation.DEMO_DETECTION.replace(b"S3\tS1", b"S4\tS1"))}, expected=(400,))
+    request("POST", "/api/jobs", {key: value for key, value in detection_upload.items() if key != "table"},
+            expected=(400,))
+    for data in (detection_upload, payload):
+        plan = json.loads(request("POST", "/api/jobs", data))
+        base = f"/api/jobs/{plan['id']}"
+        wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+        with ZipFile(BytesIO(request("GET", base + "/artifacts/methylation.zip"))) as archive:
+            assert archive.testzip() is None and b"<text " in archive.read("figure.svg")
+            metadata = json.loads(archive.read("run.json"))
+            assert metadata["source_sha256"]["beta"] == hashlib.sha256(methylation.DEMO).hexdigest()
+            sample_rows = {row["sample_id"]: row for row in csv.DictReader(archive.read("sample-qc.csv").decode().splitlines())}
+            probe_rows = {row["probe_id"]: row for row in csv.DictReader(archive.read("probe-qc.csv").decode().splitlines())}
+            assert sample_rows["S1"]["beta_observed"] == "4" and sample_rows["S2"]["beta_missing_fraction"] == "0.25"
+            assert probe_rows["cg00000001"]["beta_usable"] == "3"
+            if "detection" in data:
+                assert metadata["summary"]["beta_usable"] == 8
+                assert sample_rows["S1"]["detection_failure_fraction"] == "0.25"
+                assert sample_rows["S3"]["detection_missing"] == "1"
+                assert sample_rows["S3"]["detection_failure_fraction"] == str(1 / 3)
+                assert probe_rows["cg00000004"]["detection_failed"] == "0"
+                assert probe_rows["cg00000002"]["detection_failed"] == "2"
+            else:
+                assert metadata["summary"]["beta_usable"] == 11 and metadata["summary"]["has_detection"] is False
+                assert all(row["detection_failure_fraction"] == "" for row in sample_rows.values())
+
+    bad = methylation.DEMO_DETECTION.replace(b"cg00000004", b"cg00000040")
+    plan = store.create("Different probe identifiers", workflow_id=methylation.WORKFLOW_ID,
+                        table=methylation.DEMO, detection=bad)
+    job_id = plan["id"]
+    store.submit(job_id)
+    assert store.worker_exited[job_id].wait(30)
+    job = store.get(job_id)
+    assert job["status"] == "failed" and "探针编号" in job["message"] and not job["artifacts"]
 
 
 def check_proteomics_upload(store, request):
