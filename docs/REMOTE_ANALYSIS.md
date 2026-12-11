@@ -106,6 +106,14 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 保留细胞按每细胞 10,000 总计数归一化后做 `log1p`。选用至少在 3 个保留细胞中检测到、方差最高的至多 1,000 个基因，采用最多 30 个主成分和固定随机种子计算 UMAP。保留细胞不足 12 个或有效基因不足时仍输出质控报告。下载 `singlecell.zip` 可获得报告、PNG/SVG、CSV、可用的 UMAP 坐标、输入校验值和运行参数。WorkBuddy 可调用 `prepare_singlecell_qc_demo` 运行合成教学示例。 [UMAP 方法](https://doi.org/10.21105/joss.00861)
 
+## 人类单细胞 ATAC-seq 质控
+
+在工作台选择「人类单细胞 ATAC-seq 质控」。可上传一份 Cell Ranger ATAC 的 `singlecell.csv`，使用 `is_cell_barcode`（旧版为 `is__cell_barcode`）为 1 的条形码，按 `peak_region_fragments / passed_filters` 计算峰内片段比例 FRiP。原表的 `TSS_fragments` 表示注释区域中的片段数。逐细胞 TSS 富集得分须由 Signac 等上游工具计算，再通过标准表导入。 [10x 逐条形码指标](https://www.10xgenomics.com/support/software/cell-ranger-atac/2.1/analysis/outputs/per-barcode-qc-atac-signal-and-cell-calling) · [Signac 方法论文](https://doi.org/10.1038/s41592-021-01282-5)
+
+标准 UTF-8 CSV/TSV 包含 `barcode`、`sample_id`、`total_fragments`、`frip` 和 `tss_enrichment`。片段数为非负整数，FRiP 以 0 至 1 的比例表示。FRiP 或 TSS 富集缺失时填空白或 `NA`，片段数为零时 FRiP 应留空。条形码在同一样本内须唯一。每次上传上限为 32 MiB、50,000 个细胞和 12 个样本。 [Signac PBMC 质控示例](https://stuartlab.org/signac/articles/pbmc_vignette.html)
+
+片段数、FRiP 和 TSS 富集的最低阈值均可留空，留空的指标只做描述性汇总。启用阈值后，任何测得的指标低于阈值记为失败，未失败且缺少启用指标时记为指标缺失。结果包包含 HTML、PNG、可编辑 SVG、逐细胞筛查状态及原因、样本汇总 CSV、阈值及输入校验值。MCP 教学入口为 `prepare_scatac_qc_demo`。
+
 ## bulk RNA-seq 剪接事件质控
 
 在工作台选择「bulk RNA-seq 剪接事件质控」。上传一份 UTF-8 的 rMATS-turbo `*.MATS.JC.txt` 或 `*.MATS.JCEC.txt`，同一任务对应一种事件类型和一次两组比较。读取 `IncLevel1/2` 和各组 `IJC_SAMPLE_*`、`SJC_SAMPLE_*`。`G1_R1` 对应生成 rMATS 文件时 `--b1` 列表中的第一个样本，`G2_R1` 对应 `--b2` 中的第一个样本。筛查使用包含与跳过支持计数之和，默认小于 10 的已观测 PSI 标为低支持。JC 和 JCEC 的计数口径随 rMATS 输出类型而异，界面可按实验方案调整阈值。 [rMATS 输出格式](https://github.com/Xinglab/rmats-turbo#output) · [rMATS 方法论文](https://doi.org/10.1073/pnas.1419161111)

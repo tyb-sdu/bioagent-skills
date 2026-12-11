@@ -136,7 +136,8 @@ async def check_demo(store):
                 ("prepare_proteomics_qc_demo", "proteomics.zip", {"proteins": 8, "complete_proteins": 6, "missing_fraction": .125}),
                 ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}),
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
-                ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}))
+                ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
+                ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -289,6 +290,7 @@ def check_uploaded_counts(store, positive_effect):
             check_metabolomics_upload(store, request)
             check_methylation_upload(store, request)
             check_splicing_upload(store, request)
+            check_atac_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
             # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
@@ -398,6 +400,40 @@ def check_metabolomics_upload(store, request):
         samples = list(csv.DictReader(archive.read("sample-qc.csv").decode().splitlines()))
         assert samples[-1]["sample_id"] == "QC4" and samples[-1]["median_log2_qc_deviation"] == ""
         assert request("GET", base + "/artifacts/sample-qc.csv") == archive.read("sample-qc.csv")
+
+
+def check_atac_upload(store, request):
+    from bioagent_skills import atac
+
+    payload = {"workflow": atac.WORKFLOW_ID, "request": "Inspect scATAC-seq QC"}
+    demo = atac.DEMO.replace(b"B01\tLibB", b"A01\tLibB")
+    generic = {**payload, "table": base64.b64encode(demo).decode(), "atac": atac.DEMO_THRESHOLDS}
+    native = (b"barcode,passed_filters,peak_region_fragments,is_cell_barcode,TSS_fragments\n"
+              b"C1,1000,200,1,100\nC2,2000,1000,1,200\nNO_BARCODE,10000,0,0,0\n")
+    upload_native = {**payload, "table": base64.b64encode(native).decode()}
+    request("POST", "/api/jobs", {**upload_native, "atac": {"min_tss": 1}}, expected=(400,))
+    request("POST", "/api/jobs", {**generic, "atac": {"min_frip": 20}}, expected=(400,))
+    assert atac.TITLE in request("GET", "/").decode()
+    for data, mode in ((generic, "metrics-table"), (upload_native, "cellranger-csv")):
+        plan = json.loads(request("POST", "/api/jobs", data))
+        assert plan["plan"]["input_mode"] == mode
+        base = f"/api/jobs/{plan['id']}"
+        wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+        with ZipFile(BytesIO(request("GET", base + "/artifacts/scatac.zip"))) as archive:
+            assert archive.testzip() is None and b"<text " in archive.read("figure.svg")
+            summary = json.loads(archive.read("run.json"))["summary"]
+            rows = {(row["sample_id"], row["barcode"]): row for row in
+                    csv.DictReader(archive.read("cell-qc.csv").decode().splitlines())}
+            if mode == "metrics-table":
+                assert summary["samples"] == 2 and summary["pass"] == 3 and summary["unavailable"] == 2
+                assert rows["LibA", "A03"]["status"] == "pass"
+                assert rows["LibA", "A04"]["missing_requested"] == "tss_enrichment"
+                assert rows["LibB", "B02"]["status"] == "fail" and rows["LibB", "B02"]["missing_requested"] == "tss_enrichment"
+            else:
+                assert summary["cells"] == 2 and summary["ignored_noncells"] == 1 and summary["unfiltered"] == 2
+                assert summary["cells_with_tss"] == 0 and rows["Library1", "C1"]["tss_enrichment"] == ""
+                assert float(rows["Library1", "C1"]["frip"]) == .2
+            assert request("GET", base + "/artifacts/cell-qc.csv") == archive.read("cell-qc.csv")
 
 
 def check_splicing_upload(store, request):
