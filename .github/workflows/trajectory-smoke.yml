@@ -24,6 +24,7 @@ on:
       - 'scripts/web_ui.html'
       - 'scripts/mcp_server.py'
       - 'tests/check_trajectory_workflow.py'
+      - 'tests/check_metabolomics_benchmark.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
   workflow_dispatch:
@@ -53,6 +54,16 @@ jobs:
         run: python tests/check_trajectory_workflow.py --compute-host
       - name: Check MCP client and server over stdio
         run: python -m unittest discover -s tests -p test_mcp_adapter.py
+      - name: Check public MTBLS79 peak areas
+        if: runner.os == 'Linux'
+        run: python tests/check_metabolomics_benchmark.py
+      - name: Upload public metabolomics example
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MTBLS79-metabolomics-qc
+          path: ${{ runner.temp }}/metabolomics-benchmark
+          if-no-files-found: error
       - name: Check packaged entry points
         run: |
           bioagent-web --help

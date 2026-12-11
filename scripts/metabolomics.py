@@ -1,4 +1,4 @@
-"""Batch-wise QC of aligned LC-MS feature peak areas."""
+"""Batch-wise QC of aligned mass-spectrometry feature intensities."""
 
 import base64
 import csv
