@@ -133,7 +133,8 @@ async def check_demo(store):
                 ("prepare_gene_annotation_demo", "annotations.tsv", {"matched": 1, "multiple": 1, "unmatched": 1}),
                 ("prepare_geo_reproduction_demo", "study.zip", {"features": 3, "n_reference": 1, "n_comparison": 2}),
                 ("prepare_spatial_qc_demo", "spatial.zip", {"spots": 120, "samples": 2, "retained": 117}),
-                ("prepare_proteomics_qc_demo", "proteomics.zip", {"proteins": 8, "complete_proteins": 6, "missing_fraction": .125}))
+                ("prepare_proteomics_qc_demo", "proteomics.zip", {"proteins": 8, "complete_proteins": 6, "missing_fraction": .125}),
+                ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -283,6 +284,7 @@ def check_uploaded_counts(store, positive_effect):
 
             check_singlecell_upload(store, request)
             check_proteomics_upload(store, request)
+            check_metabolomics_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
             # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
@@ -363,6 +365,35 @@ def check_adjusted_de(store, request, counts, groups):
         records = {row["feature_id"]: row for row in csv.DictReader(request("GET", output + "differential.csv").decode().splitlines())}
         assert records["ENSG00000000001"]["status"] == ("down" if paired else "up"), records["ENSG00000000001"]
         assert model["formula"] in request("GET", output + "report.html").decode()
+
+
+def check_metabolomics_upload(store, request):
+    from bioagent_skills import metabolomics
+
+    table = metabolomics.DEMO
+    sample_metadata = metabolomics.DEMO_METADATA
+    # Isolate one QC and one study injection in a second batch and reset the order.
+    sample_metadata = sample_metadata.replace(b"S2\tstudy\tB01\t5", b"S2\tstudy\tB02\t1")
+    sample_metadata = sample_metadata.replace(b"QC4\tpooled_qc\tB01\t7", b"QC4\tpooled_qc\tB02\t2")
+    plan = json.loads(request("POST", "/api/jobs", {
+        "workflow": "metabolomics-peak-qc", "request": "Inspect pooled QC",
+        "table": base64.b64encode(table).decode(), "injections": base64.b64encode(sample_metadata).decode(),
+    }))
+    base = f"/api/jobs/{plan['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/metabolomics.zip"))) as archive:
+        assert archive.testzip() is None and "figure.svg" in archive.namelist()
+        record = json.loads(archive.read("run.json"))
+        assert record["summary"] == {"features": 4, "samples": 7, "batches": 2, "pooled_qc": 4}
+        assert record["source_sha256"]["injections"] == hashlib.sha256(sample_metadata).hexdigest()
+        rows = {(row["batch"], row["feature_id"]): row for row in csv.DictReader(archive.read("feature-qc.csv").decode().splitlines())}
+        assert rows["B01", "F01"]["status"] == "within_thresholds" and float(rows["B01", "F01"]["qc_rsd_percent"]) == 0
+        assert rows["B01", "F02"]["status"] == "high_qc_rsd"
+        assert rows["B01", "F03"]["status"] == "low_qc_detection" and rows["B01", "F03"]["qc_rsd_percent"] == ""
+        assert rows["B02", "F01"]["status"] == "insufficient_qc"
+        samples = list(csv.DictReader(archive.read("sample-qc.csv").decode().splitlines()))
+        assert samples[-1]["sample_id"] == "QC4" and samples[-1]["median_log2_qc_deviation"] == ""
+        assert request("GET", base + "/artifacts/sample-qc.csv") == archive.read("sample-qc.csv")
 
 
 def check_proteomics_upload(store, request):

@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import proteomics
+    from . import metabolomics, proteomics
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -42,6 +42,7 @@ else:
     from singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
     import proteomics
+    import metabolomics
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -71,6 +72,7 @@ ARTIFACT_TYPES = {
     "spot-qc.csv": "text/csv; charset=utf-8",
     "spatial.zip": "application/zip",
     "proteomics.zip": "application/zip",
+    "metabolomics.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -284,6 +286,13 @@ class Handler(BaseHTTPRequestHandler):
                     limit = MAX_H5AD_BYTES if workflow == SINGLECELL_ID else MAX_SPATIAL_UPLOAD_BYTES
                     job_args["h5ad"] = decode_upload(payload["h5ad"], limit)
                     job_args[f"{option}_options"] = payload[option]
+            elif workflow == metabolomics.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    if set(payload) != {"request", "table", "injections"}:
+                        raise RequestError(400, "请同时上传峰面积表和进样表。")
+                    job_args.update(table=decode_upload(payload["table"], metabolomics.MAX_TABLE_BYTES),
+                                    groups=decode_upload(payload["injections"], metabolomics.MAX_METADATA_BYTES))
             elif workflow == proteomics.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if set(payload) != {"request"}:

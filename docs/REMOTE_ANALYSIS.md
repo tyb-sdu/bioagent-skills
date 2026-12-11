@@ -106,6 +106,12 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 保留细胞按每细胞 10,000 总计数归一化后做 `log1p`。选用至少在 3 个保留细胞中检测到、方差最高的至多 1,000 个基因，采用最多 30 个主成分和固定随机种子计算 UMAP。保留细胞不足 12 个或有效基因不足时仍输出质控报告。下载 `singlecell.zip` 可获得报告、PNG/SVG、CSV、可用的 UMAP 坐标、输入校验值和运行参数。WorkBuddy 可调用 `prepare_singlecell_qc_demo` 运行合成教学示例。 [UMAP 方法](https://doi.org/10.21105/joss.00861)
 
+## 非靶向代谢组峰面积质控
+
+在工作台选择「非靶向代谢组峰面积质控」。峰面积 TSV 的首列为唯一的 `feature_id`，其余各列为进样样本。文件上限 4 MiB，最多 192 针、20,000 个特征及 500,000 个表格数值。提供线性非负峰面积或峰强度，0、留空和 `NA` 记为缺失。另上传 32 KiB 内的进样 TSV，按顺序包含 `sample_id`、`sample_type`、`batch` 和 `injection_order`。类型填写 `study`、`pooled_qc` 或 `blank`，每个批次内进样序号须为唯一的正整数，最多 8 个批次。`pooled_qc` 应为同一混合样本的重复进样。用于平衡仪器的预进样请在准备输入时排除。 [混合 QC 方法指南](https://doi.org/10.1007/s11306-018-1367-3)
+
+工作流按批次报告混合 QC 检出率和 RSD。至少有 3 针有效 QC 观测才计算 RSD，使用样本标准差除以均值，百分数保存在 `feature-qc.csv`。检出率低于 80% 或 RSD 高于 30% 的特征会被标记复核。这两个阈值用于初筛。进样顺序图提供每针检出率和混合 QC 整体 log₂ 偏移，每批的偏移使用相同的完整 QC 特征；QC 少于 3 针时继续输出覆盖统计。归档保留 HTML、CSV、可编辑 SVG 和运行记录。MCP 教学入口为 `prepare_metabolomics_qc_demo`。 [混合 QC 应用综述](https://www.nist.gov/publications/current-practices-lc-ms-untargeted-metabolomics-scoping-review-use-pooled-quality)
+
 ## 人类定量蛋白组质控
 
 在工作台选择「人类定量蛋白组质控」。上传 UTF-8 蛋白丰度 TSV，最大 4 MiB，支持 2–32 个样本和至多 20,000 个蛋白条目、500,000 个表格数值。首列为唯一的 `protein_id`，后续列为样本编码。若来源是 MaxQuant，可从去除反向匹配、污染物和仅靠位点识别条目后的表中整理蛋白组编号及 LFQ 强度列。可选样本分组 TSV 含 `sample_id` 和 `group` 两列，上限 16 KiB。 [MaxQuant 蛋白组输入示例与方法](https://doi.org/10.1021/acs.jproteome.9b00496)

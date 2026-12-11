@@ -18,7 +18,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import differential, expression, gene_annotation, geo_import, geo_study, plots, proteomics, singlecell, spatial
+    from . import differential, expression, gene_annotation, geo_import, geo_study, metabolomics, plots, proteomics, singlecell, spatial
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -27,6 +27,7 @@ else:
     import gene_annotation
     import geo_import
     import geo_study
+    import metabolomics
     import plots
     import proteomics
     import singlecell
@@ -36,7 +37,8 @@ else:
 
 JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
-             (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study, singlecell, spatial, proteomics)}
+             (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
+              singlecell, spatial, proteomics, metabolomics)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -136,9 +138,9 @@ class JobStore:
         if workflow is not analysis and (topology is not None or trajectory is not None):
             raise JobError("轨迹文件应用于轨迹几何分析流程。")
         if (workflow is not differential and (comparison is not None or reference is not None)
-                or workflow not in (differential, proteomics) and groups is not None):
+                or workflow not in (differential, proteomics, metabolomics) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
-        if workflow not in (plots, gene_annotation, proteomics) and table is not None:
+        if workflow not in (plots, gene_annotation, proteomics, metabolomics) and table is not None:
             raise JobError("此流程不接收通用表格。")
         if (workflow is not plots and plot_options is not None
                 or workflow is not geo_import and geo_options is not None
@@ -191,6 +193,10 @@ class JobStore:
                     uploads["protein.tsv"] = table
                 if groups is not None:
                     uploads["protein-groups.tsv"] = groups
+            elif workflow is metabolomics:
+                plan = workflow.prepare_plan(request, table=table, metadata=groups)
+                if table is not None:
+                    uploads = {"peaks.tsv": table, "injections.tsv": groups}
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -435,7 +441,7 @@ class JobStore:
         except _JobCancelled:
             self._finish(job_id, "cancelled", "任务已取消。")
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
-                singlecell.SingleCellError, SourceError, JobError) as error:
+                singlecell.SingleCellError, metabolomics.MetabolomicsError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)
