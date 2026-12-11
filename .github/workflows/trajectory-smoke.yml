@@ -80,7 +80,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install BioAgent methylation dependencies
-        run: python -m pip install --only-binary=:all: ".[expression]"
+        run: |
+          python -m pip install --only-binary=:all: ".[expression]"
       - name: Check the public GSE40279 beta-value subset
         run: python tests/check_methylation_benchmark.py
       - name: Upload public methylation example
