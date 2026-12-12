@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -42,6 +42,7 @@ else:
     import spatial_expression
     import spatial_regions
     import splicing
+    import vcf_overview
     from public_source import SourceError
 
 
@@ -49,7 +50,7 @@ JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
-              pseudobulk, spatial_expression, spatial_regions, proteomics_differential)}
+              pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -145,7 +146,8 @@ class JobStore:
                clustering_parent: str | None = None, pseudobulk_options: dict | None = None,
                pseudobulk_parent: str | None = None, spatial_expression_options: dict | None = None,
                spatial_parent: str | None = None, spatial_region_options: dict | None = None,
-               section_donors: bytes | None = None, protein_qc_parent: str | None = None) -> dict:
+               section_donors: bytes | None = None, protein_qc_parent: str | None = None,
+               vcf: bytes | None = None, vcf_options: dict | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -174,6 +176,7 @@ class JobStore:
                 or workflow is not methylation and detection is not None
                 or workflow is not splicing and min_splicing_support is not None
                 or workflow is not atac and atac_options is not None
+                or workflow is not vcf_overview and (vcf is not None or vcf_options is not None)
                 or workflow is not pathways and pathway_options is not None
                 or workflow is not singlecell_cluster and (clustering_options is not None or marker_panel is not None
                                                             or clustering_parent is not None)
@@ -255,6 +258,10 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, options=atac_options)
                 if table is not None:
                     uploads[atac.INPUT_NAME] = table
+            elif workflow is vcf_overview:
+                plan = workflow.prepare_plan(request, upload=vcf, options=vcf_options)
+                if vcf is not None:
+                    uploads[workflow.INPUT_NAME] = vcf
             elif workflow is pathways:
                 plan = workflow.prepare_plan(request, table=table, options=pathway_options)
                 if table is not None:
@@ -616,6 +623,8 @@ class JobStore:
                 artifacts = workflow.run_analysis(directory, mode, progress, min_support=plan["min_support"])
             elif workflow is atac:
                 artifacts = workflow.run_analysis(directory, mode, progress, thresholds=plan["thresholds"])
+            elif workflow is vcf_overview:
+                artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"])
             elif workflow is pathways:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"])
             elif workflow is singlecell_cluster:
@@ -640,7 +649,7 @@ class JobStore:
             self._finish(job_id, "cancelled", "任务已取消。")
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
                 singlecell.SingleCellError, metabolomics.MetabolomicsError, methylation.MethylationError,
-                splicing.SplicingError, atac.AtacError, SourceError, JobError) as error:
+                splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

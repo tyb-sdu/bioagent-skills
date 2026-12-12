@@ -25,6 +25,7 @@ on:
       - 'scripts/methylation.py'
       - 'scripts/splicing.py'
       - 'scripts/atac.py'
+      - 'scripts/vcf_overview.py'
       - 'scripts/pathways.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
@@ -37,6 +38,7 @@ on:
       - 'tests/check_methylation_benchmark.py'
       - 'tests/check_splicing_benchmark.py'
       - 'tests/check_atac_benchmark.py'
+      - 'tests/check_vcf_overview_benchmark.py'
       - 'tests/check_pathway_benchmark.py'
       - 'tests/check_singlecell_cluster_benchmark.py'
       - 'tests/check_pseudobulk_benchmark.py'
@@ -87,6 +89,27 @@ jobs:
         run: |
           bioagent-web --help
           bioagent-mcp --help
+
+  vcf-overview-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent and independent VCF reference parser
+        run: |
+          python -m pip install --only-binary=:all: ".[plots]" "pysam==0.24.1"
+      - name: Compare the 1000 Genomes chrM slice to HTSlib
+        run: python tests/check_vcf_overview_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 1000Genomes-chrM-VCF-overview
+          path: ${{ runner.temp }}/vcf-overview-benchmark
+          if-no-files-found: error
 
   proteomics-differential-public:
     runs-on: ubuntu-latest

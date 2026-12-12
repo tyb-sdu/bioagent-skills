@@ -206,6 +206,18 @@ ZIP 提供切片计数及 CPM、区域覆盖图及 SVG、模型记录，并在�
 
 MCP 调用 `prepare_spatial_region_comparison`。省略参数可创建教学计划。默认审阅连接可通过 `source_job_id` 引用已完成的真实空间质控任务，提供 `region_column`、`comparison`、`reference`，以及可选的 `donors_tsv` 和 `min_spots`。经网页确认后运行，从 `get_job` 获取摘要和下载链接。计算主机使用 `.[spatial,bulk]`。
 
+## 人类 VCF 变异概览
+
+在工作台选择「人类 VCF 变异概览」。上传 UTF-8 的 `.vcf` 或 gzip、BGZF 压缩的 `.vcf.gz`，支持 VCFv4.1 至 VCFv4.5 和仅含位点的 VCF。上传上限为 8 MiB，解压上限为 32 MiB，最多 128 个样本、100,000 条记录和 200 万个样本数据单元。较大的全基因组 VCF 可使用待分析的染色体或区域子集。样本请使用唯一编码。 [GA4GH VCF 规范](https://samtools.github.io/hts-specs/VCFv4.5.pdf)
+
+报告按记录汇总人类主染色体和线粒体上的序列型变异类型与分布。多等位记录计一次，等位基因类型不同时归为 `MIXED`。参考块、含符号或其他非序列 ALT 的记录，以及其他 contig 分别计入排除数。染色体名称统一为 `1`–`22`、`X`、`Y` 和 `MT`，POS 沿用输入的 1 基坐标。样本缺失率以筛选前、含 `GT` 字段的纳入记录为分母，部分缺失如 `0/.` 也计为缺失。
+
+筛选表可选仅保留 `FILTER=PASS`，也可填写最低 `QUAL`。启用最低 QUAL 后，缺少 QUAL 的记录会被筛除。结果包 `vcf-overview.zip` 包含 HTML 报告、PNG 与 SVG 分布图、逐样本 CSV、筛选后的变异 TSV、输入校验值与纳入统计。计算主机使用 `.[plots]`。
+
+MCP 调用 `prepare_vcf_overview`。无参数可创建教学示例，`pass_only` 和 `min_qual` 可选。默认审阅连接可通过 `vcf_text` 提供最多 512 KiB 的完整公开 VCF 文本。自有文件和压缩文件可从网页上传。经 `review_url` 审阅并确认后运行，随后通过 `get_job` 取得摘要和下载链接。
+
+GitHub Actions 使用公开的 1000 Genomes 线粒体 VCF 子集，与 HTSlib 对照坐标、REF、ALT 和基因型缺失统计。 [公开测试数据](https://github.com/sgkit-dev/bio2zarr/blob/250c88b3c9e110c04a6b132cbc956c9cd8799464/tests/data/vcf/1kg_2020_chrM.vcf.gz)
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)

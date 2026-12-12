@@ -140,6 +140,7 @@ async def check_demo(store):
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
+                ("prepare_vcf_overview", "vcf-overview.zip", {"records": 9, "variants": 6, "selected": 6, "gt_records": 5}),
                 ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}),
                 ("prepare_singlecell_pseudobulk", "pseudobulk.zip", {"samples": 8, "cells_used": 192}),
                 ("prepare_spatial_expression", "spatial-expression.zip", {"spots": 160, "sections": 2, "retained": 159}),
@@ -334,6 +335,7 @@ def check_uploaded_counts(store, positive_effect):
             check_methylation_upload(store, request)
             check_splicing_upload(store, request)
             check_atac_upload(store, request)
+            check_vcf_overview_upload(store, request)
             check_pathway_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
@@ -718,6 +720,70 @@ def check_proteomics_differential_upload(store, request):
         assert partial["n_complete_pairs"] == "3" and isclose(float(partial["p_value"]), expected.pvalue)
         assert isclose(float(partial["ci95_upper"]), expected.confidence_interval().high)
         assert rows["P_UP"]["direction"] == "up" and rows["P_DOWN"]["direction"] == "down"
+
+
+def check_vcf_overview_upload(store, request):
+    from mcp import Client
+
+    from bioagent_skills import vcf_overview
+    from bioagent_skills.mcp_server import build_server
+
+    assert vcf_overview.TITLE in request("GET", "/").decode()
+    raw = gzip.compress(vcf_overview.DEMO)
+    payload = {"workflow": vcf_overview.WORKFLOW_ID, "request": "Summarize VCF", "vcf": base64.b64encode(raw).decode(),
+               "vcf_options": {"pass_only": True, "min_qual": 35}}
+    request("POST", "/api/jobs", {**payload, "vcf_options": {"pass_only": 1}}, expected=(400,))
+    oversized_line = gzip.compress(b"##fileformat=VCFv4.3\n##note=" + b"a" * vcf_overview.MAX_LINE_BYTES)
+    request("POST", "/api/jobs", {**payload, "vcf": base64.b64encode(oversized_line).decode()}, expected=(400,))
+    created = json.loads(request("POST", "/api/jobs", payload))
+    assert created["status"] == "pending" and created["plan"]["input_mode"] == "vcf"
+    path = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", path + "/artifacts/vcf-overview.zip"))) as archive:
+        assert archive.testzip() is None and "figure.svg" in archive.namelist()
+        record = json.loads(archive.read("run.json"))
+        assert record["input_encoding"] == "gzip" and record["source_sha256"] == hashlib.sha256(raw).hexdigest()
+        assert record["summary"] == {"records": 9, "variants": 6, "selected": 3, "samples": 3, "gt_records": 5,
+                                     "pass_records": 4, "other_contig_records": 1, "reference_records": 1,
+                                     "non_sequence_records": 1}
+        assert record["chromosomes"] == {"1": {"variants": 3, "selected": 1}, "2": {"variants": 2, "selected": 2},
+                                        "MT": {"variants": 1, "selected": 0}}
+        assert record["variant_types"]["MIXED"] == {"variants": 1, "selected": 1}
+        samples = list(csv.DictReader(archive.read("variant-samples.csv").decode().splitlines()))
+        assert [float(row["missing_fraction"]) for row in samples] == [0, .6, .2]
+        selected = list(csv.DictReader(request("GET", path + "/artifacts/filtered-variants.tsv").decode().splitlines(), delimiter="\t"))
+        assert [(r["position_1based"], r["called_genotypes"], r["missing_genotypes"]) for r in selected] == [
+            ("101", "2", "1"), ("207", "3", "0"), ("211", "", "")]
+
+    bad = vcf_overview.DEMO.replace(b"0|1:24", b"0|3:24")
+    invalid = store.create("Invalid GT allele", workflow_id=vcf_overview.WORKFLOW_ID, vcf=bad)
+    store.submit(invalid["id"])
+    assert store.worker_exited[invalid["id"]].wait(30)
+    invalid = store.get(invalid["id"])
+    assert invalid["status"] == "failed" and "ALT" in invalid["message"] and not invalid["artifacts"]
+
+    sites = ("##fileformat=VCFv4.2\n"
+             "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+             "1\t200\t.\tC\tT\t80\t.\t.\n"
+             "1\t201\t.\tG\tC\t.\tPASS\t.\n")
+    args = {"vcf_text": sites, "pass_only": True, "min_qual": 60}
+
+    async def check_mcp():
+        async with Client(build_server(store, allow_teaching_submit=True)) as client:
+            assert (await client.call_tool("prepare_vcf_overview", args)).is_error
+        async with Client(build_server(store)) as client:
+            planned = await client.call_tool("prepare_vcf_overview", args)
+            assert not planned.is_error, planned
+            job = planned.structured_content
+            assert job["status"] == "pending" and job["plan"]["input_mode"] == "vcf"
+            path = f"/api/jobs/{job['id']}"
+            await asyncio.to_thread(wait_for_completed, store, json.loads(request("POST", path + "/submit", {})))
+            result = (await client.call_tool("get_job", {"job_id": job["id"]})).structured_content
+            assert result["summary"]["samples"] == result["summary"]["selected"] == 0
+            assert result["summary"]["variants"] == 2 and result["summary"]["pass_records"] == 1
+            assert len(request("GET", path + "/artifacts/filtered-variants.tsv").splitlines()) == 1
+
+    asyncio.run(check_mcp())
 
 
 def check_singlecell_upload(store, request):

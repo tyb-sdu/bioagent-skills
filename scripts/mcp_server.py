@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -35,6 +35,7 @@ else:
     import spatial_regions
     import splicing
     import trajectory
+    import vcf_overview
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 
 
@@ -150,6 +151,13 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["tested"] + counts["insufficient_observations"] + counts["zero_variance"] == counts["proteins"]
                     and counts["up"] + counts["down"] <= counts["tested"]):
                 return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts}
+        if workflow_id == vcf_overview.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in vcf_overview.SUMMARY_FIELDS}
+            if (all(type(value) is int and 0 <= value <= vcf_overview.MAX_RECORDS for value in counts.values())
+                    and counts["variants"] + sum(counts[key] for key in vcf_overview.EXCLUDED_FIELDS) == counts["records"]
+                    and max(counts[key] for key in ("selected", "gt_records", "pass_records")) <= counts["variants"]
+                    and counts["samples"] <= vcf_overview.MAX_SAMPLES):
+                return {"compute_host": host, **counts}
         if workflow_id == metabolomics.WORKFLOW_ID:
             expected = {"features": 4, "samples": 7, "batches": 1, "pooled_qc": 4}
             if record["summary"] == expected:
@@ -232,6 +240,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_spatial_expression to reuse an uploaded spatial QC job. "
                          "Use prepare_spatial_region_comparison for annotated regions of an uploaded spatial QC job. "
                          "Use prepare_proteomics_differential to compare samples from an uploaded protein QC job. "
+                         "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
     instructions += "Browser links need the configured SSH browser tunnel."
     server = MCPServer("BioAgent Skills", instructions=instructions)
@@ -466,6 +475,25 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
 
+    @server.tool(annotations=planning)
+    def prepare_vcf_overview(vcf_text: str | None = None, pass_only: bool = False,
+                             min_qual: float | None = None) -> dict[str, Any]:
+        """Plan human VCF summary and optional PASS/QUAL filtering. Omit vcf_text for the demo. Use complete public VCF text up to 512 KiB or upload .vcf/.vcf.gz in the web workbench. Approve real plans in the browser."""
+        if vcf_text is not None and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。请在网页提交真实数据，或使用默认审阅连接。")
+        if vcf_text is not None and len(vcf_text) > vcf_overview.MAX_MCP_BYTES:
+            raise ToolError("MCP 的 VCF 文本上限为 512 KiB。请在网页上传该文件。")
+        try:
+            raw = vcf_text.encode("utf-8") if vcf_text is not None else None
+            if raw is not None and len(raw) > vcf_overview.MAX_MCP_BYTES:
+                raise ToolError("MCP 的 VCF 文本上限为 512 KiB。请在网页上传该文件。")
+            job = store.create(vcf_overview.DEFAULT_REQUEST if raw is None else vcf_overview.TITLE,
+                               workflow_id=vcf_overview.WORKFLOW_ID, vcf=raw,
+                               vcf_options={"pass_only": pass_only, "min_qual": min_qual})
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"
 
@@ -511,7 +539,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         workflow, mode = record["plan"]["id"], record["plan"]["input_mode"]
         if record["status"] == "completed" and (mode == "demo" or workflow in (
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
-                spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID)):
+                spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

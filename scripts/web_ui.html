@@ -168,6 +168,7 @@
             <option value="human-singlecell-pseudobulk">单细胞 RNA 伪批量差异表达</option>
             <option value="human-spatial-expression">空间基因表达与空间变异基因</option>
             <option value="human-spatial-region-comparison">空间转录组组织区域比较</option>
+            <option value="human-vcf-overview">人类 VCF 变异概览</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -351,6 +352,18 @@
             </label>
             <label for="atac-tss">最低 TSS 富集（仅标准表，选填）
               <input class="workflow" id="atac-tss" type="text" maxlength="16" inputmode="decimal" autocomplete="off">
+            </label>
+          </div>
+          <div class="files" id="vcf-file" hidden>
+            <label for="vcf-upload">人类变异文件（最多 8 MiB）
+              <input id="vcf-upload" type="file" accept=".vcf,.vcf.gz">
+            </label>
+            <p class="help">支持 .vcf 或 .vcf.gz。含 GT 的样本 VCF 可计算样本缺失率。</p>
+          </div>
+          <div class="files" id="vcf-options" hidden>
+            <label for="vcf-pass"><input id="vcf-pass" type="checkbox"> 筛选表仅保留 PASS 记录</label>
+            <label for="vcf-min-qual">最低 QUAL（选填）
+              <input class="workflow" id="vcf-min-qual" type="text" maxlength="24" inputmode="decimal" autocomplete="off">
             </label>
           </div>
           <div class="files" id="pathways-options" hidden>
@@ -554,6 +567,9 @@
       'spot-expression.csv': '绘图基因的逐点位表达量',
       'spatial-regions.zip': '组织区域表达汇总与比较结果包',
       'section-regions.csv': '逐切片区域与纳入状态',
+      'variant-samples.csv': '逐样本基因型质控',
+      'filtered-variants.tsv': '筛选后的变异表',
+      'vcf-overview.zip': 'VCF 变异概览结果包',
       'cell-clusters.csv': '逐细胞聚类、注释和坐标',
       'cluster-markers.csv': '逐群标记基因',
     };
@@ -574,6 +590,7 @@
       'human-singlecell-pseudobulk': {demo: '演示配对伪批量差异表达', custom: '按样本比较指定细胞类型的表达', format: '使用原始计数 H5AD 和样本分组 TSV'},
       'human-spatial-expression': {demo: '演示逐切片空间表达和空间变异检验', custom: '绘制基因空间表达并筛查空间变异基因', format: '使用带空间坐标的人类原始计数 H5AD'},
       'human-spatial-region-comparison': {demo: '演示逐切片汇总和供体配对区域比较', custom: '比较两个组织区域的表达', format: '使用带区域标签的 H5AD 和可选供体映射'},
+      'human-vcf-overview': {demo: '演示 VCF 变异概览与样本缺失率', custom: '汇总并筛选人类 VCF 变异', format: '使用 VCF 或压缩 VCF'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -961,6 +978,8 @@
       byId('methylation-files').hidden = !custom || workflow !== 'human-methylation-qc';
       byId('splicing-files').hidden = !custom || workflow !== 'bulk-splicing-qc';
       byId('atac-files').hidden = !custom || workflow !== 'human-scatac-qc';
+      byId('vcf-file').hidden = !custom || workflow !== 'human-vcf-overview';
+      byId('vcf-options').hidden = workflow !== 'human-vcf-overview';
       byId('pathways-options').hidden = workflow !== 'human-pathway-enrichment';
       byId('pathways-file').hidden = !custom;
       const ora = byId('pathways-method').value === 'ora';
@@ -1025,6 +1044,13 @@
             data.pathways.min_abs_log2fc = Number(effect);
           }
         }
+        if (workflow === 'human-vcf-overview') {
+          const minimum = byId('vcf-min-qual').value.trim();
+          if (minimum && !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(minimum)) {
+            throw new Error('请输入有效的非负 QUAL 阈值。');
+          }
+          data.vcf_options = {pass_only: byId('vcf-pass').checked, min_qual: minimum ? Number(minimum) : null};
+        }
         if (form.elements.mode.value === 'custom') {
           if (workflow === 'trajectory-geometry') {
             const topology = byId('topology').files[0];
@@ -1046,6 +1072,11 @@
             data.table = await readFile(byId('methylation-beta').files[0], '.tsv', 12);
             const detection = byId('methylation-detection').files[0];
             if (detection) data.detection = await readFile(detection, '.tsv', 12);
+          } else if (workflow === 'human-vcf-overview') {
+            const file = byId('vcf-upload').files[0];
+            const suffix = file?.name.toLowerCase().match(/\.vcf(?:\.gz)?$/)?.[0];
+            if (!suffix) throw new Error('请选择 .vcf 或 .vcf.gz 文件。');
+            data.vcf = await readFile(file, suffix, 8);
           } else if (workflow === 'bulk-splicing-qc') {
             const table = byId('splicing-table').files[0];
             const format = table?.name.toLowerCase().match(/\.(tsv|txt)$/)?.[0];
