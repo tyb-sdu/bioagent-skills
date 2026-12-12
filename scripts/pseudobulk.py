@@ -78,7 +78,7 @@ def prepare_plan(request, *, upload=None, groups=None, options=None, cluster_sou
     if upload is None:
         if groups is not None or options is not None or cluster_source is not None:
             raise SingleCellError("请提供 H5AD 或已完成的聚类任务，以及样本分组。")
-        settings = {**DEMO, "qc": singlecell.DEMO.copy(), "population_column": None}
+        settings = {**DEMO, "qc": {**singlecell.DEMO, "max_mt_percent": None}, "population_column": None}
         mode = "demo"
         groups = demo_groups()
     else:
