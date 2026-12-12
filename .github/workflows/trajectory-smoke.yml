@@ -99,7 +99,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install protein differential abundance dependencies
-        run: python -m pip install --only-binary=:all: ".[expression,study]"
+        run: |
+          python -m pip install --only-binary=:all: ".[expression,study]"
       - name: Compare public CPTAC Study 6 protein intensities
         run: python tests/check_proteomics_differential_benchmark.py
       - uses: actions/upload-artifact@v4

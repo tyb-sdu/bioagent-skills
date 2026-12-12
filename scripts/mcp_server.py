@@ -511,7 +511,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         workflow, mode = record["plan"]["id"], record["plan"]["input_mode"]
         if record["status"] == "completed" and (mode == "demo" or workflow in (
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
-                spatial_regions.WORKFLOW_ID)):
+                spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary
