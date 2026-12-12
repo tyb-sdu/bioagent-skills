@@ -206,6 +206,8 @@ def read_h5ad(path, options, *, spatial=False, with_genes=False, population_colu
         raise SingleCellError("无法从 H5AD 读取所选计数或注释。请检查 H5AD 文件。") from error
     mt = np.array([label.upper().startswith("MT-") for label in symbols])
     if spatial:
+        if population_column is not None:
+            return counts, samples, mt, xy, gene_ids, symbols, populations
         if with_genes:
             return counts, samples, mt, xy, gene_ids, symbols
         return counts, samples, mt, xy

@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, pathways, proteomics, pseudobulk, singlecell_cluster, spatial_expression, splicing
+    from . import atac, metabolomics, methylation, pathways, proteomics, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -50,6 +50,7 @@ else:
     import pseudobulk
     import singlecell_cluster
     import spatial_expression
+    import spatial_regions
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -57,7 +58,7 @@ else:
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_REQUEST_BYTES = 4 * ((MAX_TOPOLOGY_BYTES + 2) // 3 + (MAX_TRAJECTORY_BYTES + 2) // 3) + 4096
-MAX_CREATE_BYTES = 4 * ((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3) + 4096
+MAX_CREATE_BYTES = 4 * ((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3 + (spatial_regions.MAX_DONOR_BYTES + 2) // 3) + 4096
 JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|study|artifacts/([a-z.-]+)))?")
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
@@ -92,6 +93,8 @@ ARTIFACT_TYPES = {
     "spatial-expression.zip": "application/zip",
     "spatial-genes.csv": "text/csv; charset=utf-8",
     "spot-expression.csv": "text/csv; charset=utf-8",
+    "spatial-regions.zip": "application/zip",
+    "section-regions.csv": "text/csv; charset=utf-8",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -388,6 +391,17 @@ class Handler(BaseHTTPRequestHandler):
                 if "h5ad" in payload:
                     job_args["h5ad"] = decode_upload(payload["h5ad"], spatial_expression.MAX_UPLOAD_BYTES)
                 job_args["spatial_expression_options"] = payload.get("spatial_expression")
+            elif workflow == spatial_regions.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    required = {"request", "h5ad", "spatial_regions"}
+                    if (not required <= set(payload) <= required | {"donors"}
+                            or not isinstance(payload["spatial_regions"], dict)):
+                        raise RequestError(400, "请上传带区域标注的 H5AD 并指定比较区域。")
+                    job_args.update(h5ad=decode_upload(payload["h5ad"], spatial_regions.MAX_UPLOAD_BYTES),
+                                    spatial_region_options=payload["spatial_regions"])
+                    if "donors" in payload:
+                        job_args["section_donors"] = decode_upload(payload["donors"], spatial_regions.MAX_DONOR_BYTES)
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")

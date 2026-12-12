@@ -172,6 +172,14 @@ def _aggregate(counts, samples, target, retained, mapping, factors, minimum):
     return sums, coverage
 
 
+def validate_gene_ids(genes):
+    genes = [str(gene) for gene in genes]
+    keys = [gene.split(".")[0] if differential.HUMAN_GENE.fullmatch(gene) else gene.upper() for gene in genes]
+    if any(not SYMBOL.fullmatch(gene) for gene in genes) or len(set(keys)) != len(genes):
+        raise SingleCellError("var 索引须使用唯一的人类基因编号或基因符号。同一 Ensembl 基因的多版本须先合并。")
+    return genes
+
+
 def run_analysis(directory, mode, progress, *, settings, parent=None):
     import numpy as np
 
@@ -194,10 +202,7 @@ def run_analysis(directory, mode, progress, *, settings, parent=None):
             counts, samples, mt, genes, _, cell_types = read_h5ad(
                 path, settings["qc"], population_column=settings["population_column"])
             target = cell_types == settings["cell_type"]
-    genes = [str(gene) for gene in genes]
-    keys = [gene.split(".")[0] if differential.HUMAN_GENE.fullmatch(gene) else gene.upper() for gene in genes]
-    if any(not SYMBOL.fullmatch(gene) for gene in genes) or len(set(keys)) != len(genes):
-        raise SingleCellError("var 索引须使用唯一的人类基因编号或基因符号。同一 Ensembl 基因的多版本须先合并。")
+    genes = validate_gene_ids(genes)
     if not target.any():
         raise SingleCellError("未找到指定细胞类型。请检查 obs 列和类型名称。")
     comparison, reference = settings["comparison"], settings["reference"]

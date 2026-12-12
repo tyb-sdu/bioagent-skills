@@ -166,6 +166,7 @@
             <option value="human-singlecell-clustering">人类单细胞 RNA 聚类与细胞注释</option>
             <option value="human-singlecell-pseudobulk">单细胞 RNA 伪批量差异表达</option>
             <option value="human-spatial-expression">空间基因表达与空间变异基因</option>
+            <option value="human-spatial-region-comparison">空间转录组组织区域比较</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -218,6 +219,24 @@
               <input class="workflow" id="spatial-map-genes" type="text" maxlength="600" autocomplete="off">
             </label>
             <p class="help">用逗号或空格分隔基因 ID 或符号。留空时绘制空间变异排名靠前的基因。</p>
+          </div>
+          <div class="files" id="spatial-region-options" hidden>
+            <label for="spatial-region-column">obs 中的区域标签列
+              <input class="workflow" id="spatial-region-column" type="text" value="region" maxlength="64">
+            </label>
+            <label for="spatial-region-comparison">比较区域
+              <input class="workflow" id="spatial-region-comparison" type="text" maxlength="96">
+            </label>
+            <label for="spatial-region-reference">参考区域
+              <input class="workflow" id="spatial-region-reference" type="text" maxlength="96">
+            </label>
+            <label for="spatial-region-min">每个切片每个区域的最低合格点位数
+              <input class="workflow" id="spatial-region-min" type="text" value="20" maxlength="5" inputmode="numeric">
+            </label>
+            <label for="spatial-region-donors">切片与供体映射 TSV（选填，最多 4 KiB）
+              <input id="spatial-region-donors" type="file" accept=".tsv">
+            </label>
+            <p class="help">使用 section_id、donor_id 两列。至少需要 3 位供体才能做配对差异分析。留空时输出每切片的区域表达汇总。</p>
           </div>
           <div class="files" id="singlecell-cluster-options" hidden>
             <label for="singlecell-resolution">Leiden 分辨率
@@ -522,6 +541,8 @@
       'spatial-expression.zip': '空间表达图和空间变异结果包',
       'spatial-genes.csv': '逐切片空间变异基因',
       'spot-expression.csv': '绘图基因的逐点位表达量',
+      'spatial-regions.zip': '组织区域表达汇总与比较结果包',
+      'section-regions.csv': '逐切片区域与纳入状态',
       'cell-clusters.csv': '逐细胞聚类、注释和坐标',
       'cluster-markers.csv': '逐群标记基因',
     };
@@ -540,6 +561,7 @@
       'human-singlecell-clustering': {demo: '演示单细胞聚类、标记基因和 PBMC 类型注释', custom: '对单细胞 RNA 数据聚类并查看细胞类型', format: '使用原始计数 H5AD'},
       'human-singlecell-pseudobulk': {demo: '演示配对伪批量差异表达', custom: '按样本比较指定细胞类型的表达', format: '使用原始计数 H5AD 和样本分组 TSV'},
       'human-spatial-expression': {demo: '演示逐切片空间表达和空间变异检验', custom: '绘制基因空间表达并筛查空间变异基因', format: '使用带空间坐标的人类原始计数 H5AD'},
+      'human-spatial-region-comparison': {demo: '演示逐切片汇总和供体配对区域比较', custom: '比较两个组织区域的表达', format: '使用带区域标签的 H5AD 和可选供体映射'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -899,7 +921,7 @@
       const chart = byId('plot-chart').value;
       const plotting = workflow === 'scientific-table-plot';
       const geo = workflow === 'geo-expression-import';
-      const spatial = ['human-spatial-qc', 'human-spatial-expression'].includes(workflow);
+      const spatial = ['human-spatial-qc', 'human-spatial-expression', 'human-spatial-region-comparison'].includes(workflow);
       const clustering = workflow === 'human-singlecell-clustering';
       const pseudobulk = workflow === 'human-singlecell-pseudobulk';
       byId('geo-options').hidden = !custom || !geo;
@@ -912,6 +934,7 @@
       byId('pseudobulk-options').hidden = !custom || !pseudobulk;
       byId('spatial-y-field').hidden = !spatial;
       byId('spatial-expression-options').hidden = workflow !== 'human-spatial-expression';
+      byId('spatial-region-options').hidden = !custom || workflow !== 'human-spatial-region-comparison';
       byId('singlecell-cluster-options').hidden = !clustering;
       byId('singlecell-panel-options').hidden = !custom;
       byId('singlecell-panel-file').hidden = byId('singlecell-panel').value !== 'custom';
@@ -1046,7 +1069,7 @@
             const groups = byId('protein-groups').files[0];
             if (groups) data.groups = await readFile(groups, '.tsv', 16 / 1024);
           } else if (['human-singlecell-qc', 'human-spatial-qc', 'human-singlecell-clustering', 'human-singlecell-pseudobulk',
-                      'human-spatial-expression'].includes(workflow)) {
+                      'human-spatial-expression', 'human-spatial-region-comparison'].includes(workflow)) {
             const sample = byId('singlecell-sample').value.trim();
             const symbols = byId('singlecell-symbols').value.trim();
             const min = byId('singlecell-min-genes').value.trim();
@@ -1060,6 +1083,18 @@
             if (workflow === 'human-spatial-qc') data.spatial = {...settings, y_axis: byId('spatial-y').value};
             else if (workflow === 'human-spatial-expression') {
               Object.assign(data.spatial_expression, settings, {y_axis: byId('spatial-y').value});
+            }
+            else if (workflow === 'human-spatial-region-comparison') {
+              const minimum = byId('spatial-region-min').value.trim();
+              if (!/^\d+$/.test(minimum) || Number(minimum) < 1 || Number(minimum) > 10000) {
+                throw new Error('每个区域的最低点位数须为 1 至 10000。');
+              }
+              data.spatial_regions = {...settings, y_axis: byId('spatial-y').value, min_spots: Number(minimum),
+                region_column: byId('spatial-region-column').value.trim(),
+                comparison: byId('spatial-region-comparison').value.trim(),
+                reference: byId('spatial-region-reference').value.trim()};
+              const donors = byId('spatial-region-donors').files[0];
+              if (donors) data.donors = await readFile(donors, '.tsv', 4 / 1024);
             }
             else if (workflow === 'human-singlecell-pseudobulk') {
               const minCells = byId('pseudobulk-min').value.trim();
@@ -1077,7 +1112,7 @@
               if (panel === 'custom') data.markers = await readFile(byId('singlecell-markers').files[0], '.tsv', 64 / 1024);
             }
             else data.singlecell = settings;
-            const limit = ['human-spatial-qc', 'human-spatial-expression'].includes(workflow) ? 32 : 16;
+            const limit = ['human-spatial-qc', 'human-spatial-expression', 'human-spatial-region-comparison'].includes(workflow) ? 32 : 16;
             data.h5ad = await readFile(byId('singlecell-h5ad').files[0], '.h5ad', limit);
           } else if (workflow === 'scientific-table-plot') {
             const table = byId('plot-table').files[0];

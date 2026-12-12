@@ -140,7 +140,9 @@ async def check_demo(store):
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
                 ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}),
                 ("prepare_singlecell_pseudobulk", "pseudobulk.zip", {"samples": 8, "cells_used": 192}),
-                ("prepare_spatial_expression", "spatial-expression.zip", {"spots": 160, "sections": 2, "retained": 159}))
+                ("prepare_spatial_expression", "spatial-expression.zip", {"spots": 160, "sections": 2, "retained": 159}),
+                ("prepare_spatial_region_comparison", "spatial-regions.zip",
+                 {"sections": 9, "paired_sections": 5, "paired_donors": 4, "de_spots": 240, "analysis_status": "paired_de"}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -165,6 +167,12 @@ async def check_demo(store):
                     assert {row["section"] for row in rows} == {"S01", "S02"}
                     patterns = [row for row in rows if row["gene_symbol"] in ("DEMO_X", "DEMO_Y")]
                     assert len(patterns) == 4 and all(float(row["moran_i"]) > .5 and float(row["fdr_bh"]) < .05 for row in patterns)
+            if tool == "prepare_spatial_region_comparison":
+                with ZipFile(store.artifact(demo["id"], artifact)) as archive:
+                    donor = next(csv.DictReader(archive.read("donor-regions.tsv").decode().splitlines(), delimiter="\t"))
+                    assert donor["sample_id"] == "D01_reference" and donor["sections"] == "2"
+                    stats = {row["feature_id"]: row for row in csv.DictReader(archive.read("differential.csv").decode().splitlines())}
+                    assert stats["ENSG00000000001"]["status"] == "up" and stats["ENSG00000000011"]["status"] == "down"
         for mode, tests in (("ora", 24), ("prerank", 12)):
             demo = (await client.call_tool("prepare_pathway_enrichment", {"analysis": mode})).structured_content
             args = {"job_id": demo["id"]}
@@ -644,7 +652,8 @@ def check_singlecell_upload(store, request):
 
     counts = np.array([[0, 0, 0, 0], [6, 1, 1, 0], [1, 3, 3, 3],
                        [0, 4, 0, 0], [0, 1, 2, 2], [1, 1, 1, 1]], dtype=np.int32)
-    obs = pd.DataFrame({"run_id": pd.Categorical(["A"] * 3 + ["B"] * 3)},
+    obs = pd.DataFrame({"run_id": pd.Categorical(["A"] * 3 + ["B"] * 3),
+                        "region": pd.Categorical(["Outer", "Inner", "Outer", "Inner", "Outer", "Inner"])},
                        index=pd.Index([f"input_barcode_{i}" for i in range(6)], dtype=object))
     var = pd.DataFrame({"gene": pd.Categorical(["MT-CO1", "DEMO2", "DEMO3", "DEMO4"])},
                        index=pd.Index([f"Feature{i}" for i in range(4)], dtype=object))
@@ -691,6 +700,7 @@ def check_singlecell_upload(store, request):
         assert spatial["summary"]["retained"] == 3 and spatial["options"]["y_axis"] == "up"
         assert spatial["source_sha256"] == short["source_sha256"] and archive.read("spot-qc.csv") == raw
     check_spatial_expression_upload(store, request, path.read_bytes(), {**config, "y_axis": "up"}, created["id"])
+    check_spatial_regions_upload(store, request, path.read_bytes(), {**config, "y_axis": "up"}, created["id"])
     from bioagent_skills.singlecell_input import SingleCellError, read_h5ad
     import h5py
 
@@ -699,6 +709,46 @@ def check_singlecell_upload(store, request):
     with np.testing.assert_raises(SingleCellError):
         read_h5ad(path, config, spatial=True)
     return source_id
+
+
+def check_spatial_regions_upload(store, request, raw, settings, qc_job):
+    from mcp import Client
+    from bioagent_skills import spatial_regions
+    from bioagent_skills.mcp_server import build_server
+
+    assert spatial_regions.TITLE in request("GET", "/").decode()
+    options = {"region_column": "region", "comparison": "Outer", "reference": "Inner", "min_spots": 1}
+    payload = {"workflow": spatial_regions.WORKFLOW_ID, "request": "Compare two regions", "h5ad": base64.b64encode(raw).decode(),
+               "spatial_regions": {**settings, **options}}
+    duplicate = base64.b64encode(b"section_id\tdonor_id\nA\tD01\nA\tD02\n").decode()
+    request("POST", "/api/jobs", {**payload, "donors": duplicate}, expected=(400,))
+    created = json.loads(request("POST", "/api/jobs", payload))
+    base = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/spatial-regions.zip"))) as archive:
+        record = json.loads(archive.read("run.json"))
+        assert record["analysis_status"] == "summary_only" and "differential.csv" not in archive.namelist()
+        assert record["summary"]["paired_sections"] == 1 and record["summary"]["retained_spots"] == 3
+        counts = {row["feature_id"]: row for row in csv.DictReader(
+            archive.read("section-region-counts.tsv").decode().splitlines(), delimiter="\t")}
+        assert counts["Feature1"]["S01_ref"] == "0" and counts["Feature1"]["S02_cmp"] == "1"
+        cpm = {row["feature_id"]: row for row in csv.DictReader(
+            archive.read("section-region-cpm.tsv").decode().splitlines(), delimiter="\t")}
+        assert cpm["Feature1"]["S01_ref"] == "" and cpm["Feature1"]["S02_cmp"] == "200000"
+
+    async def call(tool, args):
+        async with Client(build_server(store)) as client:
+            result = await client.call_tool(tool, args)
+            assert not result.is_error, result
+            return result.structured_content
+
+    child = asyncio.run(call("prepare_spatial_region_comparison", {"source_job_id": qc_job, **options,
+                             "donors_tsv": "section_id\tdonor_id\nA\tD01\nB\tD02\n"}))
+    assert child["status"] == "pending" and child["plan"]["source_job_id"] == qc_job
+    base = f"/api/jobs/{child['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    result = asyncio.run(call("get_job", {"job_id": child["id"]}))
+    assert result["summary"]["analysis_status"] == "insufficient_donors" and result["summary"]["paired_donors"] == 1
 
 
 def check_spatial_expression_upload(store, request, raw, settings, qc_job):

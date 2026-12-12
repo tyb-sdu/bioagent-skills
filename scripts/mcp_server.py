@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, splicing, trajectory
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -31,6 +31,7 @@ else:
     import singlecell_cluster
     import spatial
     import spatial_expression
+    import spatial_regions
     import splicing
     import trajectory
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
@@ -70,7 +71,8 @@ def browser_job(record: dict, port: int) -> dict:
 
 def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode: str) -> dict | None:
     try:
-        limit = 32 * 1024 if workflow_id in (singlecell_cluster.WORKFLOW_ID, spatial_expression.WORKFLOW_ID) else SUMMARY_LIMIT
+        limit = 32 * 1024 if workflow_id in (singlecell_cluster.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
+                                              spatial_regions.WORKFLOW_ID) else SUMMARY_LIMIT
         with store.artifact(job_id, "run.json").open("rb") as report:
             raw = report.read(limit + 1)
         if len(raw) > limit:
@@ -190,6 +192,15 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["genes_mapped"] <= spatial_expression.MAX_MAP_GENES
                     and counts["significant"] <= counts["tested"] <= 800000):
                 return {"compute_host": host, **counts}
+        if workflow_id == spatial_regions.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in ("sections", "paired_sections", "paired_donors",
+                                                               "retained_spots", "de_spots", "genes", "tested", "up", "down")}
+            status = record["analysis_status"]
+            if (status in spatial_regions.STATUS and all(type(value) is int and value >= 0 for value in counts.values())
+                    and counts["paired_donors"] <= counts["paired_sections"] <= counts["sections"] <= 20
+                    and counts["de_spots"] <= counts["retained_spots"] <= 10000
+                    and counts["up"] + counts["down"] <= counts["tested"] <= counts["genes"] <= 40000):
+                return {"compute_host": host, "analysis_status": status, **counts}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -209,6 +220,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_singlecell_clustering to reuse a completed uploaded single-cell QC job. "
                          "Use prepare_singlecell_pseudobulk for differential expression on a selected uploaded cluster. "
                          "Use prepare_spatial_expression to reuse an uploaded spatial QC job. "
+                         "Use prepare_spatial_region_comparison for annotated regions of an uploaded spatial QC job. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
     instructions += "Browser links need the configured SSH browser tunnel."
     server = MCPServer("BioAgent Skills", instructions=instructions)
@@ -400,6 +412,28 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         except JobError as error:
             raise ToolError(str(error)) from error
 
+    @server.tool(annotations=planning)
+    def prepare_spatial_region_comparison(source_job_id: str | None = None, region_column: str | None = None,
+                                          comparison: str | None = None, reference: str | None = None,
+                                          donors_tsv: str | None = None, min_spots: int = spatial_regions.DEFAULT_MIN_SPOTS) -> dict[str, Any]:
+        """Plan a demo or compare annotations in a completed spatial QC job. Provide optional section_id/donor_id TSV for paired analysis. Approve real plans in the browser."""
+        if source_job_id is None:
+            if any(value is not None for value in (region_column, comparison, reference, donors_tsv)) or min_spots != spatial_regions.DEFAULT_MIN_SPOTS:
+                raise ToolError("自带数据请提供已完成的空间质控任务编号。")
+            return browser_job(store.create(spatial_regions.DEFAULT_REQUEST, workflow_id=spatial_regions.WORKFLOW_ID), port)
+        if allow_teaching_submit:
+            raise ToolError("真实任务请使用默认审阅连接，或从网页上传 H5AD。")
+        if donors_tsv is not None and len(donors_tsv) > spatial_regions.MAX_DONOR_BYTES:
+            raise ToolError("供体映射表大小上限为 4 KiB。")
+        options = {"region_column": region_column, "comparison": comparison, "reference": reference, "min_spots": min_spots}
+        try:
+            donors = donors_tsv.encode("utf-8") if donors_tsv is not None else None
+            job = store.create(spatial_regions.DEFAULT_REQUEST, workflow_id=spatial_regions.WORKFLOW_ID,
+                               spatial_parent=source_job_id, spatial_region_options=options, section_donors=donors)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"
 
@@ -444,7 +478,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         result = browser_job(record, port)
         workflow, mode = record["plan"]["id"], record["plan"]["input_mode"]
         if record["status"] == "completed" and (mode == "demo" or workflow in (
-                pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID)):
+                pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
+                spatial_regions.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

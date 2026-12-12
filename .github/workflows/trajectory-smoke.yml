@@ -18,6 +18,7 @@ on:
       - 'scripts/singlecell_input.py'
       - 'scripts/spatial.py'
       - 'scripts/spatial_expression.py'
+      - 'scripts/spatial_regions.py'
       - 'scripts/proteomics.py'
       - 'scripts/metabolomics.py'
       - 'scripts/methylation.py'
@@ -39,6 +40,7 @@ on:
       - 'tests/check_singlecell_cluster_benchmark.py'
       - 'tests/check_pseudobulk_benchmark.py'
       - 'tests/check_spatial_expression_benchmark.py'
+      - 'tests/check_spatial_regions_benchmark.py'
       - 'tests/test_mcp_adapter.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
@@ -231,4 +233,27 @@ jobs:
         with:
           name: Visium-lymph-node-spatial-expression
           path: ${{ runner.temp }}/spatial-expression-benchmark
+          if-no-files-found: error
+
+  spatial-regions-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent spatial and model dependencies
+        run: |
+          python -m pip install --only-binary=:all: ".[spatial,bulk]"
+      - name: Verify paired region comparison on three DLPFC donors
+        run: python tests/check_spatial_regions_benchmark.py
+      - name: Upload DLPFC region comparison results
+        uses: actions/upload-artifact@v4
+        with:
+          name: DLPFC-Visium-spatial-region-comparison
+          path: ${{ runner.temp }}/spatial-regions-benchmark
           if-no-files-found: error

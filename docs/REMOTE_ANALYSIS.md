@@ -186,6 +186,16 @@ MCP 调用 `prepare_pathway_enrichment`，`analysis` 填 `ora` 或 `prerank`。`
 
 结果包提供逐切片 PNG、可编辑 SVG、逐点位绘图基因表达量、完整检验结果、邻域与色标参数、HTML 和输入校验值。MCP 调用 `prepare_spatial_expression`，可选传入 `genes`，也可通过 `source_job_id` 引用已完成的真实空间质控任务，继承原 H5AD 与设置。默认连接中通过网页确认后执行，随后可用 `get_job` 查询摘要和下载链接。
 
+## 空间转录组组织区域比较
+
+选择「空间转录组组织区域比较」，上传原始计数 H5AD，配置空间质控参数，填写 `obs` 中已有的区域标签列、比较区域和参考区域。两个名称与矩阵标注精确匹配。其他区域及未标注点位不参与汇总。每张切片的两个目标区域分别输出原始计数、CPM、筛查前后点位数和总计数。 [Bioconductor 空间域分析](https://bioconductor.org/books/3.22/OSTA/pages/mult-diff-spatial-patterns.html)
+
+要做差异分析，另上传 UTF-8 TSV，表头为 `section_id`、`donor_id`，一行一张切片并覆盖 H5AD 内的所有切片。若同一供体有多张切片，使用相同的供体编号。每张切片的两个区域都达到最低点位数（默认各 20）才整张纳入模型。同一供体同一区域的合格切片先合并原始计数，每位供体贡献一对区域计数。至少需要 3 位独立供体，以 `~pair_id + condition` 拟合 PyDESeq2。若没有映射或合格供体不足，仍输出逐切片汇总。 [DESeq2 配对设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html)
+
+ZIP 提供切片计数及 CPM、区域覆盖图及 SVG、模型记录，并在完成配对检验时附供体伪批量矩阵、火山图和可供下游富集的 `differential.csv`。正 log₂ 倍数变化表示比较区域表达较高。区域表达差异可包含细胞组成差异。
+
+MCP 调用 `prepare_spatial_region_comparison`。省略参数可创建教学计划。默认审阅连接可通过 `source_job_id` 引用已完成的真实空间质控任务，提供 `region_column`、`comparison`、`reference`，以及可选的 `donors_tsv` 和 `min_spots`。经网页确认后运行，从 `get_job` 获取摘要和下载链接。计算主机使用 `.[spatial,bulk]`。
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
