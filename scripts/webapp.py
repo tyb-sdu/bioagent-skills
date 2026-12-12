@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, pathways, proteomics, splicing
+    from . import atac, metabolomics, methylation, pathways, proteomics, singlecell_cluster, splicing
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -47,6 +47,7 @@ else:
     import splicing
     import atac
     import pathways
+    import singlecell_cluster
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -82,6 +83,9 @@ ARTIFACT_TYPES = {
     "scatac.zip": "application/zip",
     "pathways.zip": "application/zip",
     "enrichment.csv": "text/csv; charset=utf-8",
+    "cell-clusters.csv": "text/csv; charset=utf-8",
+    "cluster-markers.csv": "text/csv; charset=utf-8",
+    "cell-clustering.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -351,6 +355,16 @@ class Handler(BaseHTTPRequestHandler):
                 if "table" in payload:
                     job_args["table"] = decode_upload(payload["table"], pathways.MAX_TABLE_BYTES)
                 job_args["pathway_options"] = payload.get("pathways")
+            elif workflow == singlecell_cluster.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if (not {"request"} <= set(payload) <= {"request", "h5ad", "clustering", "markers"}
+                        or ("clustering" in payload and not isinstance(payload["clustering"], dict))):
+                    raise RequestError(400, "请使用教学数据或上传 H5AD 和聚类设置。")
+                job_args["clustering_options"] = payload.get("clustering")
+                if "h5ad" in payload:
+                    job_args["h5ad"] = decode_upload(payload["h5ad"], singlecell_cluster.MAX_UPLOAD_BYTES)
+                if "markers" in payload:
+                    job_args["marker_panel"] = decode_upload(payload["markers"], singlecell_cluster.MAX_MARKER_BYTES)
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")

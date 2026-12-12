@@ -13,6 +13,7 @@ on:
       - 'scripts/study_diagnostics.py'
       - 'scripts/study_enrichment.py'
       - 'scripts/singlecell.py'
+      - 'scripts/singlecell_cluster.py'
       - 'scripts/singlecell_input.py'
       - 'scripts/spatial.py'
       - 'scripts/proteomics.py'
@@ -33,6 +34,7 @@ on:
       - 'tests/check_splicing_benchmark.py'
       - 'tests/check_atac_benchmark.py'
       - 'tests/check_pathway_benchmark.py'
+      - 'tests/check_singlecell_cluster_benchmark.py'
       - 'tests/test_mcp_adapter.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
@@ -58,7 +60,7 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent workflow and MCP
         run: |
-          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study,mcp,singlecell,spatial,pathways]"
+          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study,mcp,singlecell,spatial,pathways,singlecell-cluster]"
       - name: Run synthetic analysis and table plotting checks
         run: python tests/check_trajectory_workflow.py --compute-host
       - name: Check MCP client and server over stdio
@@ -156,4 +158,27 @@ jobs:
         with:
           name: human-GO-Reactome-enrichment
           path: ${{ runner.temp }}/pathway-benchmark
+          if-no-files-found: error
+
+  singlecell-cluster-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent single-cell clustering dependencies
+        run: |
+          python -m pip install --only-binary=:all: ".[singlecell-cluster]"
+      - name: Validate clustering and annotation on public PBMC3k
+        run: python tests/check_singlecell_cluster_benchmark.py
+      - name: Upload public PBMC3k analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: PBMC3k-Leiden-markers-annotation
+          path: ${{ runner.temp }}/singlecell-cluster-benchmark
           if-no-files-found: error

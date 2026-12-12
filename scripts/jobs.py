@@ -18,7 +18,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, singlecell, spatial, splicing
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, singlecell, singlecell_cluster, spatial, splicing
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -34,6 +34,7 @@ else:
     import plots
     import proteomics
     import singlecell
+    import singlecell_cluster
     import spatial
     import splicing
     from public_source import SourceError
@@ -42,7 +43,7 @@ else:
 JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
-              singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways)}
+              singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -133,7 +134,9 @@ class JobStore:
                h5ad: bytes | None = None, singlecell_options: dict | None = None,
                spatial_options: dict | None = None, abundance_scale: str | None = None,
                detection: bytes | None = None, min_splicing_support: int | None = None,
-               atac_options: dict | None = None, pathway_options: dict | None = None) -> dict:
+               atac_options: dict | None = None, pathway_options: dict | None = None,
+               clustering_options: dict | None = None, marker_panel: bytes | None = None,
+               clustering_parent: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -152,14 +155,16 @@ class JobStore:
                 or workflow is not geo_import and geo_options is not None
                 or workflow is not gene_annotation and annotation_format is not None
                 or workflow is not geo_study and (geo_parent is not None or study_selection is not None)
-                or workflow not in (singlecell, spatial) and h5ad is not None
+                or workflow not in (singlecell, spatial, singlecell_cluster) and h5ad is not None
                 or workflow is not singlecell and singlecell_options is not None
                 or workflow is not spatial and spatial_options is not None
                 or workflow is not proteomics and abundance_scale is not None
                 or workflow is not methylation and detection is not None
                 or workflow is not splicing and min_splicing_support is not None
                 or workflow is not atac and atac_options is not None
-                or workflow is not pathways and pathway_options is not None):
+                or workflow is not pathways and pathway_options is not None
+                or workflow is not singlecell_cluster and (clustering_options is not None or marker_panel is not None
+                                                            or clustering_parent is not None)):
             raise JobError("任务参数与所选工作流不相符。")
         if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
@@ -227,6 +232,21 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, options=pathway_options)
                 if table is not None:
                     uploads[pathways.INPUT_NAME] = table
+            elif workflow is singlecell_cluster:
+                if clustering_parent is not None:
+                    if h5ad is not None:
+                        raise JobError("请使用上传的 H5AD 或已有质控任务。")
+                    h5ad, qc_settings = self._singlecell_input(clustering_parent)
+                    if clustering_options is not None and not isinstance(clustering_options, dict):
+                        raise JobError("单细胞聚类设置无效。")
+                    clustering_options = {**(clustering_options or {}), **qc_settings}
+                plan = workflow.prepare_plan(request, upload=h5ad, options=clustering_options, markers=marker_panel)
+                if clustering_parent is not None:
+                    plan["source_job_id"] = clustering_parent
+                if h5ad is not None:
+                    uploads[singlecell_cluster.INPUT_NAME] = h5ad
+                if marker_panel is not None:
+                    uploads[singlecell_cluster.MARKER_INPUT] = marker_panel
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -255,6 +275,20 @@ class JobStore:
                 directory.rmdir()
             raise
         return record
+
+    def _singlecell_input(self, job_id: str) -> tuple[bytes, dict]:
+        job = self.get(job_id)
+        plan = job["plan"]
+        if job["status"] != "completed" or plan["id"] != singlecell.WORKFLOW_ID or plan["input_mode"] != "h5ad":
+            raise JobError("请引用已完成且使用自带 H5AD 的单细胞质控任务。")
+        path = self._directory(job_id) / singlecell.INPUT_NAME
+        if path.is_symlink() or path.resolve() != path or not path.is_file():
+            raise JobError("找不到原质控任务的 H5AD 文件。")
+        try:
+            with path.open("rb") as stream:
+                return stream.read(singlecell.MAX_UPLOAD_BYTES + 1), plan["singlecell"]
+        except OSError as error:
+            raise JobError("无法读取原质控任务的 H5AD 文件。") from error
 
     def _geo_source(self, job_id: str) -> Path:
         record = self.get(job_id)
@@ -466,6 +500,8 @@ class JobStore:
             elif workflow is atac:
                 artifacts = workflow.run_analysis(directory, mode, progress, thresholds=plan["thresholds"])
             elif workflow is pathways:
+                artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"])
+            elif workflow is singlecell_cluster:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"])
             else:
                 artifacts = workflow.run_analysis(directory, mode, progress)

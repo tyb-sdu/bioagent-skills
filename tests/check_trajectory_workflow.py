@@ -137,7 +137,8 @@ async def check_demo(store):
                 ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}),
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
-                ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}))
+                ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
+                ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -147,6 +148,13 @@ async def check_demo(store):
             result = (await client.call_tool("get_job", args)).structured_content
             assert all(result["summary"][key] == value for key, value in expected.items()), result
             assert artifact in {item["name"] for item in result["artifacts"]}, result
+            if tool == "prepare_singlecell_clustering":
+                with ZipFile(store.artifact(demo["id"], artifact)) as archive:
+                    clusters = list(csv.DictReader(archive.read("cluster-summary.csv").decode().splitlines()))
+                    assert {"T cell", "B cell", "Monocyte"} <= {row["cell_type_candidate"] for row in clusters}, clusters
+                    assert result["summary"]["marker_rows"] > 0
+                restricted = await client.call_tool("prepare_singlecell_clustering", {"source_job_id": demo["id"]})
+                assert restricted.is_error
         for mode, tests in (("ora", 24), ("prerank", 12)):
             demo = (await client.call_tool("prepare_pathway_enrichment", {"analysis": mode})).structured_content
             args = {"job_id": demo["id"]}
@@ -297,7 +305,8 @@ def check_uploaded_counts(store, positive_effect):
                 assert b"<text " in svg and b"Signal &lt;baseline&gt;" in svg, svg[:300]
                 assert b"Signal &lt;baseline&gt;" in request("GET", files + "report.html")
 
-            check_singlecell_upload(store, request)
+            source_id = check_singlecell_upload(store, request)
+            check_clustering_upload(store, request, source_id)
             check_proteomics_upload(store, request)
             check_metabolomics_upload(store, request)
             check_methylation_upload(store, request)
@@ -641,6 +650,7 @@ def check_singlecell_upload(store, request):
         "singlecell": config,
     }))
     base = f"/api/jobs/{created['id']}"
+    source_id = created["id"]
     wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
     samples = list(csv.DictReader(request("GET", base + "/artifacts/sample-qc.csv").decode().splitlines()))
     assert [sample["retained"] for sample in samples] == ["1", "2"], samples
@@ -676,6 +686,58 @@ def check_singlecell_upload(store, request):
         file["obsm"]["spatial"][1] = file["obsm"]["spatial"][0]
     with np.testing.assert_raises(SingleCellError):
         read_h5ad(path, config, spatial=True)
+    return source_id
+
+
+def check_clustering_upload(store, request, source_id):
+    import anndata as ad
+    import pandas as pd
+    from mcp import Client
+    from bioagent_skills import singlecell_cluster
+    from bioagent_skills.mcp_server import build_server
+
+    async def call(tool, args):
+        async with Client(build_server(store)) as client:
+            result = await client.call_tool(tool, args)
+            assert not result.is_error, result
+            return result.structured_content
+
+    assert singlecell_cluster.TITLE in request("GET", "/").decode()
+    reuse = asyncio.run(call("prepare_singlecell_clustering", {"source_job_id": source_id, "panel": "pbmc"}))
+    assert reuse["status"] == "pending" and reuse["plan"]["source_job_id"] == source_id
+    assert reuse["plan"]["settings"]["qc"]["sample_column"] == "run_id"
+    base = f"/api/jobs/{reuse['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    result = asyncio.run(call("get_job", {"job_id": reuse["id"]}))
+    assert result["summary"]["clusters"] == 0 and result["summary"]["retained"] == 3
+
+    count, samples, _, _, symbols = singlecell_cluster.demo_counts()
+    obs = pd.DataFrame({"sample_id": samples}, index=[f"BC{i}" for i in range(len(samples))])
+    var = pd.DataFrame({"symbol": symbols}, index=[f"Gene{i}" for i in range(len(symbols))])
+    path = store.root.parent / "clustering-fixture.h5ad"
+    ad.AnnData(X=count.astype("int32"), obs=obs, var=var).write_h5ad(path, compression="gzip")
+    markers = (b"cell_type\tgene_symbol\nT-like A\tCD3D\nT-like A\tCD3E\nT-like B\tCD3D\nT-like B\tCD3E\n"
+               b"B cell\tMS4A1\nB cell\tCD79A\nB cell\tCD79B\n")
+    settings = {"counts_source": "X", "sample_column": "sample_id", "gene_symbols": "symbol", "min_genes": 8,
+                "max_mt_percent": None, "resolution": .6, "panel": "custom"}
+    upload = {"workflow": singlecell_cluster.WORKFLOW_ID, "request": "Cluster uploaded counts",
+              "h5ad": base64.b64encode(path.read_bytes()).decode(), "clustering": settings}
+    request("POST", "/api/jobs", upload, expected=(400,))
+    plan = json.loads(request("POST", "/api/jobs", {**upload, "markers": base64.b64encode(markers).decode()}))
+    base = f"/api/jobs/{plan['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/cell-clustering.zip"))) as archive:
+        assert archive.testzip() is None and b"<text " in archive.read("figure.svg")
+        summary = json.loads(archive.read("run.json"))
+        assert summary["source_sha256"]["panel"] == hashlib.sha256(markers).hexdigest()
+        clusters = list(csv.DictReader(archive.read("cluster-summary.csv").decode().splitlines()))
+        assert any(row["status"] == "ambiguous" and row["cell_type_candidate"] == "" for row in clusters), clusters
+        assert any(row["cell_type_candidate"] == "B cell" for row in clusters), clusters
+        cells = list(csv.DictReader(archive.read("cell-clusters.csv").decode().splitlines()))
+        assert cells[0]["annotation_status"] == "excluded_qc" and cells[0]["cell_type_candidate"] == ""
+        markers = list(csv.DictReader(archive.read("cluster-markers.csv").decode().splitlines()))
+        assert len(cells) == 240 and any(row["gene_symbol"] == "CD3D" and row["gene_id"] != "CD3D" for row in markers)
+        assert request("GET", base + "/artifacts/cluster-markers.csv") == archive.read("cluster-markers.csv")
 
 
 def check_raw_geo_report(root):

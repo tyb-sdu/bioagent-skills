@@ -1,0 +1,349 @@
+"""Leiden clusters, descriptive RNA markers and curated marker-panel annotation."""
+
+import base64
+from collections import Counter
+import csv
+from hashlib import sha256
+from html import escape
+from importlib.metadata import version
+from io import StringIO
+import re
+import socket
+from zipfile import ZIP_DEFLATED, ZipFile
+
+if __package__:
+    from . import singlecell
+    from .gene_annotation import SYMBOL
+    from .public_source import write_record
+    from .singlecell_input import SingleCellError, read_h5ad
+else:
+    import singlecell
+    from gene_annotation import SYMBOL
+    from public_source import write_record
+    from singlecell_input import SingleCellError, read_h5ad
+
+
+WORKFLOW_ID = "human-singlecell-clustering"
+TITLE = "人类单细胞 RNA 聚类与细胞注释"
+DEFAULT_REQUEST = "演示单细胞 Leiden 聚类、标记基因与 PBMC 类型注释"
+INPUT_NAME = singlecell.INPUT_NAME
+MARKER_INPUT = "marker-panel.tsv"
+MAX_UPLOAD_BYTES = singlecell.MAX_UPLOAD_BYTES
+MAX_MARKER_BYTES = 64 * 1024
+OUTPUTS = ("report.html", "plot.png", "cell-clusters.csv", "cluster-markers.csv", "run.json", "cell-clustering.zip")
+METHOD = "先进行质控、归一化及 PCA，再对 UMAP 使用的邻居图做 Leiden 聚类，逐群计算标记基因和候选细胞类型。"
+LIMITS = "面板标签属于探索性注释。无适用标记或证据冲突时保留未定状态。群标记用于描述表达差异。"
+SOURCES = {**singlecell.SOURCES, "Leiden 方法": "https://doi.org/10.1038/s41598-019-41695-z",
+           "Seurat PBMC3k 标记": "https://satijalab.org/seurat/articles/pbmc3k_tutorial",
+           "Scanpy PBMC3k 教学": "https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html"}
+PBMC = {
+    "T cell": ("CD3D", "CD3E", "TRAC"),
+    "B cell": ("MS4A1", "CD79A", "CD79B", "CD19"),
+    "NK cell": ("GNLY", "NKG7", "KLRD1"),
+    "Monocyte": ("LYZ", "LST1", "CTSS", "FCN1"),
+    "Dendritic cell": ("FCER1A", "CD1C", "CLEC10A"),
+    "Platelet": ("PPBP", "PF4", "NRGN"),
+}
+PANEL_LABELS = {"none": "不做细胞类型注释", "pbmc": "人类 PBMC 标记面板", "custom": "自定义标记面板"}
+TYPE_NAME = re.compile(r"[^\W_][\w .()+/\-]{0,63}")
+DEFAULT_RESOLUTION = .6
+MIN_MARKER_CELLS, MAX_MARKERS = 5, 25
+MIN_TYPE_CELLS, MIN_SUPPORTING_MARKERS = 10, 2
+MIN_DETECTION, MIN_DETECTION_DELTA, MIN_SCORE, MIN_MARGIN = .15, .10, .08, .07
+
+
+def describe_workflows():
+    return [{"id": WORKFLOW_ID, "title": TITLE, "engine": "Leiden / UMAP", "input_modes": ["demo", "h5ad"],
+             "outputs": list(OUTPUTS), "description": METHOD}]
+
+
+def require_analysis_dependencies():
+    singlecell.require_analysis_dependencies()
+    try:
+        import igraph
+        import leidenalg
+    except (ImportError, OSError) as error:
+        raise SingleCellError('计算主机缺少 Leiden 依赖，请安装 ".[singlecell-cluster]"。') from error
+
+
+def _read_panel(raw):
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_MARKER_BYTES:
+        raise SingleCellError("自定义标记面板须为不超过 64 KiB 的 UTF-8 TSV。")
+    try:
+        rows = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), delimiter="\t", strict=True)
+        if next(rows, []) != ["cell_type", "gene_symbol"]:
+            raise SingleCellError("标记面板的表头须为 cell_type 和 gene_symbol。")
+        panel = {}
+        for line, row in enumerate(rows, 2):
+            if len(row) != 2:
+                raise SingleCellError(f"标记面板第 {line} 行须有两列。")
+            name, gene = (value.strip() for value in row)
+            if (not TYPE_NAME.fullmatch(name) or name.casefold() in ("unassigned", "ambiguous")
+                    or not SYMBOL.fullmatch(gene)):
+                raise SingleCellError(f"标记面板第 {line} 行的类型或人类基因符号无效。")
+            genes = panel.setdefault(name, [])
+            gene = gene.upper()
+            if gene in genes:
+                raise SingleCellError(f"标记面板第 {line} 行重复。")
+            genes.append(gene)
+            if len(panel) > 32 or len(genes) > 40:
+                raise SingleCellError("标记面板最多 32 类，每类最多 40 个基因。")
+    except (UnicodeError, csv.Error) as error:
+        raise SingleCellError("标记面板须为有效的 UTF-8 TSV。") from error
+    if not panel or any(len(genes) < MIN_SUPPORTING_MARKERS for genes in panel.values()):
+        raise SingleCellError("标记面板每种细胞类型至少需要两个不同的标记基因。")
+    return panel
+
+
+def prepare_plan(request, *, upload=None, options=None, markers=None):
+    demo = upload is None
+    opts = {} if options is None else options
+    expected = {"resolution", "panel"}
+    if not isinstance(opts, dict) or not opts.keys() <= (expected if demo else expected | singlecell.DEFAULTS.keys()):
+        raise SingleCellError("单细胞聚类设置无效。")
+    resolution = opts.get("resolution", DEFAULT_RESOLUTION)
+    if type(resolution) not in (int, float) or not .1 <= resolution <= 2:
+        raise SingleCellError("Leiden 分辨率须为 0.1 至 2 的数值。")
+    panel = opts.get("panel", "pbmc" if demo else "none")
+    if not isinstance(panel, str) or panel not in PANEL_LABELS:
+        raise SingleCellError("请选择 PBMC、上传标记面板或跳过细胞类型注释。")
+    if (panel == "custom") != (markers is not None) or (demo and markers is not None):
+        raise SingleCellError("请在上传 H5AD 时同时选择并上传自定义标记面板。")
+    if markers is not None:
+        _read_panel(markers)
+    qc = singlecell.prepare_settings(upload, None if demo else {key: opts[key] for key in singlecell.DEFAULTS if key in opts})
+    source = "内置合成数据" if demo else f"H5AD · {qc['counts_source']} · 样本列 {qc['sample_column']}"
+    return {"id": WORKFLOW_ID, "title": TITLE, "request": request, "engine": "Leiden / UMAP",
+            "input_mode": "demo" if demo else "h5ad", "input_summary": f"{source} · 分辨率 {resolution:g} · {PANEL_LABELS[panel]}",
+            "method": METHOD, "limitations": LIMITS, "compute": "计算主机 CPU", "outputs": list(OUTPUTS),
+            "settings": {"qc": qc, "resolution": resolution, "panel": panel}}
+
+
+def demo_counts():
+    import numpy as np
+    from scipy.sparse import csr_matrix
+
+    rng = np.random.default_rng(singlecell.SEED)
+    backgrounds = [f"DEMO{i:03d}" for i in range(72)]
+    markers = [gene for genes in PBMC.values() for gene in genes]
+    symbols = np.asarray(["MT-CO1", *markers, *backgrounds])
+    matrix = rng.poisson(.04, (240, len(symbols)))
+    matrix[:, 1 + len(markers):] = rng.poisson(1.5, (len(matrix), len(backgrounds)))
+    for index, name in enumerate(("T cell", "B cell", "Monocyte")):
+        columns = np.flatnonzero(np.isin(symbols, PBMC[name]))
+        matrix[index * 80:(index + 1) * 80, columns] += rng.poisson(12, (80, len(columns)))
+    matrix[0] = 0
+    return csr_matrix(matrix.astype(float)), np.tile(["S01", "S02"], 120), symbols == "MT-CO1", symbols, symbols
+
+
+def _cluster(graph, resolution):
+    import igraph
+    import leidenalg
+    import numpy as np
+    from scipy.sparse import triu
+
+    edges = triu(graph, k=1, format="coo")
+    if not edges.nnz:
+        return None
+    network = igraph.Graph(n=graph.shape[0], edges=list(zip(edges.row.tolist(), edges.col.tolist())), directed=False)
+    partition = leidenalg.find_partition(network, leidenalg.RBConfigurationVertexPartition,
+                                         weights=edges.data.astype(float).tolist(), resolution_parameter=resolution,
+                                         seed=singlecell.SEED, n_iterations=-1)
+    sizes = Counter(partition.membership)
+    order = sorted(sizes, key=lambda label: (-sizes[label], label))
+    labels = {label: f"C{index:02d}" for index, label in enumerate(order, 1)}
+    return np.asarray([labels[label] for label in partition.membership])
+
+
+def _symbol_index(symbols):
+    normalized = [symbol.strip().upper() for symbol in symbols]
+    counts = Counter(normalized)
+    return {symbol: index for index, symbol in enumerate(normalized) if counts[symbol] == 1}, counts
+
+
+def _annotation(cluster, size, panel, symbol_index, symbol_counts, inside, difference):
+    rows, candidates = [], []
+    for label, markers in panel.items():
+        unique = [symbol for symbol in markers if symbol in symbol_index]
+        ambiguous = [symbol for symbol in markers if symbol_counts[symbol] > 1]
+        missing = [symbol for symbol in markers if not symbol_counts[symbol]]
+        indices = [symbol_index[symbol] for symbol in unique]
+        supporting = [symbol for symbol, index in zip(unique, indices)
+                      if inside[index] >= MIN_DETECTION and difference[index] >= MIN_DETECTION_DELTA]
+        score = float(difference[indices].mean()) if indices else None
+        eligible = (size >= MIN_TYPE_CELLS and score is not None and score >= MIN_SCORE
+                    and len(supporting) >= MIN_SUPPORTING_MARKERS)
+        if eligible:
+            candidates.append((score, label))
+        rows.append((cluster, label, ";".join(unique), ";".join(missing), ";".join(ambiguous),
+                     ";".join(supporting), score, int(eligible)))
+    candidates.sort(key=lambda entry: (-entry[0], entry[1]))
+    if not candidates:
+        return "", "too_small" if size < MIN_TYPE_CELLS else "insufficient_evidence", rows
+    if len(candidates) > 1 and candidates[0][0] - candidates[1][0] < MIN_MARGIN:
+        return "", "ambiguous", rows
+    return candidates[0][1], "candidate", rows
+
+
+def _literal(value):
+    return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\n", "\r")) else value
+
+
+def _summaries(matrix, clusters, samples, genes, symbols, mt, panel):
+    import numpy as np
+
+    total = np.asarray(matrix.sum(axis=0)).ravel()
+    detections = matrix.getnnz(axis=0)
+    symbol_index, symbol_counts = _symbol_index(symbols)
+    summary, markers, evidence, composition = [], [], [], []
+    for cluster in dict.fromkeys(clusters):
+        mask = clusters == cluster
+        inside_n, outside_n = int(mask.sum()), int((~mask).sum())
+        by_sample = sorted(Counter(samples[mask]).items())
+        label, status, picked = "", "not_requested" if not panel else "insufficient_contrast", []
+        if min(inside_n, outside_n) >= MIN_MARKER_CELLS:
+            subset = matrix[mask]
+            inside_counts = subset.getnnz(axis=0)
+            inside = inside_counts / inside_n
+            outside = (detections - inside_counts) / outside_n
+            delta_fraction = inside - outside
+            summed = np.asarray(subset.sum(axis=0)).ravel()
+            mean_in, mean_out = summed / inside_n, (total - summed) / outside_n
+            effect = mean_in - mean_out
+            eligible = np.flatnonzero((inside >= .10) & (delta_fraction > 0) & (effect > 0) & ~mt)
+            picked = eligible[np.lexsort((eligible, -delta_fraction[eligible], -effect[eligible]))[:MAX_MARKERS]]
+            for rank, gene in enumerate(picked, 1):
+                markers.append((cluster, rank, int(gene) + 1, _literal(genes[gene]), _literal(symbols[gene]),
+                                float(mean_in[gene]), float(mean_out[gene]), float(effect[gene]),
+                                float(inside[gene]), float(outside[gene]), float(delta_fraction[gene])))
+            if panel:
+                label, status, details = _annotation(cluster, inside_n, panel, symbol_index, symbol_counts, inside, delta_fraction)
+                evidence.extend(details)
+        summary.append((cluster, inside_n, len(by_sample), len(picked), label, status))
+        composition.extend((cluster, sample, count, count / inside_n) for sample, count in by_sample)
+    return sorted(summary), markers, evidence, composition
+
+
+def _plot(directory, coords, clusters, summary):
+    import numpy as np
+    from matplotlib import colormaps, rc_context
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(11.5, 5.7), layout="constrained")
+    FigureCanvasAgg(figure)
+    axes = figure.subplots(1, 2)
+    colors = colormaps["tab20"].colors
+    mapping = {cluster: label for cluster, _, _, _, label, _ in summary}
+    types = sorted(set(mapping.values()) - {""})
+    type_ids = {label: f"T{index:02d}" for index, label in enumerate(types, 1)}
+    for index, (axis, title) in enumerate(zip(axes, ("Leiden clusters", "Cell-type candidates"))):
+        axis.set(title=title, xlabel="UMAP 1", ylabel="UMAP 2", xticks=[], yticks=[])
+        if coords is None or clusters is None:
+            axis.text(.5, .5, "Clustering overview unavailable", ha="center", transform=axis.transAxes)
+            continue
+        labels = clusters if index == 0 else np.asarray([type_ids.get(mapping[cluster], "Unassigned") for cluster in clusters])
+        groups = sorted(set(labels))
+        for position, label in enumerate(groups):
+            points = coords[labels == label]
+            color = "#a2acb4" if label == "Unassigned" else colors[position % len(colors)]
+            axis.scatter(*points.T, color=color, s=9, alpha=.68, linewidths=0, label=label)
+        if len(groups) <= 20:
+            axis.legend(loc="upper center", bbox_to_anchor=(.5, -.08), ncols=min(5, len(groups)), frameon=False, fontsize=8)
+    figure.savefig(directory / "plot.png", dpi=170)
+    with rc_context({"svg.fonttype": "none"}):
+        figure.savefig(directory / "figure.svg")
+    return type_ids
+
+
+def _report(directory, record, clusters, type_ids):
+    chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
+    counts = record["summary"]
+    plot_rows = "".join("<tr>" + "".join(f"<td>{escape(str(value))}</td>" for value in
+                        (cluster, n, samples, markers, " ".join((type_ids[label], label)) if label in type_ids else "—", status))
+                        + "</tr>" for cluster, n, samples, markers, label, status in clusters)
+    links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
+    note = {"too_few_cells": "质控保留细胞不足 12 个。", "too_few_variable_genes": "有效变化的非线粒体基因不足。",
+            "nonfinite_embedding": "UMAP 坐标不可用。", "computed": ""}[record["embedding"]["status"]]
+    (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1000px;padding:0 16px;color:#18313e}}
+img{{width:100%;height:auto}}th,td{{text-align:left;padding:.4rem .55rem;border-bottom:1px solid #d4dbe1}}table{{border-collapse:collapse}}</style>
+<h1>{TITLE}</h1><p>{counts["samples"]} 个样本，共 {counts["cells"]} 个细胞。质控后保留 {counts["retained"]} 个，
+得到 {counts["clusters"]} 个群，其中 {counts["annotated_clusters"]} 个群有候选类型。{note}</p>
+<p>Leiden 分辨率 {record["settings"]["resolution"]:g}。{PANEL_LABELS[record["settings"]["panel"]]}。</p>
+<img alt="按 Leiden 群和候选细胞类型着色的 UMAP" src="data:image/png;base64,{chart}">
+<table><thead><tr><th>群</th><th>细胞数</th><th>样本数</th><th>标记数</th><th>候选类型</th><th>状态</th></tr></thead>
+<tbody>{plot_rows}</tbody></table>
+<p>标记按群内与群外平均 log1p 表达差排序，并报告两边的检出比例。可用逐群样本构成检查样本偏倚。
+类型注释要求多个标记同时支持，候选类型分数接近时标为不明确。一个群的标签统一用于该群细胞。</p>
+<h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
+
+
+def run_analysis(directory, mode, progress, *, settings):
+    import numpy as np
+
+    progress(8, "正在读取 H5AD 计数、样本和基因符号。")
+    qc, hashes = settings["qc"], {}
+    if mode == "demo":
+        counts, samples, mt, genes, symbols = demo_counts()
+    else:
+        path = directory / INPUT_NAME
+        counts, samples, mt, genes, symbols = read_h5ad(path, qc, with_genes=True)
+        hashes["h5ad"] = sha256(path.read_bytes()).hexdigest()
+    panel = PBMC if settings["panel"] == "pbmc" else {}
+    if settings["panel"] == "custom":
+        with (directory / MARKER_INPUT).open("rb") as stream:
+            raw = stream.read(MAX_MARKER_BYTES + 1)
+        panel = _read_panel(raw)
+        hashes["panel"] = sha256(raw).hexdigest()
+    totals, detected, percent, reasons = singlecell.qc_metrics(counts, mt, qc)
+    retained, groups, _ = singlecell.write_qc_tables(directory, samples, totals, detected, percent, reasons)
+    progress(33, "正在计算主成分、近邻图和 UMAP。")
+    normalized = singlecell.log_normalize(counts[retained], totals[retained])
+    coords, embed, graph = singlecell.fit_embedding(normalized, feature_mask=~mt, keep_graph=True)
+    progress(62, "正在执行 Leiden 聚类和逐群标记分析。")
+    clusters = _cluster(graph, settings["resolution"]) if graph is not None else None
+    summaries, markers, evidence, composition = (_summaries(normalized, clusters, samples[retained], genes, symbols, mt, panel)
+                                                  if clusters is not None else ([], [], [], []))
+    labels = {cluster: (label, status) for cluster, _, _, _, label, status in summaries}
+    rows = [(index + 1, sample, int(retained[index]), "", "", "no_cluster" if retained[index] else "excluded_qc", "", "")
+            for index, sample in enumerate(samples)]
+    if clusters is not None:
+        for offset, index in enumerate(np.flatnonzero(retained)):
+            cluster = clusters[offset]
+            xy = tuple(map(float, coords[offset])) if coords is not None else ("", "")
+            rows[index] = (index + 1, samples[index], 1, cluster, *labels[cluster], *xy)
+    writer = singlecell.write_table
+    writer(directory / "cell-clusters.csv",
+           ("cell_index", "sample_id", "retained", "cluster", "cell_type_candidate", "annotation_status", "umap_1", "umap_2"), rows)
+    writer(directory / "cluster-summary.csv", ("cluster", "cells", "samples", "marker_genes", "cell_type_candidate", "status"), summaries)
+    writer(directory / "cluster-markers.csv",
+           ("cluster", "rank", "gene_index", "gene_id", "gene_symbol", "mean_log1p_in", "mean_log1p_rest",
+            "delta_mean_log1p", "fraction_in", "fraction_rest", "delta_fraction"), markers)
+    writer(directory / "annotation-evidence.csv", ("cluster", "cell_type", "mapped_symbols", "missing_symbols", "duplicate_symbols",
+           "supporting_symbols", "mean_detection_delta", "eligible"), evidence)
+    writer(directory / "cluster-samples.csv", ("cluster", "sample_id", "cells", "fraction_of_cluster"), composition)
+    writer(directory / "annotation-panel.csv", ("cell_type", "gene_symbol"),
+           ((label, marker) for label, entries in panel.items() for marker in entries))
+    progress(87, "正在打包聚类坐标、标记基因和注释依据。")
+    type_ids = _plot(directory, coords, clusters, summaries)
+    record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "settings": settings,
+              "source_sha256": hashes, "embedding": embed,
+              "summary": {"cells": int(counts.shape[0]), "genes": int(counts.shape[1]), "samples": len(groups),
+                          "retained": int(retained.sum()), "clusters": len(summaries),
+                          "annotated_clusters": sum(bool(row[4]) for row in summaries), "marker_rows": len(markers)},
+              "annotation": {"min_cells": MIN_TYPE_CELLS, "min_supporting_markers": MIN_SUPPORTING_MARKERS,
+                             "min_detection": MIN_DETECTION, "min_detection_delta": MIN_DETECTION_DELTA,
+                             "min_score": MIN_SCORE, "min_margin": MIN_MARGIN},
+              "methods": {"normalization_target": 10000, "clustering": "Leiden RBConfiguration on UMAP fuzzy neighbor graph",
+                          "seed": singlecell.SEED, "markers": "positive mean log1p and detection differences versus rest"},
+              "versions": {name: version(name) for name in ("h5py", "scikit-learn", "umap-learn", "igraph", "leidenalg")},
+              "citations": SOURCES}
+    write_record(directory, record)
+    _report(directory, record, summaries, type_ids)
+    with ZipFile(directory / "cell-clustering.zip", "w", compression=ZIP_DEFLATED) as archive:
+        for name in (*OUTPUTS[:-1], "figure.svg", "cell-qc.csv", "sample-qc.csv", "cluster-summary.csv",
+                     "annotation-evidence.csv", "annotation-panel.csv", "cluster-samples.csv"):
+            archive.write(directory / name, name)
+    return list(OUTPUTS)

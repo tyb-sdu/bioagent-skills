@@ -10,7 +10,7 @@ Linux
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,study,singlecell,spatial,pathways]'
+.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,study,singlecell,spatial,pathways,singlecell-cluster]'
 umask 077
 .venv/bin/python -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .venv/bin/bioagent-web --compute-host --no-browser --access-token-file "$HOME/.bioagent-web-token"
@@ -20,7 +20,7 @@ Windows PowerShell
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study,singlecell,spatial,pathways]"
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study,singlecell,spatial,pathways,singlecell-cluster]"
 .\.venv\Scripts\python.exe -c 'import secrets; from pathlib import Path; p = Path.home() / ".bioagent-web-token"; p.open("x").write(secrets.token_urlsafe(32) + "\n")'
 .\.venv\Scripts\bioagent-web.exe --compute-host --no-browser --access-token-file "$env:USERPROFILE\.bioagent-web-token"
 ```
@@ -106,6 +106,17 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 保留细胞按每细胞 10,000 总计数归一化后做 `log1p`。选用至少在 3 个保留细胞中检测到、方差最高的至多 1,000 个基因，采用最多 30 个主成分和固定随机种子计算 UMAP。保留细胞不足 12 个或有效基因不足时仍输出质控报告。下载 `singlecell.zip` 可获得报告、PNG/SVG、CSV、可用的 UMAP 坐标、输入校验值和运行参数。WorkBuddy 可调用 `prepare_singlecell_qc_demo` 运行合成教学示例。 [UMAP 方法](https://doi.org/10.21105/joss.00861)
 
+## 人类单细胞 RNA 聚类与细胞注释
+
+在工作台选择「人类单细胞 RNA 聚类与细胞注释」。上传去标识的原始计数 H5AD，确认计数、样本标签和基因符号的位置，设置与原质控入口相同。每次最多 16 MiB、10,000 个细胞、40,000 个基因和 20 个样本。若 `var` 索引使用 Ensembl 编号，请为注释选择实际保存基因符号的 `var` 列。可在界面调整 Leiden 分辨率（0.1–2，默认 0.6）。 [单细胞分析最佳实践](https://doi.org/10.1038/s41576-023-00586-w) · [Leiden 方法论文](https://doi.org/10.1038/s41598-019-41695-z)
+
+- **聚类与标记。** 对质控保留细胞进行每细胞 10,000 计数归一化及 `log1p`。使用最多 1,000 个非线粒体高方差基因做 PCA，在 UMAP 使用的加权近邻图上做 Leiden。每群与其余保留细胞比较，当两边各至少有 5 个细胞时，最多报告 25 个平均表达与检出率均升高的非线粒体标记。结果表提供两个群体的表达均值和检测率，适合探索性标记和样本构成检查。用于条件间推断时需另按生物学样本建模。 [Scanpy 聚类与标记说明](https://scanpy.readthedocs.io/en/stable/tutorials/basics/clustering.html)
+- **候选细胞类型。** 人类外周血可选择 PBMC 标记面板。其他组织可上传 UTF-8 TSV（64 KiB 内），包含 `cell_type` 和 `gene_symbol` 两列，每类至少两个不同标记。按群内外检出率差进行候选评分。每群至少 10 个细胞，至少两个唯一匹配的基因同时满足群内检出率 ≥ 15% 且相较群外增加 ≥ 10 个百分点。平均检出率差至少 8 个百分点。前两位合格候选相差不足 7 个百分点时保持未定。逐群证据表记录匹配、缺失、重复符号和支持标记。 [Seurat PBMC 参考标记](https://satijalab.org/seurat/articles/pbmc3k_tutorial) · [Scanpy PBMC3k](https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html)
+
+结果包包含质控表、逐细胞 UMAP 坐标及群号、逐群和逐样本构成、标记基因、候选标签及依据、HTML 和可编辑 SVG。逐细胞行号可与 H5AD 原始行序对齐。计算主机可安装 `.[singlecell-cluster]`。
+
+MCP 调用 `prepare_singlecell_clustering`。省略 `source_job_id` 会创建教学示例。默认审阅连接可以引用已完成且使用自带 H5AD 的单细胞质控任务，继承其原始计数位置、样本列、符号列和质控阈值。传 `panel="pbmc"` 开启外周血注释，或传 `panel="custom"` 和 `marker_table` 文本。通过 `review_url` 在网页确认后运行，使用 `get_job` 获取摘要和下载链接。
+
 ## 人类通路富集分析
 
 在工作台选择「人类通路富集分析」。可选 Reactome，GO 的生物过程（BP）、分子功能（MF）、细胞组分（CC），也可同时选择全部。主表使用 UTF-8，每次最多 30,000 个基因、12 MiB。基因列可用 `gene_id`、`feature_id`、`entrez_id`、`gene_symbol` 或 `gene`。接受人类 Entrez、可带版本号的 Ensembl 基因编号和 HGNC 现行符号。未映射或一对多的编号会记录并排除，多行映射到同一个 Entrez ID 时任务会提示去重。 [HGNC 归档](https://www.genenames.org/download/archive/) · [Bader Lab GeneSets](https://www.baderlab.org/GeneSets)
@@ -167,7 +178,7 @@ MCP 调用 `prepare_pathway_enrichment`，`analysis` 填 `ora` 或 `prerank`。`
 
 WorkBuddy 的自定义连接器可以用 `stdio` 启动 `ssh.exe`。SSH 将 MCP 消息传给 5090 上的 BioAgent，任务和结果都存在计算主机上。WorkBuddy 可在对话里提交教学任务并查询完成状态和摘要。下载文件时打开网页，并保持前面的 SSH 端口转发。 [WorkBuddy 连接器规范](https://open.workbuddy.cn/docs/connector)
 
-1. 在计算主机的 Python 3.12 项目环境中安装 MCP 和分析依赖。在项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,study,mcp,singlecell,spatial,pathways]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
+1. 在计算主机的 Python 3.12 项目环境中安装 MCP 和分析依赖。在项目目录运行 `.venv/bin/python -m pip install --only-binary=:all: '.[trajectory,expression,bulk,plots,study,mcp,singlecell,spatial,pathways,singlecell-cluster]'`，记录 `.venv/bin/bioagent-mcp` 的绝对路径。
 2. 在用户电脑上配置 SSH 别名 `bioagent-5090`。如果走公司已有的本机转发，让别名指向该转发地址和端口。经独立渠道核对主机指纹，并为有权访问服务器的用户配置 SSH 密钥或代理。用 `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -T bioagent-5090 hostname` 检查该别名能无交互登录，输出应为计算主机名。私钥、密码留在各自的认证渠道。
 3. 在 WorkBuddy 依次打开「专家 · 技能 · 连接器」→「连接器」→「自定义连接器」→「添加 MCP」。在 `mcpServers` 中加入[连接器示例](../examples/workbuddy/mcp.example.json)中的 `bioagent-5090` 条目，把 `/home/bioagent/app/.venv/bin/bioagent-mcp` 换成实际绝对路径。示例给出 Windows OpenSSH 的标准路径，如果系统位置不同也应替换。保存并完成 WorkBuddy 的信任确认。 [腾讯桌面端配置指引](https://docs.ardot.tencent.com/ardot-mcp/ide-integration.html#workbuddy)
 4. 当计算主机管理员授权对话内提交教学任务时，保留示例末尾的 `--allow-teaching-submit 5090` 两个参数，其中 `5090` 要与上一步核对的主机名一致。移除这两个参数即可采用默认的网页确认流程。可选[配套 Skill](../examples/workbuddy/bioagent-trajectory/SKILL.md)用于提示 WorkBuddy 如何使用工具。WorkBuddy 版本和企业策略可能影响能否使用自定义连接器。

@@ -123,32 +123,44 @@ def qc_metrics(counts, mt, settings):
     return totals, detected, percent, {"zero_counts": zero, "low_detected_genes": low, "high_mt_percent": high}
 
 
-def _embedding(counts, totals):
+def log_normalize(counts, totals):
+    import numpy as np
+
+    if not len(totals):
+        return counts
+    normalized = counts.multiply((10_000 / totals)[:, None]).tocsr()
+    normalized.data = np.log1p(normalized.data)
+    return normalized
+
+
+def fit_embedding(normalized, *, feature_mask=None, keep_graph=False):
     import numpy as np
     from sklearn.decomposition import PCA
 
-    if counts.shape[0] < MIN_CELLS_UMAP:
-        return None, {"status": "too_few_cells"}
-    normalized = counts.multiply((10_000 / totals)[:, None]).tocsr()
-    normalized.data = np.log1p(normalized.data)
+    n_cells, n_genes = normalized.shape
+    if n_cells < MIN_CELLS_UMAP:
+        return None, {"status": "too_few_cells"}, None
     means = np.asarray(normalized.mean(axis=0)).ravel()
     variances = np.asarray(normalized.power(2).mean(axis=0)).ravel() - means ** 2
-    detected = np.bincount(normalized.indices, minlength=counts.shape[1])
-    eligible = np.flatnonzero((variances > 1e-10) & (detected >= 3))
+    detected = np.bincount(normalized.indices, minlength=n_genes)
+    valid = (variances > 1e-10) & (detected >= 3)
+    if feature_mask is not None:
+        valid &= feature_mask
+    eligible = np.flatnonzero(valid)
     selected = eligible[np.argsort(-variances[eligible], kind="stable")][:MAX_FEATURES_UMAP]
     if len(selected) < 3:
-        return None, {"status": "too_few_variable_genes"}
+        return None, {"status": "too_few_variable_genes"}, None
     from umap import UMAP
 
-    components = min(30, len(totals) - 1, len(selected) - 1)
+    components = min(30, n_cells - 1, len(selected) - 1)
     coords = PCA(n_components=components, svd_solver="arpack", random_state=SEED).fit_transform(normalized[:, selected])
-    neighbors = min(15, len(totals) - 1)
+    neighbors = min(15, n_cells - 1)
     model = UMAP(n_neighbors=neighbors, min_dist=.3, metric="euclidean", init="random", random_state=SEED, n_jobs=1)
     projected = model.fit_transform(coords)
     if not np.isfinite(projected).all():
-        return None, {"status": "nonfinite_embedding"}
+        return None, {"status": "nonfinite_embedding"}, model.graph_ if keep_graph else None
     return projected, {"status": "computed", "selected_gene_columns": (selected + 1).tolist(), "pca_components": components,
-                       "neighbors": neighbors, "min_dist": .3, "random_state": SEED}
+                       "neighbors": neighbors, "min_dist": .3, "random_state": SEED}, model.graph_ if keep_graph else None
 
 
 def write_table(path, fields, rows):
@@ -238,19 +250,9 @@ img{{width:100%;height:auto}}table{{border-collapse:collapse;font-size:.9rem}}td
                                           encoding="utf-8")
 
 
-def run_analysis(directory, mode, progress, *, settings):
+def write_qc_tables(directory, samples, totals, detected, percent, reasons):
     import numpy as np
 
-    progress(8, "正在读取原始计数和样本标签。")
-    source_hash = None
-    if mode == "demo":
-        counts, samples, mt = demo_counts()
-    else:
-        path = directory / INPUT_NAME
-        counts, samples, mt = read_h5ad(path, settings)
-        source_hash = sha256(path.read_bytes()).hexdigest()
-    progress(30, "正在计算逐细胞和逐样本质量指标。")
-    totals, detected, percent, reasons = qc_metrics(counts, mt, settings)
     retained = ~np.logical_or.reduce(list(reasons.values()))
     groups = {sample: samples == sample for sample in sorted(set(samples))}
     sample_rows = []
@@ -265,8 +267,25 @@ def run_analysis(directory, mode, progress, *, settings):
                  ((i + 1, sample, int(totals[i]), int(detected[i]), float(percent[i]) if math.isfinite(percent[i]) else "",
                    int(retained[i]), ";".join(reason for reason, flags in reasons.items() if flags[i]))
                   for i, sample in enumerate(samples)))
+    return retained, groups, sample_rows
+
+
+def run_analysis(directory, mode, progress, *, settings):
+    import numpy as np
+
+    progress(8, "正在读取原始计数和样本标签。")
+    source_hash = None
+    if mode == "demo":
+        counts, samples, mt = demo_counts()
+    else:
+        path = directory / INPUT_NAME
+        counts, samples, mt = read_h5ad(path, settings)
+        source_hash = sha256(path.read_bytes()).hexdigest()
+    progress(30, "正在计算逐细胞和逐样本质量指标。")
+    totals, detected, percent, reasons = qc_metrics(counts, mt, settings)
+    retained, groups, sample_rows = write_qc_tables(directory, samples, totals, detected, percent, reasons)
     progress(52, "正在生成降维概览，首次运行需初始化 UMAP。")
-    coords, embed = _embedding(counts[retained], totals[retained])
+    coords, embed, _ = fit_embedding(log_normalize(counts[retained], totals[retained]))
     if coords is not None:
         write_table(directory / "cell-umap.csv", ("cell_index", "sample_id", "umap_1", "umap_2"),
                      ((row + 1, samples[row], float(x), float(y)) for row, (x, y) in zip(np.flatnonzero(retained), coords)))

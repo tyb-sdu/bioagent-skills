@@ -136,7 +136,7 @@ def _labels(node, n):
     return values[codes]
 
 
-def read_h5ad(path, options, *, spatial=False):
+def read_h5ad(path, options, *, spatial=False, with_genes=False):
     import h5py
     import numpy as np
 
@@ -157,6 +157,11 @@ def read_h5ad(path, options, *, spatial=False):
             if not isinstance(field, str) or not COLUMN.fullmatch(field):
                 raise SingleCellError("H5AD 的基因符号列或 var 索引无效。")
             symbols = _labels(_member(var, field), genes)
+            if with_genes:
+                gene_index = var.attrs.get("_index", "_index")
+                if not isinstance(gene_index, str) or not COLUMN.fullmatch(gene_index):
+                    raise SingleCellError("H5AD 的 var 索引无效。")
+                gene_ids = symbols if gene_index == field else _labels(_member(var, gene_index), genes)
             if spatial:
                 dataset = _dataset(_member(_member(handle, "obsm"), "spatial"), (cells, 2))
                 if dataset.dtype.kind not in "iuf":
@@ -169,4 +174,8 @@ def read_h5ad(path, options, *, spatial=False):
     except (OSError, UnicodeError, TypeError, OverflowError, KeyError) as error:
         raise SingleCellError("无法从 H5AD 读取所选计数或注释。请检查 H5AD 文件。") from error
     mt = np.array([label.upper().startswith("MT-") for label in symbols])
-    return (counts, samples, mt, xy) if spatial else (counts, samples, mt)
+    if spatial:
+        return counts, samples, mt, xy
+    if with_genes:
+        return counts, samples, mt, gene_ids, symbols
+    return counts, samples, mt

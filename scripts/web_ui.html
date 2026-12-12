@@ -163,6 +163,7 @@
             <option value="bulk-splicing-qc">bulk RNA-seq 剪接事件质控</option>
             <option value="human-scatac-qc">人类单细胞 ATAC-seq 质控</option>
             <option value="human-pathway-enrichment">人类通路富集分析</option>
+            <option value="human-singlecell-clustering">人类单细胞 RNA 聚类与细胞注释</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -209,6 +210,26 @@
             <label for="singlecell-max-mt">线粒体比例上限（%） <span class="help">（留空则仅统计）</span>
               <input class="workflow" id="singlecell-max-mt" type="text" maxlength="7" inputmode="decimal">
             </label>
+          </div>
+          <div class="files" id="singlecell-cluster-options" hidden>
+            <label for="singlecell-resolution">Leiden 分辨率
+              <input class="workflow" id="singlecell-resolution" type="text" value="0.6" maxlength="8" inputmode="decimal">
+            </label>
+            <div id="singlecell-panel-options" hidden>
+              <label for="singlecell-panel">细胞类型注释来源
+                <select class="workflow" id="singlecell-panel">
+                  <option value="none">仅聚类和标记基因</option>
+                  <option value="pbmc">人类外周血 PBMC 标记</option>
+                  <option value="custom">上传自定义标记面板</option>
+                </select>
+              </label>
+              <div id="singlecell-panel-file" hidden>
+                <label for="singlecell-markers">标记面板 TSV（最多 64 KiB）
+                  <input id="singlecell-markers" type="file" accept=".tsv">
+                </label>
+                <p class="help">使用 cell_type 和 gene_symbol 两列，每类至少两个标记基因。</p>
+              </div>
+            </div>
           </div>
           <div class="files" id="proteomics-files" hidden>
             <label for="protein-table">蛋白丰度 TSV <span class="help">（最多 4 MiB）</span>
@@ -467,6 +488,9 @@
       'scatac.zip': '单细胞 ATAC-seq 质控结果包',
       'pathways.zip': '通路富集结果包',
       'enrichment.csv': '完整富集检验表',
+      'cell-clustering.zip': '单细胞聚类与注释结果包',
+      'cell-clusters.csv': '逐细胞聚类、注释和坐标',
+      'cluster-markers.csv': '逐群标记基因',
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
@@ -480,6 +504,7 @@
       'bulk-splicing-qc': {demo: '演示剪接事件质控', custom: '检查 PSI 分布、事件可用性与样本一致性', format: '使用 rMATS 结果或 PSI TSV'},
       'human-scatac-qc': {demo: '演示单细胞 ATAC-seq 质控', custom: '检查单细胞 ATAC 的片段数、FRiP 和 TSS 富集', format: '使用逐细胞质控 CSV 或 TSV'},
       'human-pathway-enrichment': {demo: '演示 GO 与 Reactome 通路富集', custom: '分析我的人类基因数据的通路富集', format: '使用差异表达表或基因排序表'},
+      'human-singlecell-clustering': {demo: '演示单细胞聚类、标记基因和 PBMC 类型注释', custom: '对单细胞 RNA 数据聚类并查看细胞类型', format: '使用原始计数 H5AD'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -840,14 +865,18 @@
       const plotting = workflow === 'scientific-table-plot';
       const geo = workflow === 'geo-expression-import';
       const spatial = workflow === 'human-spatial-qc';
+      const clustering = workflow === 'human-singlecell-clustering';
       byId('geo-options').hidden = !custom || !geo;
       byId('annotation-input').hidden = !custom || workflow !== 'human-gene-annotation';
       byId('custom-label').textContent = geo ? '公开数据库' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
-      byId('singlecell-file').hidden = !custom || (!spatial && workflow !== 'human-singlecell-qc');
+      byId('singlecell-file').hidden = !custom || (!spatial && !clustering && workflow !== 'human-singlecell-qc');
       byId('spatial-y-field').hidden = !spatial;
+      byId('singlecell-cluster-options').hidden = !clustering;
+      byId('singlecell-panel-options').hidden = !custom;
+      byId('singlecell-panel-file').hidden = byId('singlecell-panel').value !== 'custom';
       byId('proteomics-files').hidden = !custom || workflow !== 'human-proteomics-qc';
       byId('metabolomics-files').hidden = !custom || workflow !== 'metabolomics-peak-qc';
       byId('methylation-files').hidden = !custom || workflow !== 'human-methylation-qc';
@@ -878,7 +907,7 @@
     }
 
     form.addEventListener('change', (event) => {
-      if (['mode', 'workflow'].includes(event.target.name) || ['plot-chart', 'pathways-method'].includes(event.target.id)) updateInput();
+      if (['mode', 'workflow'].includes(event.target.name) || ['plot-chart', 'pathways-method', 'singlecell-panel'].includes(event.target.id)) updateInput();
     });
 
     form.addEventListener('submit', async (event) => {
@@ -891,6 +920,13 @@
         const data = {request: field.value.trim(), workflow};
         if (workflow === 'scientific-table-plot') {
           data.plot = {chart: byId('plot-chart').value, theme: byId('plot-theme').value};
+        }
+        if (workflow === 'human-singlecell-clustering') {
+          const resolution = byId('singlecell-resolution').value.trim();
+          if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(resolution) || Number(resolution) < .1 || Number(resolution) > 2) {
+            throw new Error('Leiden 分辨率须为 0.1 至 2 的数值。');
+          }
+          data.clustering = {resolution: Number(resolution)};
         }
         if (workflow === 'human-pathway-enrichment') {
           data.pathways = {analysis: byId('pathways-method').value, collection: byId('pathways-collection').value};
@@ -966,7 +1002,7 @@
             data.table = await readFile(byId('protein-table').files[0], '.tsv', 4);
             const groups = byId('protein-groups').files[0];
             if (groups) data.groups = await readFile(groups, '.tsv', 16 / 1024);
-          } else if (['human-singlecell-qc', 'human-spatial-qc'].includes(workflow)) {
+          } else if (['human-singlecell-qc', 'human-spatial-qc', 'human-singlecell-clustering'].includes(workflow)) {
             const sample = byId('singlecell-sample').value.trim();
             const symbols = byId('singlecell-symbols').value.trim();
             const min = byId('singlecell-min-genes').value.trim();
@@ -978,6 +1014,11 @@
             const settings = {counts_source: byId('singlecell-counts').value, sample_column: sample,
               gene_symbols: symbols, min_genes: Number(min), max_mt_percent: mt ? Number(mt) : null};
             if (workflow === 'human-spatial-qc') data.spatial = {...settings, y_axis: byId('spatial-y').value};
+            else if (workflow === 'human-singlecell-clustering') {
+              const panel = byId('singlecell-panel').value;
+              Object.assign(data.clustering, settings, {panel});
+              if (panel === 'custom') data.markers = await readFile(byId('singlecell-markers').files[0], '.tsv', 64 / 1024);
+            }
             else data.singlecell = settings;
             data.h5ad = await readFile(byId('singlecell-h5ad').files[0], '.h5ad', workflow === 'human-spatial-qc' ? 32 : 16);
           } else if (workflow === 'scientific-table-plot') {
