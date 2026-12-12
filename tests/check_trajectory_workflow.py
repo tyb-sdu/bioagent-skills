@@ -416,7 +416,15 @@ def check_metabolomics_upload(store, request):
 
 
 def check_pathway_upload(store, request):
+    from mcp import Client
     from bioagent_skills import pathways
+    from bioagent_skills.mcp_server import build_server
+
+    async def pathway_summary(job_id):
+        async with Client(build_server(store)) as client:
+            result = await client.call_tool("get_job", {"job_id": job_id})
+            assert not result.is_error, result
+            return result.structured_content["summary"]
 
     payload = {"workflow": pathways.WORKFLOW_ID, "request": "Check pathway enrichment"}
     assert pathways.TITLE in request("GET", "/").decode()
@@ -439,6 +447,7 @@ def check_pathway_upload(store, request):
             record = json.loads(archive.read("run.json"))
             assert record["input_sha256"] == hashlib.sha256(data).hexdigest()
             assert record["summary"]["eligible_genes"] == 80
+            assert asyncio.run(pathway_summary(job["id"])) == {"compute_host": socket.gethostname(), **record["summary"]}
             rows = list(csv.DictReader(archive.read("enrichment.csv").decode().splitlines()))
             if mode == "ora":
                 up = next(row for row in rows if row["term_id"] == "GO:9000001" and row["direction"] == "up")

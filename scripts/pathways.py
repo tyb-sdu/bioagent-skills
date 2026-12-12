@@ -40,6 +40,7 @@ COLLECTION_NAMES = {"both": "GO 与 Reactome", "go": "GO（BP、MF、CC）", "re
 GMT_COLLECTIONS = {**reference.SOURCE_COLLECTIONS, "GOMF": ("GO MF", reference.GO),
                    "GOCC": ("GO CC", reference.GO)}
 GMT_URL = reference.SOURCE_URL.replace("_GOBP_", "_GO_")
+GMT_SHA256 = "30049d706f9a74ccebca534810761f1dbbcf22508dff27678d96fd1adca6dd9e"
 GENE_COLUMNS = ("gene_id", "feature_id", "entrez_id", "gene_symbol", "gene")
 MISSING = {"", "NA", "NAN", "NULL", "NONE"}
 LIMITS = "人类 Entrez、Ensembl 基因编号或 HGNC 现行符号。使用固定基因集快照，上传的表格在计算主机处理。"
@@ -114,10 +115,11 @@ def _source(raw, mode):
         raise SourceError("表头需要 gene_id、feature_id、entrez_id、gene_symbol 或 gene。")
     if len(set(first)) != len(first):
         raise SourceError("表头的列名须唯一。")
-    required = (("padj", "adj.P.Val"), ("log2FoldChange", "logFC")) if mode == "ora" else (("score", "stat"),)
+    required = (("padj", "adj.P.Val"), ("log2FoldChange", "logFC")) if mode == "ora" else (
+        ("score", "stat", "log2FoldChange", "logFC"),)
     columns = [next((name for name in choices if name in first), None) for choices in required]
     if None in columns:
-        raise SourceError("ORA 需要 padj 和 log2FoldChange，排序表需要 score 或 stat。")
+        raise SourceError("ORA 需要 padj 和 log2FoldChange。GSEA 需要 score、stat 或有方向的 log₂ 倍数变化。")
     return len(first), tuple(first.index(name) for name in (gene, *columns)), rows, 2
 
 
@@ -224,7 +226,10 @@ def _demo_table(mode):
 
 def load_pathway_reference():
     content = download(GMT_URL, 16 * 1024 * 1024)
-    return reference.parse_gmt(content, GMT_COLLECTIONS), sha256(content).hexdigest()
+    digest = sha256(content).hexdigest()
+    if digest != GMT_SHA256:
+        raise SourceError("固定版本的人类 GO 和 Reactome 基因集校验值不匹配。")
+    return reference.parse_gmt(content, GMT_COLLECTIONS), digest
 
 
 def _ora(directory, terms, genes, settings):

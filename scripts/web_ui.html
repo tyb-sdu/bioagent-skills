@@ -859,7 +859,7 @@
       byId('pathways-ora').hidden = !ora;
       byId('pathways-format').textContent = ora
         ? '上传包含全部受检基因的 CSV/TSV，含 gene_id（或 feature_id）、padj、log2FoldChange。'
-        : '上传含 gene_id 和 score 的排序 CSV/TSV，或无表头的两列 RNK。';
+        : '上传含基因列和 score、stat 或 log2FoldChange 的 CSV/TSV，也可上传两列无表头 RNK。';
       byId('h5ad-limit').textContent = spatial ? '（最多 32 MiB）' : '（最多 16 MiB）';
       byId('h5ad-help').textContent = spatial
         ? 'obsm/spatial 须为组织内点位的 X、Y 坐标。最多 10,000 个点位、40,000 个基因和 20 张切片。样本标签请使用 S01 等编码。'

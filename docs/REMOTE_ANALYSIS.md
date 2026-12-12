@@ -111,7 +111,7 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 在工作台选择「人类通路富集分析」。可选 Reactome，GO 的生物过程（BP）、分子功能（MF）、细胞组分（CC），也可同时选择全部。主表使用 UTF-8，每次最多 30,000 个基因、12 MiB。基因列可用 `gene_id`、`feature_id`、`entrez_id`、`gene_symbol` 或 `gene`。接受人类 Entrez、可带版本号的 Ensembl 基因编号和 HGNC 现行符号。未映射或一对多的编号会记录并排除，多行映射到同一个 Entrez ID 时任务会提示去重。 [HGNC 归档](https://www.genenames.org/download/archive/) · [Bader Lab GeneSets](https://www.baderlab.org/GeneSets)
 
 - **过度富集（ORA）**上传包含全部受检基因的差异结果，需有基因列、`padj` 和 `log2FoldChange`。也接受 limma 的 `adj.P.Val` 和 `logFC`。BioAgent 的差异表达 CSV 可直接上传。默认 FDR ≤ 0.05，并可选最小绝对 log₂ 倍数变化。按数据库取有有效差异统计且有注释的基因为背景，对上下调分别做单侧超几何检验，再对所选数据库与方向的全部有效检验合并做 BH 校正。 [GO 富集说明](https://geneontology.org/docs/go-enrichment-analysis/)
-- **预排序 GSEA**上传带基因列及 `score` 或 `stat` 的 CSV/TSV，或两列无表头 `RNK`。优先使用有方向的检验统计量，提交完整排序。使用 GSEApy 加权统计量、1,000 次基因集置换和固定随机种子。若有并列分数，则按数字 Entrez ID 定序，并在报告标出并列规模。ES、NES、名义 p 值、GSEA 的经验 FDR 和 leading-edge 基因写入 CSV。 [GSEA Preranked 指南](https://gsea-msigdb.github.io/gseapreranked-gpmodule/v7/) · [GSEApy 论文](https://doi.org/10.1093/bioinformatics/btac757)
+- **预排序 GSEA**上传两列无表头 `RNK`，或带基因列的 CSV/TSV。依次寻找 `score`、`stat`、`log2FoldChange`、`logFC` 作为排序分数。优先使用有方向的检验统计量，提交完整排序。使用 GSEApy 加权统计量、1,000 次基因集置换和固定随机种子。若有并列分数，则按数字 Entrez ID 定序，并在报告标出并列规模。ES、NES、名义 p 值、GSEA 的经验 FDR 和 leading-edge 基因写入 CSV。 [GSEA Preranked 指南](https://gsea-msigdb.github.io/gseapreranked-gpmodule/v7/) · [GSEApy 论文](https://doi.org/10.1093/bioinformatics/btac757)
 
 两种方法均使用经过校验的 Bader Lab 人类基因集快照。基因集与实际背景或排序交集的大小范围为 10–500。结果包提供完整统计、可编辑 SVG、ID 映射、实际背景或排序、参考版本和 SHA-256。计算主机安装 `.[pathways]`。
 
