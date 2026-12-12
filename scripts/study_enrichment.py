@@ -41,19 +41,19 @@ FIELDS = ("collection", "direction", "term_id", "term_name", "background_size",
           "fold_enrichment", "pvalue", "fdr_bh", "hit_entrez_ids")
 
 
-def _parse_gmt(content):
-    terms = {label: {} for label in COLLECTIONS}
+def parse_gmt(content, collections=SOURCE_COLLECTIONS):
+    terms = {label: {} for label, _ in collections.values()}
     try:
         stream = StringIO(content.decode("utf-8-sig"))
     except UnicodeError as error:
         raise SourceError("人类基因集快照的字符编码无效。") from error
     for row in csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
         parts = row[0].rsplit("%", 2) if row else []
-        if len(parts) != 3 or parts[1] not in SOURCE_COLLECTIONS:
+        if len(parts) != 3 or parts[1] not in collections:
             continue
         fields = row[1:]
         _, source, code = parts
-        label, pattern = SOURCE_COLLECTIONS[source]
+        label, pattern = collections[source]
         if fields[-1:] == [""]:
             fields.pop()
         # Some terms have a valid identifier but no translated Entrez members.
@@ -64,7 +64,7 @@ def _parse_gmt(content):
             raise SourceError("人类基因集快照包含重复条目或无效 Entrez 基因编号。")
         terms[label][code.partition(".")[0]] = (code, name.strip(), frozenset(members))
     if not all(terms.values()):
-        raise SourceError("人类基因集快照缺少 GO Biological Process 或 Reactome。")
+        raise SourceError("人类基因集快照缺少所需的数据库或 GO 分支。")
     return {label: tuple(entries.values()) for label, entries in terms.items()}
 
 
@@ -72,7 +72,7 @@ def load_reference():
     content = download(SOURCE_URL, 12 * 1024 * 1024)
     if sha256(content).hexdigest() != SOURCE_SHA256:
         raise SourceError("固定版本的人类基因集快照校验值不匹配。")
-    return _parse_gmt(content)
+    return parse_gmt(content)
 
 
 def _gene_status(directory):

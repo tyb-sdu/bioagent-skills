@@ -290,10 +290,10 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     @server.tool(annotations=planning)
     def prepare_pathway_enrichment(analysis: Literal["ora", "prerank"] = "ora",
-                                   collection: Literal["both", "go", "reactome"] = "both",
+                                   collection: Literal["both", "go", "go_bp", "go_mf", "go_cc", "reactome"] = "both",
                                    table: str | None = None, gene_fdr: float | None = None,
                                    min_abs_log2fc: float | None = None) -> dict[str, Any]:
-        """Prepare human GO BP/Reactome ORA or preranked GSEA. Omit table for a demo. A trusted review connector accepts inline CSV/TSV/RNK text up to 512 KiB, requiring approval in the web workbench."""
+        """Prepare human GO or Reactome ORA or preranked GSEA. Omit table for a demo. A trusted review connector accepts inline CSV/TSV/RNK text up to 512 KiB, requiring approval in the web workbench."""
         if table is not None and allow_teaching_submit:
             raise ToolError("此连接器仅提交教学示例。可到网页上传文件，或使用支持真实富集计划的默认连接模式。")
         if table is not None and len(table) > pathways.MAX_MCP_BYTES:

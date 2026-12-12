@@ -147,7 +147,7 @@ async def check_demo(store):
             result = (await client.call_tool("get_job", args)).structured_content
             assert all(result["summary"][key] == value for key, value in expected.items()), result
             assert artifact in {item["name"] for item in result["artifacts"]}, result
-        for mode, tests in (("ora", 12), ("prerank", 6)):
+        for mode, tests in (("ora", 24), ("prerank", 12)):
             demo = (await client.call_tool("prepare_pathway_enrichment", {"analysis": mode})).structured_content
             args = {"job_id": demo["id"]}
             started = await client.call_tool("submit_teaching_analysis", args)
@@ -428,7 +428,8 @@ def check_pathway_upload(store, request):
             **payload, "table": base64.b64encode(data).decode("ascii"), "pathways": {"analysis": mode}}))
         assert prepared["status"] == "pending" and prepared["plan"]["input_mode"] != "demo"
         base = f"/api/jobs/{prepared['id']}"
-        with patch.object(store, "_launch"), patch.object(pathways.reference, "load_reference", return_value=pathways.DEMO_TERMS):
+        with patch.object(store, "_launch"), patch.object(pathways, "load_pathway_reference",
+                                                          return_value=(pathways.DEMO_TERMS, "test-reference")):
             queued = json.loads(request("POST", base + "/submit", {}))
             store._run_worker(queued["id"])
         job = store.get(queued["id"])

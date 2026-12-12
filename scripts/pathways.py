@@ -1,4 +1,4 @@
-"""Standalone human GO BP/Reactome over-representation and preranked GSEA."""
+"""Standalone human GO and Reactome over-representation and preranked GSEA."""
 
 import base64
 from collections import Counter
@@ -31,9 +31,15 @@ MAX_TABLE_BYTES = 12 * 1024 * 1024
 MAX_MCP_BYTES = 512 * 1024
 MAX_GENES = 30_000
 PERMUTATIONS, SEED = 1000, 54
-METHODS = {"ora": "GO 生物过程与 Reactome 过度富集（ORA）",
-           "prerank": "GO 生物过程与 Reactome 预排序 GSEA"}
-COLLECTION_CHOICES = {"both": reference.COLLECTIONS, "go": ("GO BP",), "reactome": ("Reactome",)}
+METHODS = {"ora": "通路过度富集（ORA）", "prerank": "预排序 GSEA"}
+GO_BRANCHES = ("GO BP", "GO MF", "GO CC")
+COLLECTION_CHOICES = {"both": (*GO_BRANCHES, "Reactome"), "go": GO_BRANCHES, "reactome": ("Reactome",),
+                      "go_bp": ("GO BP",), "go_mf": ("GO MF",), "go_cc": ("GO CC",)}
+COLLECTION_NAMES = {"both": "GO 与 Reactome", "go": "GO（BP、MF、CC）", "reactome": "Reactome",
+                    "go_bp": "GO 生物过程", "go_mf": "GO 分子功能", "go_cc": "GO 细胞组分"}
+GMT_COLLECTIONS = {**reference.SOURCE_COLLECTIONS, "GOMF": ("GO MF", reference.GO),
+                   "GOCC": ("GO CC", reference.GO)}
+GMT_URL = reference.SOURCE_URL.replace("_GOBP_", "_GO_")
 GENE_COLUMNS = ("gene_id", "feature_id", "entrez_id", "gene_symbol", "gene")
 MISSING = {"", "NA", "NAN", "NULL", "NONE"}
 LIMITS = "人类 Entrez、Ensembl 基因编号或 HGNC 现行符号。使用固定基因集快照，上传的表格在计算主机处理。"
@@ -46,6 +52,12 @@ DEMO_TERMS = {
     "GO BP": (("GO:9000001", "Synthetic upper set", frozenset(DEMO_IDS[:12])),
               ("GO:9000002", "Synthetic middle set", frozenset(DEMO_IDS[12:-12])),
               ("GO:9000003", "Synthetic lower set", frozenset(DEMO_IDS[-12:]))),
+    "GO MF": (("GO:9000004", "Synthetic upper function", frozenset(DEMO_IDS[:12])),
+              ("GO:9000005", "Synthetic middle function", frozenset(DEMO_IDS[12:-12])),
+              ("GO:9000006", "Synthetic lower function", frozenset(DEMO_IDS[-12:]))),
+    "GO CC": (("GO:9000007", "Synthetic upper component", frozenset(DEMO_IDS[:12])),
+              ("GO:9000008", "Synthetic middle component", frozenset(DEMO_IDS[12:-12])),
+              ("GO:9000009", "Synthetic lower component", frozenset(DEMO_IDS[-12:]))),
     "Reactome": (("R-HSA-990001", "Synthetic upper pathway", frozenset(DEMO_IDS[:15])),
                  ("R-HSA-990002", "Synthetic middle pathway", frozenset(DEMO_IDS[15:-15])),
                  ("R-HSA-990003", "Synthetic lower pathway", frozenset(DEMO_IDS[-15:]))),
@@ -72,7 +84,7 @@ def _options(options):
         raise SourceError("通路富集设置无效。")
     mode, collection = options.get("analysis", "ora"), options.get("collection", "both")
     if not isinstance(mode, str) or mode not in METHODS or not isinstance(collection, str) or collection not in COLLECTION_CHOICES:
-        raise SourceError("请选择 ORA 或预排序 GSEA，以及 GO BP、Reactome 或两者。")
+        raise SourceError("请选择 ORA 或预排序 GSEA，以及要检验的 GO 或 Reactome 基因集。")
     result = {"analysis": mode, "collection": collection}
     if mode == "ora":
         fdr, effect = options.get("gene_fdr", .05), options.get("min_abs_log2fc", 0)
@@ -115,7 +127,7 @@ def prepare_plan(request, *, table=None, options=None):
     mode, collection = settings["analysis"], settings["collection"]
     if not demo:
         _source(table, mode)
-    label = "GO BP + Reactome" if collection == "both" else COLLECTION_CHOICES[collection][0]
+    label = COLLECTION_NAMES[collection]
     detail = f" · 基因 FDR ≤ {settings['gene_fdr']:g} · |log₂FC| ≥ {settings['min_abs_log2fc']:g}" if mode == "ora" else ""
     return {"id": WORKFLOW_ID, "title": TITLE, "request": request, "engine": "SciPy" if mode == "ora" else "GSEApy",
             "input_mode": "demo" if demo else ("differential-table" if mode == "ora" else "ranked-table"),
@@ -208,6 +220,11 @@ def _demo_table(mode):
         header = "gene_id\tscore\n"
         records = ((gene, 40 - i) for i, gene in enumerate(DEMO_IDS))
     return (header + "".join("\t".join(map(str, row)) + "\n" for row in records)).encode()
+
+
+def load_pathway_reference():
+    content = download(GMT_URL, 16 * 1024 * 1024)
+    return reference.parse_gmt(content, GMT_COLLECTIONS), sha256(content).hexdigest()
 
 
 def _ora(directory, terms, genes, settings):
@@ -346,7 +363,7 @@ def run_analysis(directory, input_mode, progress, *, settings):
         writer.writerow(("input_id", "entrez_id", "status"))
         writer.writerows(audit)
     progress(27, "正在载入人类基因集。")
-    available = DEMO_TERMS if demo else reference.load_reference()
+    available, digest = (DEMO_TERMS, None) if demo else load_pathway_reference()
     terms = {name: available[name] for name in COLLECTION_CHOICES[settings["collection"]]}
     progress(43, "正在执行富集检验。")
     rows, calculation = (_ora(directory, terms, mapped, settings) if mode == "ora" else _ranked(directory, terms, mapped))
@@ -354,8 +371,7 @@ def run_analysis(directory, input_mode, progress, *, settings):
     summary = {"analysis": mode, "input_genes": len(genes), "mapped_genes": len(mapped),
                "eligible_genes": calculation["eligible_genes"], "terms_tested": len(rows),
                "significant": sum(row[key] is not None and row[key] <= reference.TERM_FDR for row in rows)}
-    source = {"release": "synthetic"} if demo else {"release": reference.SNAPSHOT, "url": reference.SOURCE_URL,
-                                                    "verified_sha256": reference.SOURCE_SHA256}
+    source = {"release": "synthetic"} if demo else {"release": reference.SNAPSHOT, "url": GMT_URL, "sha256": digest}
     record = {"workflow": WORKFLOW_ID, "input_mode": input_mode, "compute_host": socket.gethostname(), "summary": summary,
               "settings": settings, "calculation": calculation, "mapping": dict(Counter(row[-1] for row in audit)),
               "gene_sets": source, "gene_set_size": [reference.MIN_SIZE, reference.MAX_SIZE], "hgnc": hgnc,

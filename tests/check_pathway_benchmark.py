@@ -8,13 +8,15 @@ from pathlib import Path
 import tempfile
 from zipfile import ZipFile
 
-from bioagent_skills import pathways, study_enrichment
+from bioagent_skills import pathways
 
 from check_trajectory_workflow import SmokeJobStore, wait_for_completed
 
 
 def main(output):
-    terms = study_enrichment.load_reference()
+    terms, digest = pathways.load_pathway_reference()
+    print(f"Archive SHA-256: {digest}", flush=True)
+    assert all(len(terms[name]) > 100 for name in ("GO BP", "GO MF", "GO CC", "Reactome"))
     go_id, _, go_members = next(row for row in terms["GO BP"] if row[0] == "GO:0007049")
     reactome_id, _, reactome_members = next(row for row in terms["Reactome"]
                                             if 20 <= len(row[2]) <= 100 and len(row[2] - go_members) >= 14)
@@ -38,7 +40,7 @@ def main(output):
             with ZipFile(path) as archive:
                 assert archive.testzip() is None
                 result = json.loads(archive.read("run.json"))
-                assert result["gene_sets"]["verified_sha256"] == study_enrichment.SOURCE_SHA256
+                assert result["gene_sets"]["sha256"] == digest
                 assert result["summary"]["mapped_genes"] == len(ids)
                 assert b"TP53\t7157\tmapped" in archive.read("gene-mapping.tsv")
                 rows = list(csv.DictReader(archive.read("enrichment.csv").decode().splitlines()))
@@ -58,7 +60,7 @@ def main(output):
                 print(json.dumps(result["summary"], sort_keys=True))
             (output / f"{mode}.zip").write_bytes(path.read_bytes())
             (output / ("differential-demo.tsv" if mode == "ora" else "ranked-demo.rnk")).write_bytes(raw)
-    (output / "source.json").write_text(json.dumps({"gene_sets": study_enrichment.SOURCE_URL,
+    (output / "source.json").write_text(json.dumps({"gene_sets": pathways.GMT_URL,
         "description": "Synthetic differential statistics and ranks over public curated memberships. No biological contrast is inferred."},
         indent=2) + "\n", encoding="utf-8")
 
