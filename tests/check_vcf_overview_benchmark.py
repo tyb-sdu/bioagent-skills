@@ -29,11 +29,17 @@ def main(output):
         directory = Path(temporary)
         path = directory / "1kg_chrM.vcf.gz"
         path.write_bytes(raw)
-        with VariantFile(path) as source:
-            sample, = source.header.samples
-            expected = [(record.pos, record.ref, ",".join(record.alts), record.samples[sample].get("GT"))
-                        for record in source]
-        assert len(expected) == 23 and expected[0][0] == 26 and expected[-1][0] == 66
+        expected, positions = [], []
+        with VariantFile(str(path)) as source:
+            samples = list(source.header.samples)
+            for record in source:
+                positions.append(record.pos)
+                if "*" in record.alts:
+                    continue
+                genotypes = [record.samples[sample].get("GT") for sample in samples]
+                expected.append((record.pos, record.ref, ",".join(record.alts), genotypes))
+        assert len(samples) == 3 and len(positions) == 23 and len(expected) == 19
+        assert positions[0] == 26 and positions[-1] == 66
 
         store = SmokeJobStore(directory / "jobs")
         job = store.create("Overview of the public 1000 Genomes chrM VCF subset", workflow_id=WORKFLOW_ID, vcf=raw)
@@ -43,22 +49,26 @@ def main(output):
             assert archive.testzip() is None
             record = json.loads(archive.read("run.json"))
             assert record["source_sha256"] == sha256(raw).hexdigest()
-            assert record["summary"]["records"] == record["summary"]["variants"] == record["summary"]["selected"] == 23
-            assert record["chromosomes"] == {"MT": {"variants": 23, "selected": 23}}
+            assert record["summary"]["records"] == len(positions)
+            assert record["summary"]["variants"] == record["summary"]["selected"] == len(expected)
+            assert record["summary"]["non_sequence_records"] == len(positions) - len(expected)
+            assert record["chromosomes"] == {"MT": {"variants": len(expected), "selected": len(expected)}}
             assert sum(values["variants"] for values in record["variant_types"].values()) == len(expected)
             rows = list(csv.DictReader(archive.read("filtered-variants.tsv").decode().splitlines(), delimiter="\t"))
             assert [(int(row["position_1based"]), row["ref"], row["alt"]) for row in rows] == [row[:3] for row in expected]
-            sample_row, = csv.DictReader(archive.read("variant-samples.csv").decode().splitlines())
-            calls = [genotype for _, _, _, genotype in expected if genotype is not None]
-            missing = sum(None in call for call in calls)
-            assert int(sample_row["gt_records"]) == len(calls)
-            assert int(sample_row["missing_genotypes"]) == missing
-            assert int(sample_row["called_genotypes"]) == len(calls) - missing
+            sample_rows = list(csv.DictReader(archive.read("variant-samples.csv").decode().splitlines()))
+            assert [row["sample_id"] for row in sample_rows] == samples
+            for i, row in enumerate(sample_rows):
+                calls = [genotypes[i] for *_, genotypes in expected if genotypes[i] is not None]
+                missing = sum(None in call for call in calls)
+                assert int(row["gt_records"]) == len(calls)
+                assert int(row["missing_genotypes"]) == missing
+                assert int(row["called_genotypes"]) == len(calls) - missing
         output.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(archive_path, output / archive_path.name)
 
     provenance = {"source": SOURCE, "collection": COLLECTION, "sha256": sha256(raw).hexdigest(),
-                  "records_checked": len(expected), "gt_records_checked": len(calls), "missing_genotypes": missing,
+                  "input_records": len(positions), "sequence_records_checked": len(expected), "samples_checked": len(samples),
                   "reference_parser": f"pysam {version('pysam')}"}
     (output / "source.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(provenance, sort_keys=True))
