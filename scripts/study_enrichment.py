@@ -68,7 +68,7 @@ def _parse_gmt(content):
     return {label: tuple(entries.values()) for label, entries in terms.items()}
 
 
-def _reference():
+def load_reference():
     content = download(SOURCE_URL, 12 * 1024 * 1024)
     if sha256(content).hexdigest() != SOURCE_SHA256:
         raise SourceError("固定版本的人类基因集快照校验值不匹配。")
@@ -80,11 +80,11 @@ def _gene_status(directory):
         return {row["entrez_id"]: row["status"] for row in csv.DictReader(stream) if row["status"] in TESTED}
 
 
-def _score(terms, genes):
+def score_ora(terms, genes):
     from scipy.stats import false_discovery_control, hypergeom
 
     counts, rows, backgrounds = {}, [], {}
-    for collection in COLLECTIONS:
+    for collection in terms:
         eligible = [(code, name, members & genes.keys()) for code, name, members in terms[collection]]
         background = set().union(*(members for _, _, members in eligible))
         backgrounds[collection] = background
@@ -116,6 +116,20 @@ def _score(terms, genes):
                 counts[row["collection"]]["directions"][row["direction"]]["significant"] += 1
     rows.sort(key=lambda row: (row["fdr_bh"], row["pvalue"], row["collection"], row["term_id"], row["direction"]))
     return rows, counts, backgrounds
+
+
+def write_ora_tables(directory, rows, backgrounds, genes):
+    with (directory / "enrichment.csv").open("w", encoding="utf-8", newline="") as stream:
+        out = csv.DictWriter(stream, fieldnames=FIELDS)
+        out.writeheader()
+        for row in rows:
+            name = row["term_name"]
+            out.writerow({**row, "term_name": "'" + name if name.startswith(("=", "+", "-", "@")) else name})
+    with (directory / "enrichment-background.tsv").open("w", encoding="ascii", newline="") as stream:
+        out = csv.writer(stream, delimiter="\t", lineterminator="\n")
+        out.writerow(["collection", "entrez_id", "differential_status"])
+        for collection, background in backgrounds.items():
+            out.writerows((collection, gene, genes[gene]) for gene in sorted(background, key=int))
 
 
 def _figure(directory, rows):
@@ -163,23 +177,12 @@ def create_enrichment(directory):
     if not any(record["n_differential_by_direction"].values()):
         return {**record, "status": "no_differential_genes"}, []
     try:
-        terms = _reference()
+        terms = load_reference()
     except SourceError as error:
         return {**record, "status": "reference_unavailable", "message": str(error)}, []
 
-    rows, counts, backgrounds = _score(terms, genes)
-    with (directory / "enrichment.csv").open("w", encoding="utf-8", newline="") as stream:
-        out = csv.DictWriter(stream, fieldnames=FIELDS)
-        out.writeheader()
-        for row in rows:
-            # Keep external term names as literal spreadsheet cell values.
-            name = row["term_name"]
-            out.writerow({**row, "term_name": "'" + name if name.startswith(("=", "+", "-", "@")) else name})
-    with (directory / "enrichment-background.tsv").open("w", encoding="ascii", newline="") as stream:
-        out = csv.writer(stream, delimiter="\t", lineterminator="\n")
-        out.writerow(["collection", "entrez_id", "differential_status"])
-        for collection, background in backgrounds.items():
-            out.writerows((collection, gene, genes[gene]) for gene in sorted(background, key=int))
+    rows, counts, backgrounds = score_ora(terms, genes)
+    write_ora_tables(directory, rows, backgrounds, genes)
     files = ["enrichment.csv", "enrichment-background.tsv"]
     significant = [row for row in rows if row["fdr_bh"] <= TERM_FDR]
     if significant:

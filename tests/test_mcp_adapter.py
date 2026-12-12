@@ -71,7 +71,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                 "prepare_bulk_differential_expression", "prepare_table_plot", "find_transcriptomics_tools", "list_jobs", "get_job",
                 "prepare_geo_import_demo", "prepare_gene_annotation_demo", "prepare_geo_reproduction_demo",
                 "prepare_singlecell_qc_demo", "prepare_spatial_qc_demo", "prepare_proteomics_qc_demo", "prepare_metabolomics_qc_demo",
-                "prepare_methylation_qc_demo", "prepare_splicing_qc_demo", "prepare_scatac_qc_demo",
+                "prepare_methylation_qc_demo", "prepare_splicing_qc_demo", "prepare_scatac_qc_demo", "prepare_pathway_enrichment",
             })
             workflow = await client.call_tool("list_workflows")
             self.assertEqual(workflow.structured_content["workflows"][0]["id"], "trajectory-geometry")
@@ -81,7 +81,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([item["id"] for item in workflow.structured_content["workflows"][4:]],
                              ["geo-expression-import", "human-gene-annotation", "geo-study-report", "human-singlecell-qc",
                               "human-spatial-qc", "human-proteomics-qc", "metabolomics-peak-qc", "human-methylation-qc",
-                              "bulk-splicing-qc", "human-scatac-qc"])
+                              "bulk-splicing-qc", "human-scatac-qc", "human-pathway-enrichment"])
             guidance = await client.call_tool("find_transcriptomics_tools", {"software_id": "DESeq2"})
             self.assertFalse(guidance.structured_content["software"][0]["recipe"]["automatic"])
             self.assertTrue((await client.call_tool("find_transcriptomics_tools", {"software_id": "not-a-reviewed-entry"})).is_error)
@@ -98,3 +98,11 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
             invalid = await client.call_tool("get_job", {"job_id": "not-an-id"})
             self.assertTrue(invalid.is_error)
             self.assertIn("任务编号无效", invalid.content[0].text)
+            actual_table = "gene_id\tscore\nTP53\t2\nMYC\t-1\n"
+            prepared = await client.call_tool("prepare_pathway_enrichment", {"analysis": "prerank", "table": actual_table})
+            self.assertFalse(prepared.is_error, prepared)
+            uploaded = prepared.structured_content
+            self.assertEqual(uploaded["status"], "pending")
+            self.assertEqual(uploaded["plan"]["input_mode"], "ranked-table")
+            self.assertNotIn("TP53", str(uploaded))
+            self.assertFalse((storage / uploaded["id"] / "worker.log").exists())

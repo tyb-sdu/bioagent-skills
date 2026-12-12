@@ -18,7 +18,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, plots, proteomics, singlecell, spatial, splicing
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, singlecell, spatial, splicing
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -30,6 +30,7 @@ else:
     import geo_study
     import metabolomics
     import methylation
+    import pathways
     import plots
     import proteomics
     import singlecell
@@ -41,7 +42,7 @@ else:
 JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
-              singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac)}
+              singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -132,7 +133,7 @@ class JobStore:
                h5ad: bytes | None = None, singlecell_options: dict | None = None,
                spatial_options: dict | None = None, abundance_scale: str | None = None,
                detection: bytes | None = None, min_splicing_support: int | None = None,
-               atac_options: dict | None = None) -> dict:
+               atac_options: dict | None = None, pathway_options: dict | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -145,7 +146,7 @@ class JobStore:
         if (workflow is not differential and (comparison is not None or reference is not None)
                 or workflow not in (differential, proteomics, metabolomics, splicing) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
-        if workflow not in (plots, gene_annotation, proteomics, metabolomics, methylation, splicing, atac) and table is not None:
+        if workflow not in (plots, gene_annotation, proteomics, metabolomics, methylation, splicing, atac, pathways) and table is not None:
             raise JobError("此流程不接收通用表格。")
         if (workflow is not plots and plot_options is not None
                 or workflow is not geo_import and geo_options is not None
@@ -157,7 +158,8 @@ class JobStore:
                 or workflow is not proteomics and abundance_scale is not None
                 or workflow is not methylation and detection is not None
                 or workflow is not splicing and min_splicing_support is not None
-                or workflow is not atac and atac_options is not None):
+                or workflow is not atac and atac_options is not None
+                or workflow is not pathways and pathway_options is not None):
             raise JobError("任务参数与所选工作流不相符。")
         if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
@@ -221,6 +223,10 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, options=atac_options)
                 if table is not None:
                     uploads[atac.INPUT_NAME] = table
+            elif workflow is pathways:
+                plan = workflow.prepare_plan(request, table=table, options=pathway_options)
+                if table is not None:
+                    uploads[pathways.INPUT_NAME] = table
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -459,6 +465,8 @@ class JobStore:
                 artifacts = workflow.run_analysis(directory, mode, progress, min_support=plan["min_support"])
             elif workflow is atac:
                 artifacts = workflow.run_analysis(directory, mode, progress, thresholds=plan["thresholds"])
+            elif workflow is pathways:
+                artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"])
             else:
                 artifacts = workflow.run_analysis(directory, mode, progress)
             if len(artifacts) != len(workflow.OUTPUTS) or set(artifacts) != set(workflow.OUTPUTS):

@@ -8,10 +8,10 @@ import math
 import re
 import socket
 import sys
-from typing import Any
+from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, plots, proteomics, singlecell, spatial, splicing, trajectory
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, singlecell, spatial, splicing, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -23,6 +23,7 @@ else:
     import geo_study
     import metabolomics
     import methylation
+    import pathways
     import plots
     import proteomics
     import singlecell
@@ -64,14 +65,14 @@ def browser_job(record: dict, port: int) -> dict:
     return result
 
 
-def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dict | None:
+def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode: str) -> dict | None:
     try:
         with store.artifact(job_id, "run.json").open("rb") as report:
             raw = report.read(SUMMARY_LIMIT + 1)
         if len(raw) > SUMMARY_LIMIT:
             return None
         record = json.loads(raw)
-        if record["input_mode"] != "demo" or record["workflow"] != workflow_id:
+        if record["input_mode"] != input_mode or record["workflow"] != workflow_id:
             return None
         host = record["compute_host"]
         if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,253}", host):
@@ -151,6 +152,13 @@ def read_teaching_summary(store: JobStore, job_id: str, workflow_id: str) -> dic
                         "pass": 3, "fail": 3, "unavailable": 2, "unfiltered": 0}
             if record["summary"] == expected:
                 return {"compute_host": host, **expected}
+        if workflow_id == pathways.WORKFLOW_ID:
+            summary = record["summary"]
+            counts = {key: summary[key] for key in ("input_genes", "mapped_genes", "eligible_genes", "terms_tested", "significant")}
+            if (summary["analysis"] in pathways.METHODS and all(type(value) is int for value in counts.values())
+                    and 0 <= counts["eligible_genes"] <= counts["mapped_genes"] <= counts["input_genes"] <= pathways.MAX_GENES
+                    and 0 <= counts["significant"] <= counts["terms_tested"] <= 100_000):
+                return {"compute_host": host, "analysis": summary["analysis"], **counts}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -166,7 +174,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     if allow_teaching_submit:
         instructions += "Submit it if the user asks to run the example, then check the job for the in-chat result summary. "
     else:
-        instructions += "Share the review link for the user to approve the plan on the compute-host webpage. "
+        instructions += ("Use prepare_pathway_enrichment with optional UTF-8 table text to prepare a real enrichment job. "
+                         "Share the review link for the user to approve the plan on the compute-host webpage. ")
     instructions += "Browser links need the configured SSH browser tunnel."
     server = MCPServer("BioAgent Skills", instructions=instructions)
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -279,6 +288,30 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         """Prepare a synthetic human single-cell ATAC fragment, FRiP and TSS QC example."""
         return browser_job(store.create(atac.DEFAULT_REQUEST, workflow_id=atac.WORKFLOW_ID), port)
 
+    @server.tool(annotations=planning)
+    def prepare_pathway_enrichment(analysis: Literal["ora", "prerank"] = "ora",
+                                   collection: Literal["both", "go", "reactome"] = "both",
+                                   table: str | None = None, gene_fdr: float | None = None,
+                                   min_abs_log2fc: float | None = None) -> dict[str, Any]:
+        """Prepare human GO BP/Reactome ORA or preranked GSEA. Omit table for a demo. A trusted review connector accepts inline CSV/TSV/RNK text up to 512 KiB, requiring approval in the web workbench."""
+        if table is not None and allow_teaching_submit:
+            raise ToolError("此连接器仅提交教学示例。可到网页上传文件，或使用支持真实富集计划的默认连接模式。")
+        if table is not None and len(table) > pathways.MAX_MCP_BYTES:
+            raise ToolError("MCP 表格上限为 512 KiB。更大的文件请从网页上传。")
+        options = {"analysis": analysis, "collection": collection}
+        if gene_fdr is not None:
+            options["gene_fdr"] = gene_fdr
+        if min_abs_log2fc is not None:
+            options["min_abs_log2fc"] = min_abs_log2fc
+        try:
+            raw = table.encode("utf-8") if table is not None else None
+            if raw is not None and len(raw) > pathways.MAX_MCP_BYTES:
+                raise ToolError("MCP 表格上限为 512 KiB。更大的文件请从网页上传。")
+            request = pathways.METHODS[analysis]
+            return browser_job(store.create(request, workflow_id=pathways.WORKFLOW_ID, table=raw, pathway_options=options), port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"
 
@@ -315,14 +348,15 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     @server.tool(annotations=read_only)
     def get_job(job_id: str) -> dict[str, Any]:
-        """Get a job's status, verified teaching summary when available, and result links."""
+        """Get a job's status, available analysis summary, and result links."""
         try:
             record = require_visible(job_id)
         except JobError as error:
             raise ToolError(str(error)) from error
         result = browser_job(record, port)
-        if record["status"] == "completed" and record["plan"]["input_mode"] == "demo":
-            summary = read_teaching_summary(store, job_id, record["plan"]["id"])
+        workflow, mode = record["plan"]["id"], record["plan"]["input_mode"]
+        if record["status"] == "completed" and (mode == "demo" or workflow == pathways.WORKFLOW_ID):
+            summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary
         return result

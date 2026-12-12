@@ -81,7 +81,7 @@ def prepare_plan(request, *, table=None, file_format=None):
             "compute": "计算主机 CPU", "method": METHOD, "limitations": LIMITS, "outputs": list(OUTPUTS)}
 
 
-def read_reference(content, targets):
+def read_reference(content, targets, *, match_field="ensembl_gene_id"):
     try:
         lines = StringIO(content.decode("utf-8-sig"), newline="")
         reader = csv.DictReader(lines, delimiter="\t")
@@ -90,7 +90,9 @@ def read_reference(content, targets):
             raise SourceError("HGNC 文件缺少所需的 ID 字段。")
         matches = {}
         for row in reader:
-            gene = row["ensembl_gene_id"]
+            gene = row[match_field] or ""
+            if match_field == "symbol":
+                gene = gene.upper()
             if gene not in targets or row["status"] != "Approved":
                 continue
             hgnc, symbol, entrez = row["hgnc_id"], row["symbol"], row["entrez_id"]

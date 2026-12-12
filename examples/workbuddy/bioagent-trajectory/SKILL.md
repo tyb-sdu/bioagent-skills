@@ -17,6 +17,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_methylation_qc_demo` 演示人类 DNA 甲基化芯片的 β 值分布、缺失和检测筛查。真实数据在工作台上传已处理的 β 值 TSV，可附同一样本和探针的检测 p 值 TSV。
 - 用 `prepare_splicing_qc_demo` 演示剪接事件的 PSI 分布、支持量和样本一致性。真实数据在工作台上传一份 rMATS JC/JCEC 结果或事件 PSI TSV。同组样本对用于检查重复一致性。
 - 用 `prepare_scatac_qc_demo` 演示单细胞 ATAC 的片段数、FRiP、TSS 富集与缺失指标。真实数据在工作台上传 Cell Ranger ATAC singlecell.csv 或标准逐细胞指标表。逐细胞 TSS 富集从上游计算后随标准表上传。
+- 用 `prepare_pathway_enrichment` 选择 `ora` 或 `prerank`，以及 GO 生物过程和 Reactome。省略表格为教学计划。对于默认审阅连接，先由用户明确指定完整差异表或完整排序，再传入表格文本创建待确认的富集任务并提供网页确认链接。大表可在网页上传。
 - 用户尚无 GSE 编号时，打开工作台「GEO 人类表达矩阵导入」中的主题检索，按主题、测定类型和样本数筛选候选研究。
 - 用 `find_transcriptomics_tools` 查看软件用途和安装指引。只查询能力或安装方案时，调用读取工具。任务目录以 `list_workflows` 返回为准。
 

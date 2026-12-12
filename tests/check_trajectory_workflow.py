@@ -147,6 +147,18 @@ async def check_demo(store):
             result = (await client.call_tool("get_job", args)).structured_content
             assert all(result["summary"][key] == value for key, value in expected.items()), result
             assert artifact in {item["name"] for item in result["artifacts"]}, result
+        for mode, tests in (("ora", 12), ("prerank", 6)):
+            demo = (await client.call_tool("prepare_pathway_enrichment", {"analysis": mode})).structured_content
+            args = {"job_id": demo["id"]}
+            started = await client.call_tool("submit_teaching_analysis", args)
+            assert not started.is_error, started
+            await asyncio.to_thread(wait_for_completed, store, started.structured_content)
+            result = (await client.call_tool("get_job", args)).structured_content
+            assert result["summary"]["analysis"] == mode and result["summary"]["terms_tested"] == tests, result
+            assert "pathways.zip" in {item["name"] for item in result["artifacts"]}, result
+        restricted = await client.call_tool("prepare_pathway_enrichment", {
+            "analysis": "prerank", "table": "gene_id\tscore\nTP53\t1\n"})
+        assert restricted.is_error
         demo = (await client.call_tool("prepare_singlecell_qc_demo")).structured_content
         args = {"job_id": demo["id"]}
         started = await client.call_tool("submit_teaching_analysis", args)
@@ -291,6 +303,7 @@ def check_uploaded_counts(store, positive_effect):
             check_methylation_upload(store, request)
             check_splicing_upload(store, request)
             check_atac_upload(store, request)
+            check_pathway_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
             # Keep the GEO response deterministic while exercising the normal browser routes and the report worker.
@@ -400,6 +413,50 @@ def check_metabolomics_upload(store, request):
         samples = list(csv.DictReader(archive.read("sample-qc.csv").decode().splitlines()))
         assert samples[-1]["sample_id"] == "QC4" and samples[-1]["median_log2_qc_deviation"] == ""
         assert request("GET", base + "/artifacts/sample-qc.csv") == archive.read("sample-qc.csv")
+
+
+def check_pathway_upload(store, request):
+    from bioagent_skills import pathways
+
+    payload = {"workflow": pathways.WORKFLOW_ID, "request": "Check pathway enrichment"}
+    assert pathways.TITLE in request("GET", "/").decode()
+    for mode in ("ora", "prerank"):
+        data = pathways._demo_table(mode)
+        if mode == "prerank":
+            data = data.split(b"\n", 1)[1]  # A conventional headerless RNK file.
+        prepared = json.loads(request("POST", "/api/jobs", {
+            **payload, "table": base64.b64encode(data).decode("ascii"), "pathways": {"analysis": mode}}))
+        assert prepared["status"] == "pending" and prepared["plan"]["input_mode"] != "demo"
+        base = f"/api/jobs/{prepared['id']}"
+        with patch.object(store, "_launch"), patch.object(pathways.reference, "load_reference", return_value=pathways.DEMO_TERMS):
+            queued = json.loads(request("POST", base + "/submit", {}))
+            store._run_worker(queued["id"])
+        job = store.get(queued["id"])
+        assert job["status"] == "completed", job
+        with ZipFile(BytesIO(request("GET", base + "/artifacts/pathways.zip"))) as archive:
+            assert archive.testzip() is None and b"<text " in archive.read("figure.svg")
+            record = json.loads(archive.read("run.json"))
+            assert record["input_sha256"] == hashlib.sha256(data).hexdigest()
+            assert record["summary"]["eligible_genes"] == 80
+            rows = list(csv.DictReader(archive.read("enrichment.csv").decode().splitlines()))
+            if mode == "ora":
+                up = next(row for row in rows if row["term_id"] == "GO:9000001" and row["direction"] == "up")
+                assert up["hits"] == "12" and up["background_size"] == "80" and float(up["fdr_bh"]) < 0.05
+                assert "enrichment-background.tsv" in archive.namelist()
+            else:
+                scores = {row["term_id"]: float(row["nes"]) for row in rows}
+                assert scores["GO:9000001"] > 0 > scores["GO:9000003"]
+                assert "ranking.tsv" in archive.namelist()
+            assert archive.read("enrichment.csv") == request("GET", base + "/artifacts/enrichment.csv")
+
+    request("POST", "/api/jobs", {**payload, "pathways": {"analysis": "prerank", "gene_fdr": .05}}, expected=(400,))
+    duplicated = b"gene_id\tscore\n10\t-1\n10\t0\n"
+    job = store.create("Duplicate ranking", workflow_id=pathways.WORKFLOW_ID, table=duplicated,
+                       pathway_options={"analysis": "prerank"})
+    store.submit(job["id"])
+    assert store.worker_exited[job["id"]].wait(30)
+    failed = store.get(job["id"])
+    assert failed["status"] == "failed" and "重复" in failed["message"]
 
 
 def check_atac_upload(store, request):

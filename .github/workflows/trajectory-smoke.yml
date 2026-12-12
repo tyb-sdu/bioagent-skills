@@ -20,6 +20,7 @@ on:
       - 'scripts/methylation.py'
       - 'scripts/splicing.py'
       - 'scripts/atac.py'
+      - 'scripts/pathways.py'
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'
@@ -31,6 +32,8 @@ on:
       - 'tests/check_methylation_benchmark.py'
       - 'tests/check_splicing_benchmark.py'
       - 'tests/check_atac_benchmark.py'
+      - 'tests/check_pathway_benchmark.py'
+      - 'tests/test_mcp_adapter.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
   workflow_dispatch:
@@ -55,7 +58,7 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent workflow and MCP
         run: |
-          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study,mcp,singlecell,spatial]"
+          python -m pip install --only-binary=:all: ".[trajectory,expression,bulk,plots,study,mcp,singlecell,spatial,pathways]"
       - name: Run synthetic analysis and table plotting checks
         run: python tests/check_trajectory_workflow.py --compute-host
       - name: Check MCP client and server over stdio
@@ -133,4 +136,24 @@ jobs:
         with:
           name: 10x-PBMC-scATAC-qc
           path: ${{ runner.temp }}/atac-benchmark
+          if-no-files-found: error
+
+  pathway-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent enrichment dependencies
+        run: |
+          python -m pip install --only-binary=:all: ".[pathways]"
+      - name: Verify actual GO BP, Reactome and HGNC reference data
+        run: python tests/check_pathway_benchmark.py
+      - name: Upload the public-reference enrichment examples
+        uses: actions/upload-artifact@v4
+        with:
+          name: human-GO-Reactome-enrichment
+          path: ${{ runner.temp }}/pathway-benchmark
           if-no-files-found: error

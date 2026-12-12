@@ -18,6 +18,6 @@
 | 人类 DNA 甲基化芯片质控 | 网页生成逐样本 β 值分布和逐样本、逐探针的缺失及检测统计。WorkBuddy 可演示。 | 已处理的 β 值 TSV、可选检测 p 值 TSV |
 | bulk RNA-seq 剪接事件质控 | 网页查看 PSI 分布、事件可用性、rMATS 支持量和样本对一致性。WorkBuddy 可演示。 | 单个 rMATS JC/JCEC 结果，或事件 PSI TSV 与可选分组表 |
 | 人类单细胞 ATAC-seq 质控 | 网页生成片段数、FRiP 和可用的 TSS 富集报告，并按用户选定的阈值标记细胞。WorkBuddy 可演示。 | Cell Ranger ATAC singlecell.csv，或标准逐细胞质控 CSV/TSV |
-| 人类 GO 生物过程和 Reactome 富集 | GEO 复现报告的原始计数模式自动生成富集表、背景及显著结果图。GSEApy 有安装指引。 | 公开 GEO 人类 RNA-seq 的有效两组差异结果 |
+| 人类 GO 生物过程和 Reactome 富集、预排序 GSEA | 独立网页工作流支持上传分析。默认 MCP 连接可以从表格文本创建待确认计划。GEO 原始计数复现继续输出原有 ORA 报告。 | 人类全量差异表达表，或基因排名 CSV、TSV、RNK |
 
 通用能力可继续增加多面板排版、统一图例、可重跑的批量图表和含运行记录的报告模板。 [现有安装目录](COVERAGE.md) · [分析部署说明](REMOTE_ANALYSIS.md)

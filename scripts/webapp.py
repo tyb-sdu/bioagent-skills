@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, proteomics, splicing
+    from . import atac, metabolomics, methylation, pathways, proteomics, splicing
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -46,6 +46,7 @@ else:
     import methylation
     import splicing
     import atac
+    import pathways
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -79,6 +80,8 @@ ARTIFACT_TYPES = {
     "methylation.zip": "application/zip",
     "splicing.zip": "application/zip",
     "scatac.zip": "application/zip",
+    "pathways.zip": "application/zip",
+    "enrichment.csv": "text/csv; charset=utf-8",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -340,6 +343,14 @@ class Handler(BaseHTTPRequestHandler):
                         raise RequestError(400, "请上传单细胞 ATAC 质控表，可选填写阈值。")
                     job_args["table"] = decode_upload(payload["table"], atac.MAX_TABLE_BYTES)
                     job_args["atac_options"] = payload.get("atac")
+            elif workflow == pathways.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if (not {"request"} <= set(payload) <= {"request", "table", "pathways"}
+                        or ("pathways" in payload and not isinstance(payload["pathways"], dict))):
+                    raise RequestError(400, "请使用教学表，或上传差异结果或基因排序文件。")
+                if "table" in payload:
+                    job_args["table"] = decode_upload(payload["table"], pathways.MAX_TABLE_BYTES)
+                job_args["pathway_options"] = payload.get("pathways")
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")
