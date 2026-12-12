@@ -43,14 +43,14 @@ def _dataset(node, shape):
     return node
 
 
-def _index_array(node, shape, upper):
+def _index_array(node, shape, upper, *, lower=0):
     import numpy as np
 
     ds = _dataset(node, shape)
     if ds.dtype.kind not in "iu":
         raise SingleCellError("H5AD 的稀疏索引或分类编码须为整数。")
     values = ds[...]
-    if np.any(values < 0) or np.any(values >= upper):
+    if np.any(values < lower) or np.any(values >= upper):
         raise SingleCellError("H5AD 含越界索引或缺失的样本标签。")
     return values.astype(np.int64, copy=False)
 
@@ -120,19 +120,45 @@ def _string_array(node, n):
     return values
 
 
-def _labels(node, n):
+def _nullable_labels(node, n, *, allow_missing):
+    values = _string_array(_member(node, "values"), n)
+    mask = _dataset(_member(node, "mask"), (n,))
+    if mask.dtype.kind != "b":
+        raise SingleCellError("H5AD 的可空字符串列须使用布尔缺失掩码。")
+    missing = mask[...]
+    if missing.any():
+        if not allow_missing:
+            raise SingleCellError("H5AD 的样本标签或基因编号存在缺失。")
+        values[missing] = ""
+    return values
+
+
+def _labels(node, n, *, allow_missing=False):
     import h5py
 
     if isinstance(node, h5py.Dataset):
         return _string_array(node, n)
     encoding = node.attrs.get("encoding-type")
+    if isinstance(encoding, str) and encoding == "nullable-string-array":
+        return _nullable_labels(node, n, allow_missing=allow_missing)
     if not isinstance(encoding, str) or encoding != "categorical":
-        raise SingleCellError("H5AD 的注释列支持字符串数组或字符串分类列。")
+        raise SingleCellError("H5AD 的注释列支持字符串数组、可空字符串或字符串分类列。")
     categories = _member(node, "categories")
-    if not isinstance(categories, h5py.Dataset) or categories.ndim != 1 or not 0 < categories.size <= n:
+    category_encoding = categories.attrs.get("encoding-type") if isinstance(categories, h5py.Group) else None
+    nullable = isinstance(category_encoding, str) and category_encoding == "nullable-string-array"
+    array = _member(categories, "values") if nullable else categories
+    if not isinstance(array, h5py.Dataset) or array.ndim != 1 or not 0 <= array.size <= n:
         raise SingleCellError("H5AD 的分类注释列无效。")
-    values = _string_array(categories, categories.size)
-    codes = _index_array(_member(node, "codes"), (n,), categories.size)
+    codes = _index_array(_member(node, "codes"), (n,), array.size, lower=-1 if allow_missing else 0)
+    values = (_nullable_labels(categories, array.size, allow_missing=False) if nullable
+              else _string_array(categories, array.size))
+    if allow_missing:
+        import numpy as np
+
+        labels = np.full(n, "", dtype=object)
+        present = codes >= 0
+        labels[present] = values[codes[present]]
+        return labels
     return values[codes]
 
 
@@ -156,12 +182,14 @@ def read_h5ad(path, options, *, spatial=False, with_genes=False):
             field = options["gene_symbols"] or var.attrs.get("_index", "_index")
             if not isinstance(field, str) or not COLUMN.fullmatch(field):
                 raise SingleCellError("H5AD 的基因符号列或 var 索引无效。")
-            symbols = _labels(_member(var, field), genes)
+            symbols = _labels(_member(var, field), genes, allow_missing=bool(options["gene_symbols"]))
             if with_genes:
                 gene_index = var.attrs.get("_index", "_index")
                 if not isinstance(gene_index, str) or not COLUMN.fullmatch(gene_index):
                     raise SingleCellError("H5AD 的 var 索引无效。")
                 gene_ids = symbols if gene_index == field else _labels(_member(var, gene_index), genes)
+                if any(not gene.strip() for gene in gene_ids):
+                    raise SingleCellError("H5AD 的基因编号存在缺失。")
             if spatial:
                 dataset = _dataset(_member(_member(handle, "obsm"), "spatial"), (cells, 2))
                 if dataset.dtype.kind not in "iuf":

@@ -713,9 +713,12 @@ def check_clustering_upload(store, request, source_id):
 
     count, samples, _, _, symbols = singlecell_cluster.demo_counts()
     obs = pd.DataFrame({"sample_id": samples}, index=[f"BC{i}" for i in range(len(samples))])
-    var = pd.DataFrame({"symbol": symbols}, index=[f"Gene{i}" for i in range(len(symbols))])
+    feature_symbols = pd.array(symbols, dtype="string")
+    feature_symbols[-1] = pd.NA
+    var = pd.DataFrame({"symbol": feature_symbols}, index=[f"Gene{i}" for i in range(len(symbols))])
     path = store.root.parent / "clustering-fixture.h5ad"
-    ad.AnnData(X=count.astype("int32"), obs=obs, var=var).write_h5ad(path, compression="gzip")
+    with ad.settings.override(allow_write_nullable_strings=True):
+        ad.AnnData(X=count.astype("int32"), obs=obs, var=var).write_h5ad(path, compression="gzip")
     markers = (b"cell_type\tgene_symbol\nT-like A\tCD3D\nT-like A\tCD3E\nT-like B\tCD3D\nT-like B\tCD3E\n"
                b"B cell\tMS4A1\nB cell\tCD79A\nB cell\tCD79B\n")
     settings = {"counts_source": "X", "sample_column": "sample_id", "gene_symbols": "symbol", "min_genes": 8,
