@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, pathways, proteomics, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing
+    from . import atac, metabolomics, methylation, pathways, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -42,6 +42,7 @@ else:
     from singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
     import proteomics
+    import proteomics_differential
     import metabolomics
     import methylation
     import splicing
@@ -80,6 +81,8 @@ ARTIFACT_TYPES = {
     "spot-qc.csv": "text/csv; charset=utf-8",
     "spatial.zip": "application/zip",
     "proteomics.zip": "application/zip",
+    "protein-differential.csv": "text/csv; charset=utf-8",
+    "proteomics-differential.zip": "application/zip",
     "metabolomics.zip": "application/zip",
     "methylation.zip": "application/zip",
     "splicing.zip": "application/zip",
@@ -324,10 +327,15 @@ class Handler(BaseHTTPRequestHandler):
                     job_args["table"] = decode_upload(payload["table"], methylation.MAX_TABLE_BYTES)
                     if "detection" in payload:
                         job_args["detection"] = decode_upload(payload["detection"], methylation.MAX_TABLE_BYTES)
-            elif workflow == proteomics.WORKFLOW_ID:
+            elif workflow in (proteomics.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID):
                 job_args["workflow_id"] = workflow
                 if set(payload) != {"request"}:
                     required = {"request", "table", "scale"}
+                    if workflow == proteomics_differential.WORKFLOW_ID:
+                        required |= {"groups", "comparison", "reference"}
+                        if set(payload) != required:
+                            raise RequestError(400, "请上传蛋白丰度和分组 TSV，选择强度尺度并填写比较组和参考组。")
+                        job_args.update(comparison=payload["comparison"], reference=payload["reference"])
                     if not required <= set(payload) <= required | {"groups"}:
                         raise RequestError(400, "请上传蛋白丰度表并选择强度尺度。")
                     job_args.update(table=decode_upload(payload["table"], proteomics.MAX_TABLE_BYTES),

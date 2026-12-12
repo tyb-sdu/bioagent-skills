@@ -172,6 +172,16 @@ MCP 调用 `prepare_pathway_enrichment`，`analysis` 填 `ora` 或 `prerank`。`
 
 选择「线性强度」时，正值转换为 log₂，零作缺失。选择「已取 log₂」时保留零值和负值。两种尺度均以空白或 `NA` 表示缺失。Pearson 相关以各样本对共同观测的蛋白计算，至少需要 3 个共同观测。PCA 采用在所有样本都观测到且非恒定的蛋白，按蛋白中心化，不填补缺失。结果包提供 HTML、可编辑 SVG、样本和蛋白质控 CSV、相关矩阵、成对共同观测数，以及条件满足时的 PCA 坐标和纳入蛋白编号。MCP 教学入口为 `prepare_proteomics_qc_demo`。 [Bioconductor DEP](https://bioconductor.org/packages/release/bioc/html/DEP.html)
 
+## 定量蛋白组差异丰度分析
+
+在工作台选择「定量蛋白组差异丰度分析」。上传与蛋白组质控同格式的蛋白丰度 TSV，选择线性强度或 log₂ 强度。请使用已完成质控、适合样本间比较的蛋白级强度。丰度表最多 4 MiB、32 个样本、20,000 个蛋白和 500,000 个强度值。分组 TSV 最大 16 KiB，含 `sample_id` 和 `group`，样本须与丰度表一一对应。填写比较组和参考组。两组各需至少 3 个生物学样本。
+
+独立组设计用 Welch 双侧 t 检验。供体前后或组织配对比较时，分组表增加 `pair_id`。每个配对恰含两个样本，各组一个。配对检验按蛋白使用两侧均有观测的配对。每个蛋白至少需要每组 3 个有效观测或 3 个完整配对，缺失值保留。结果报告比较组相对参考组的 log₂ 倍数变化、95% 置信区间和观测数。BH 校正只纳入可检验蛋白。当前支持无额外批次因素的两组设计，丰度相关缺失可能使观测值分析有偏。 [独立组检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html) · [配对检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html) · [蛋白组缺失值方法评估](https://doi.org/10.1038/s41598-017-03650-8)
+
+下载 `proteomics-differential.zip` 获取全量逐蛋白结果、样本设计、HTML 报告、PNG 与 SVG 火山图、输入校验值和版本记录。CSV 保留观测不足或标准误为零的蛋白和相应状态。计算主机使用 `.[expression,study]`。GitHub Actions 使用 CPTAC Study 6 公开加标数据和内置配对示例复核统计及结果。 [CPTAC 加标数据方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/)
+
+MCP 调用 `prepare_proteomics_differential`。无参数可创建配对教学示例。默认审阅连接可传入 `source_job_id`（已完成的自带数据蛋白组质控任务）、`groups_tsv`、`comparison` 和 `reference`，继承原始丰度表及其强度尺度。使用返回的 `review_url` 在网页确认，运行后调用 `get_job` 获取摘要和下载链接。
+
 ## 人类空间转录组质控
 
 在工作台选择「人类空间转录组质控」，上传包含组织内点位的人类原始计数 `.h5ad`。最多 32 MiB、10,000 个点位、40,000 个基因和 20 张切片。稀疏矩阵支持至多 3,000 万个存储值，稠密矩阵支持至多 400 万个元素。选择 `X` 或 `layers/counts` 作为计数来源，在 `obs` 中填切片列。坐标从 `obsm/spatial` 读取，两列依次为 X、Y，单位沿用输入。同一切片的坐标须唯一。Visium 像素坐标选择 Y 向下，笛卡尔坐标可以选 Y 向上。 [AnnData 文件规范](https://anndata.scverse.org/en/stable/fileformat-prose.html)

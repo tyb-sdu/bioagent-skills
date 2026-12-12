@@ -134,6 +134,8 @@ async def check_demo(store):
                 ("prepare_geo_reproduction_demo", "study.zip", {"features": 3, "n_reference": 1, "n_comparison": 2}),
                 ("prepare_spatial_qc_demo", "spatial.zip", {"spots": 120, "samples": 2, "retained": 117}),
                 ("prepare_proteomics_qc_demo", "proteomics.zip", {"proteins": 8, "complete_proteins": 6, "missing_fraction": .125}),
+                ("prepare_proteomics_differential", "proteomics-differential.zip",
+                 {"model": "paired", "tested": 4, "insufficient_observations": 1, "zero_variance": 1}),
                 ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}),
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
@@ -327,6 +329,7 @@ def check_uploaded_counts(store, positive_effect):
             check_clustering_upload(store, request, source_id)
             check_pseudobulk_upload(store, request)
             check_proteomics_upload(store, request)
+            check_proteomics_differential_upload(store, request)
             check_metabolomics_upload(store, request)
             check_methylation_upload(store, request)
             check_splicing_upload(store, request)
@@ -642,6 +645,79 @@ def check_proteomics_upload(store, request):
         assert [row["observed_proteins"] for row in rows] == ["3", "4", "3"], rows
         overlap = list(csv.DictReader(archive.read("shared-proteins.csv").decode().splitlines()))
         assert overlap[0]["B1"] == "3" and overlap[1]["A2"] == "4", overlap
+
+
+def check_proteomics_differential_upload(store, request):
+    from math import isclose
+
+    from mcp import Client
+    from scipy.stats import false_discovery_control, ttest_ind, ttest_rel
+
+    from bioagent_skills import proteomics_differential as workflow
+    from bioagent_skills.mcp_server import build_server
+
+    assert workflow.TITLE in request("GET", "/").decode()
+    def encode(data):
+        return base64.b64encode(data).decode()
+
+    table = encode(workflow.DEMO)
+    design = {"comparison": "treatment", "reference": "control"}
+    groups = "\n".join("\t".join(line.split("\t")[:2]) for line in workflow.DEMO_GROUPS.decode().splitlines())
+    payload = {"workflow": workflow.WORKFLOW_ID, "request": "Compare protein abundance", "scale": "log2",
+               "table": table, "groups": encode(groups.encode()), **design}
+    request("POST", "/api/jobs", {**payload, "groups": encode(b"sample_id\tgroup\nA1\tcontrol\n")}, expected=(400,))
+    bad_pairs = workflow.DEMO_GROUPS.replace(b"B2\ttreatment\tD2", b"B2\ttreatment\tD1")
+    request("POST", "/api/jobs", {**payload, "groups": encode(bad_pairs)}, expected=(400,))
+    request("POST", "/api/jobs", {**payload, "groups": encode(workflow.DEMO_GROUPS.replace(b"pair_id", b"batch"))}, expected=(400,))
+    submitted = json.loads(request("POST", "/api/jobs", payload))
+    assert submitted["plan"]["contrast"]["model"] == "welch"
+    base = f"/api/jobs/{submitted['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    rows = {row["protein_id"]: row for row in csv.DictReader(
+        request("GET", base + "/artifacts/protein-differential.csv").decode().splitlines())}
+    expected = ttest_ind([7, 9.1, 9.2, 10], [0, 1, 2, 3], equal_var=False)
+    assert isclose(float(rows["P_UP"]["p_value"]), expected.pvalue)
+    assert isclose(float(rows["P_UP"]["ci95_lower"]), expected.confidence_interval().low)
+    assert rows["P_UP"]["n_reference_observed"] == "4"
+    assert rows["P_FEW_PAIRS"]["status"] == "tested" and rows["P_FEW_PAIRS"]["n_complete_pairs"] == ""
+    assert rows["P_CONSTANT"]["status"] == "zero_variance" and rows["P_CONSTANT"]["p_value"] == ""
+    tested = [row for row in rows.values() if row["status"] == "tested"]
+    assert all(isclose(float(row["fdr_bh"]), q) for row, q in zip(
+        tested, false_discovery_control([float(row["p_value"]) for row in tested])))
+
+    qc = json.loads(request("POST", "/api/jobs", {"workflow": "human-proteomics-qc", "request": "QC",
+                                                 "scale": "log2", "table": table}))
+    wait_for_completed(store, json.loads(request("POST", f"/api/jobs/{qc['id']}/submit", {})))
+
+    async def call(tool, args, *, teaching=False, error=False):
+        async with Client(build_server(store, allow_teaching_submit=teaching)) as client:
+            result = await client.call_tool(tool, args)
+            assert result.is_error == error, result
+            return result.structured_content
+
+    args = {"source_job_id": qc["id"], "groups_tsv": workflow.DEMO_GROUPS.decode(), **design}
+    asyncio.run(call("prepare_proteomics_differential", args, teaching=True, error=True))
+    child = asyncio.run(call("prepare_proteomics_differential", args))
+    assert child["status"] == "pending" and child["plan"]["source_job_id"] == qc["id"]
+    assert child["plan"]["scale"] == "log2" and child["plan"]["contrast"]["pairs"] == 4
+    base = f"/api/jobs/{child['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    result = asyncio.run(call("get_job", {"job_id": child["id"]}))
+    assert result["summary"]["model"] == "paired" and result["summary"]["tested"] == 4
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/proteomics-differential.zip"))) as archive:
+        assert archive.testzip() is None and {"sample-design.csv", "figure.svg"} <= set(archive.namelist())
+        record = json.loads(archive.read("run.json"))
+        assert record["source_job_id"] == qc["id"] and not record["imputation"]
+        assert record["source_sha256"]["protein"] == hashlib.sha256(workflow.DEMO).hexdigest()
+        rows = {row["protein_id"]: row for row in csv.DictReader(archive.read("protein-differential.csv").decode().splitlines())}
+        few = rows["P_FEW_PAIRS"]
+        assert (few["n_comparison_observed"], few["n_reference_observed"], few["n_complete_pairs"]) == ("3", "3", "2")
+        assert few["status"] == "insufficient_observations" and few["fdr_bh"] == ""
+        partial = rows["P_PARTIAL"]
+        expected = ttest_rel([3.1, 4.3, 4.7], [1, 2, 2.5])
+        assert partial["n_complete_pairs"] == "3" and isclose(float(partial["p_value"]), expected.pvalue)
+        assert isclose(float(partial["ci95_upper"]), expected.confidence_interval().high)
+        assert rows["P_UP"]["direction"] == "up" and rows["P_DOWN"]["direction"] == "down"
 
 
 def check_singlecell_upload(store, request):

@@ -181,7 +181,7 @@ def read_inputs(counts: bytes, groups: bytes, comparison: str, reference: str, *
     return Inputs(samples, features, values, labels, contrast, design)
 
 
-def read_sample_groups(groups, comparison, reference):
+def read_sample_groups(groups, comparison, reference, *, sample_pattern=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")):
     for label in (comparison, reference):
         if not isinstance(label, str) or not GROUP_LABEL.fullmatch(label):
             raise DifferentialError("参考组和比较组必须以字母开头，只使用字母、数字、点、下划线或连字符。")
@@ -203,7 +203,7 @@ def read_sample_groups(groups, comparison, reference):
     for line in lines[1:]:
         cols = line.split("\t")
         if (len(cols) != len(names) or cols[sample_idx] in mapping
-                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", cols[sample_idx])
+                or not sample_pattern.fullmatch(cols[sample_idx])
                 or cols[group_idx] not in (reference, comparison)):
             raise DifferentialError("分组表必须为每个样本指定一次分组，且只包含指定的比较组和参考组。")
         if any(not COVARIATE_LABEL.fullmatch(cols[idx]) for idx in covariate_idx.values()):

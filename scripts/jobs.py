@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import logging
 import os
@@ -18,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -33,6 +34,7 @@ else:
     import pathways
     import plots
     import proteomics
+    import proteomics_differential
     import pseudobulk
     import singlecell
     import singlecell_cluster
@@ -47,7 +49,7 @@ JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
-              pseudobulk, spatial_expression, spatial_regions)}
+              pseudobulk, spatial_expression, spatial_regions, proteomics_differential)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -143,7 +145,7 @@ class JobStore:
                clustering_parent: str | None = None, pseudobulk_options: dict | None = None,
                pseudobulk_parent: str | None = None, spatial_expression_options: dict | None = None,
                spatial_parent: str | None = None, spatial_region_options: dict | None = None,
-               section_donors: bytes | None = None) -> dict:
+               section_donors: bytes | None = None, protein_qc_parent: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -153,10 +155,11 @@ class JobStore:
             raise JobError("表达计数矩阵应用于质控或差异表达流程。")
         if workflow is not analysis and (topology is not None or trajectory is not None):
             raise JobError("轨迹文件应用于轨迹几何分析流程。")
-        if (workflow is not differential and (comparison is not None or reference is not None)
-                or workflow not in (differential, proteomics, metabolomics, splicing, pseudobulk) and groups is not None):
+        if (workflow not in (differential, proteomics_differential) and (comparison is not None or reference is not None)
+                or workflow not in (differential, proteomics, proteomics_differential, metabolomics, splicing, pseudobulk) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
-        if workflow not in (plots, gene_annotation, proteomics, metabolomics, methylation, splicing, atac, pathways) and table is not None:
+        if (workflow not in (plots, gene_annotation, proteomics, proteomics_differential, metabolomics, methylation,
+                             splicing, atac, pathways) and table is not None):
             raise JobError("此流程不接收通用表格。")
         if (workflow is not plots and plot_options is not None
                 or workflow is not geo_import and geo_options is not None
@@ -166,7 +169,8 @@ class JobStore:
                 and h5ad is not None
                 or workflow is not singlecell and singlecell_options is not None
                 or workflow is not spatial and spatial_options is not None
-                or workflow is not proteomics and abundance_scale is not None
+                or workflow not in (proteomics, proteomics_differential) and abundance_scale is not None
+                or workflow is not proteomics_differential and protein_qc_parent is not None
                 or workflow is not methylation and detection is not None
                 or workflow is not splicing and min_splicing_support is not None
                 or workflow is not atac and atac_options is not None
@@ -220,6 +224,17 @@ class JobStore:
                     uploads["protein.tsv"] = table
                 if groups is not None:
                     uploads["protein-groups.tsv"] = groups
+            elif workflow is proteomics_differential:
+                if protein_qc_parent is not None:
+                    if table is not None or abundance_scale is not None:
+                        raise JobError("请使用上传的丰度表及尺度，或引用已有蛋白组质控任务。")
+                    table, abundance_scale = self._protein_qc_input(protein_qc_parent)
+                plan = workflow.prepare_plan(request, matrix=table, groups=groups, scale=abundance_scale,
+                                             comparison=comparison, reference=reference)
+                if table is not None:
+                    uploads = {workflow.INPUT_NAME: table, workflow.GROUP_NAME: groups}
+                if protein_qc_parent is not None:
+                    plan["source_job_id"] = protein_qc_parent
             elif workflow is metabolomics:
                 plan = workflow.prepare_plan(request, table=table, metadata=groups)
                 if table is not None:
@@ -349,8 +364,28 @@ class JobStore:
         except OSError as error:
             raise JobError("无法读取源任务的 H5AD 文件。") from error
 
+    def _protein_qc_input(self, job_id: str) -> tuple[bytes, str]:
+        job = self.get(job_id)
+        plan = job["plan"]
+        if job["status"] != "completed" or plan["id"] != proteomics.WORKFLOW_ID or plan["input_mode"] != "abundance-tsv":
+            raise JobError("请引用已完成且使用自带丰度表的蛋白组质控任务。")
+        path = self._directory(job_id) / proteomics_differential.INPUT_NAME
+        if path.is_symlink() or path.resolve() != path or not path.is_file():
+            raise JobError("找不到源任务的蛋白丰度表。")
+        try:
+            with path.open("rb") as stream:
+                matrix = stream.read(proteomics.MAX_TABLE_BYTES + 1)
+            with self.artifact(job_id, "run.json").open("rb") as stream:
+                record = json.loads(stream.read(16 * 1024 + 1))
+            if (not 0 < len(matrix) <= proteomics.MAX_TABLE_BYTES
+                    or record["source_sha256"]["protein"] != sha256(matrix).hexdigest()
+                    or record["scale"] != plan["scale"]):
+                raise JobError("源任务的蛋白丰度表或强度尺度校验失败。")
+            return matrix, plan["scale"]
+        except (KeyError, TypeError, OSError, json.JSONDecodeError, UnicodeError) as error:
+            raise JobError("无法读取源蛋白组质控任务。") from error
+
     def _cluster_source(self, job_id: str) -> tuple[bytes, dict, bytes]:
-        from hashlib import sha256
 
         job = self.get(job_id)
         plan = job["plan"]
@@ -574,6 +609,9 @@ class JobStore:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["spatial"])
             elif workflow is proteomics:
                 artifacts = workflow.run_analysis(directory, mode, progress, scale=plan["scale"])
+            elif workflow is proteomics_differential:
+                artifacts = workflow.run_analysis(directory, mode, progress, scale=plan["scale"],
+                                                  contrast=plan["contrast"], parent=plan.get("source_job_id"))
             elif workflow is splicing:
                 artifacts = workflow.run_analysis(directory, mode, progress, min_support=plan["min_support"])
             elif workflow is atac:

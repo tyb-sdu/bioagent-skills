@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -26,6 +26,7 @@ else:
     import pathways
     import plots
     import proteomics
+    import proteomics_differential
     import pseudobulk
     import singlecell
     import singlecell_cluster
@@ -140,6 +141,15 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
             expected = {"samples": 4, "groups": 2, "proteins": 8, "complete_proteins": 6, "missing_fraction": .125}
             if record["summary"] == expected:
                 return {"compute_host": host, **expected}
+        if workflow_id == proteomics_differential.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in proteomics_differential.SUMMARY_FIELDS}
+            model = record["contrast"]["model"]
+            if (model in proteomics_differential.METHODS
+                    and all(type(value) is int and 0 <= value <= proteomics.MAX_PROTEINS for value in counts.values())
+                    and 6 <= counts["samples"] <= proteomics.MAX_SAMPLES
+                    and counts["tested"] + counts["insufficient_observations"] + counts["zero_variance"] == counts["proteins"]
+                    and counts["up"] + counts["down"] <= counts["tested"]):
+                return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts}
         if workflow_id == metabolomics.WORKFLOW_ID:
             expected = {"features": 4, "samples": 7, "batches": 1, "pooled_qc": 4}
             if record["summary"] == expected:
@@ -221,6 +231,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_singlecell_pseudobulk for differential expression on a selected uploaded cluster. "
                          "Use prepare_spatial_expression to reuse an uploaded spatial QC job. "
                          "Use prepare_spatial_region_comparison for annotated regions of an uploaded spatial QC job. "
+                         "Use prepare_proteomics_differential to compare samples from an uploaded protein QC job. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
     instructions += "Browser links need the configured SSH browser tunnel."
     server = MCPServer("BioAgent Skills", instructions=instructions)
@@ -313,6 +324,27 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_proteomics_qc_demo() -> dict[str, Any]:
         """Prepare an abundance matrix QC example. Upload user data in the workbench."""
         return browser_job(store.create(proteomics.DEFAULT_REQUEST, workflow_id=proteomics.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_proteomics_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
+                                        comparison: str | None = None, reference: str | None = None) -> dict[str, Any]:
+        """Prepare a paired demo or reuse a completed uploaded proteomics QC job. Provide sample_id/group TSV, with optional pair_id, and the two group labels. Approve real plans in the browser."""
+        if source_job_id is None:
+            if any(value is not None for value in (groups_tsv, comparison, reference)):
+                raise ToolError("分析自带数据时请提供已完成的蛋白组质控任务编号。")
+            return browser_job(store.create(proteomics_differential.DEFAULT_REQUEST,
+                                            workflow_id=proteomics_differential.WORKFLOW_ID), port)
+        if allow_teaching_submit:
+            raise ToolError("真实任务请使用默认审阅连接，或从网页上传蛋白丰度和分组 TSV。")
+        if groups_tsv is None or len(groups_tsv) > proteomics.MAX_GROUP_BYTES:
+            raise ToolError("请提供最多 16 KiB 的样本分组 TSV。")
+        try:
+            job = store.create(proteomics_differential.TITLE, workflow_id=proteomics_differential.WORKFLOW_ID,
+                               groups=groups_tsv.encode("utf-8"), comparison=comparison, reference=reference,
+                               protein_qc_parent=source_job_id)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
     def prepare_metabolomics_qc_demo() -> dict[str, Any]:

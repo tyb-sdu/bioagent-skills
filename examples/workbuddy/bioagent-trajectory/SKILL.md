@@ -17,6 +17,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_spatial_expression` 演示表达图与逐切片的 Moran’s I 筛查。默认审阅连接可引用已完成的真实空间质控任务 `source_job_id`，可选传入最多六个绘图基因，并用网页链接确认。结果中的检验和 FDR 按切片计算。
 - 用 `prepare_spatial_region_comparison` 汇总两个组织区域。默认审阅连接可引用已完成的真实空间质控任务，并用网页链接确认。提供切片与供体映射可做配对差异分析，同一供体的合格切片合并计数。
 - 用 `prepare_proteomics_qc_demo` 演示定量蛋白组质控，再用 `submit_teaching_analysis` 执行。上传真实丰度 TSV 时，先确认输入是线性强度还是已取 log₂。按报告中的共同观测数和完整观测蛋白数解读相关性和 PCA。
+- 用 `prepare_proteomics_differential` 比较两组蛋白丰度。默认审阅连接可引用已完成的真实蛋白组质控任务。提供样本分组 TSV 和比较方向，网页确认后执行。配对设计在分组表中增加 `pair_id`，报告按蛋白统计完整配对数。
 - 用 `prepare_metabolomics_qc_demo` 演示混合 QC 重复性与进样顺序图。真实数据在工作台上传线性峰面积 TSV 和进样 TSV。仅将同一混合样本的重复进样标为 `pooled_qc`。
 - 用 `prepare_methylation_qc_demo` 演示人类 DNA 甲基化芯片的 β 值分布、缺失和检测筛查。真实数据在工作台上传已处理的 β 值 TSV，可附同一样本和探针的检测 p 值 TSV。
 - 用 `prepare_splicing_qc_demo` 演示剪接事件的 PSI 分布、支持量和样本一致性。真实数据在工作台上传一份 rMATS JC/JCEC 结果或事件 PSI TSV。同组样本对用于检查重复一致性。
