@@ -21,7 +21,7 @@ from bioagent_skills.public_source import download
 from check_trajectory_workflow import SmokeJobStore, wait_for_completed
 
 
-DATASET = "https://www.10xgenomics.com/datasets/human-lymph-node-1-standard-1-0-0"
+DATASET = "https://www.10xgenomics.com/datasets/human-lymph-node-1-standard-1-1-0"
 BASE = "https://cf.10xgenomics.com/samples/spatial-exp/1.1.0/V1_Human_Lymph_Node/V1_Human_Lymph_Node_"
 GENES = ["MS4A1", "CD3D", "LTB"]
 
@@ -63,7 +63,7 @@ def _input():
         barcodes = group["barcodes"].asstr()[...]
         included = [i for i, code in enumerate(barcodes) if code in lookup]
         coords = np.asarray([lookup[barcodes[i]] for i in included])
-    assert len(coords) >= 3000 and set(GENES) <= set(names)
+    assert len(coords) == 4035 and set(GENES) <= set(names), len(coords)
     return matrix[included], ids, names, coords, {name: sha256(content).hexdigest() for name, content in zip(files, raw)}
 
 
