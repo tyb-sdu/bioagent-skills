@@ -178,6 +178,14 @@ MCP 调用 `prepare_pathway_enrichment`，`analysis` 填 `ora` 或 `prerank`。`
 
 每张切片有总计数、检出基因数、线粒体比例和筛选状态四张图，同一指标跨切片使用统一色标。默认只排除零计数点位，最低基因数及线粒体比例阈值由用户指定。低覆盖可能来自组织区域的真实差异，宜同时查看空间图和原始组织信息。结果包括逐点位和逐切片 CSV、每张切片的 PNG/SVG、HTML 和运行记录。图以点位坐标绘制，适用于质控筛选与定位。WorkBuddy 的合成教学示例为 `prepare_spatial_qc_demo`。 [Bioconductor 空间转录组质控](https://bioconductor.org/books/release/OSTA/pages/seq-quality-control.html) · [SpotSweeper 方法论文](https://doi.org/10.1038/s41592-025-02713-3)
 
+## 空间基因表达与空间变异基因
+
+在工作台选择「空间基因表达与空间变异基因」，输入与空间质控相同的原始计数 H5AD 和坐标设置。可填最多 6 个基因，通过 `var` 索引或符号列选择。符号重名时请使用唯一的基因 ID。留空时按逐切片最低 FDR 优先绘制最多 3 个基因。表达图先按点位总计数归一化至 10,000，再取 `log1p`。同一基因跨切片使用统一色标，灰点为质控排除点。 [AnnData 文件规范](https://anndata.scverse.org/en/stable/fileformat-prose.html)
+
+每张切片使用通过质控的点位。每个点位最多提名 6 个近邻，保留距离不超过该切片最近邻距离中位数的 1.5 倍的边，随后对称化为二元权重。孤立点可以绘图，Moran 检验使用有近邻的点位。须有至少 20 个有近邻的点位，且基因须在至少 10 个及至少 5% 的这些点位检出。线粒体基因和恒定基因不进入检验。用随机标签下的均值和方差作正态近似，计算正向空间自相关的单侧 p 值，并在每张切片内做 BH 校正。显著性表示切片内的空间自相关候选。 [Squidpy 论文](https://doi.org/10.1038/s41592-021-01358-2) · [PySAL Moran’s I](https://pysal.org/esda/stable/user-guide/global_morans_i.html)
+
+结果包提供逐切片 PNG、可编辑 SVG、逐点位绘图基因表达量、完整检验结果、邻域与色标参数、HTML 和输入校验值。MCP 调用 `prepare_spatial_expression`，可选传入 `genes`，也可通过 `source_job_id` 引用已完成的真实空间质控任务，继承原 H5AD 与设置。默认连接中通过网页确认后执行，随后可用 `get_job` 查询摘要和下载链接。
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)

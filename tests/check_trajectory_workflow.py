@@ -139,7 +139,8 @@ async def check_demo(store):
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
                 ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}),
-                ("prepare_singlecell_pseudobulk", "pseudobulk.zip", {"samples": 8, "cells_used": 192}))
+                ("prepare_singlecell_pseudobulk", "pseudobulk.zip", {"samples": 8, "cells_used": 192}),
+                ("prepare_spatial_expression", "spatial-expression.zip", {"spots": 160, "sections": 2, "retained": 159}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -158,6 +159,12 @@ async def check_demo(store):
                 assert restricted.is_error
             if tool == "prepare_singlecell_pseudobulk":
                 assert result["summary"]["up"] >= 8 and result["summary"]["down"] >= 8
+            if tool == "prepare_spatial_expression":
+                with ZipFile(store.artifact(demo["id"], artifact)) as archive:
+                    rows = list(csv.DictReader(archive.read("spatial-genes.csv").decode().splitlines()))
+                    assert {row["section"] for row in rows} == {"S01", "S02"}
+                    patterns = [row for row in rows if row["gene_symbol"] in ("DEMO_X", "DEMO_Y")]
+                    assert len(patterns) == 4 and all(float(row["moran_i"]) > .5 and float(row["fdr_bh"]) < .05 for row in patterns)
         for mode, tests in (("ora", 24), ("prerank", 12)):
             demo = (await client.call_tool("prepare_pathway_enrichment", {"analysis": mode})).structured_content
             args = {"job_id": demo["id"]}
@@ -683,6 +690,7 @@ def check_singlecell_upload(store, request):
         spatial = json.loads(archive.read("run.json"))
         assert spatial["summary"]["retained"] == 3 and spatial["options"]["y_axis"] == "up"
         assert spatial["source_sha256"] == short["source_sha256"] and archive.read("spot-qc.csv") == raw
+    check_spatial_expression_upload(store, request, path.read_bytes(), {**config, "y_axis": "up"}, created["id"])
     from bioagent_skills.singlecell_input import SingleCellError, read_h5ad
     import h5py
 
@@ -691,6 +699,63 @@ def check_singlecell_upload(store, request):
     with np.testing.assert_raises(SingleCellError):
         read_h5ad(path, config, spatial=True)
     return source_id
+
+
+def check_spatial_expression_upload(store, request, raw, settings, qc_job):
+    from itertools import permutations
+    import numpy as np
+    from mcp import Client
+    from scipy.sparse import csr_matrix
+    from bioagent_skills import spatial_expression
+    from bioagent_skills.mcp_server import build_server
+
+    # Cross-check the randomization moments against all label permutations.
+    coords = np.array([[0., 0.], [1., 0.], [2., 0.], [3., 0.], [4., 0.], [100., 0.]])
+    neighbors, _ = spatial_expression.neighbor_graph(coords)
+    assert neighbors[5].nnz == 0 and (neighbors != neighbors.T).nnz == 0
+    graph = csr_matrix(neighbors[:5, :5])
+    vector = np.array([1., 3., 8., 10., 11.])
+    observed, expected, variance = spatial_expression.moran_statistics(vector[:, None], graph)
+    samples = []
+    dense = graph.toarray()
+    for permuted in permutations(vector):
+        values = np.asarray(permuted) - vector.mean()
+        samples.append(5 / dense.sum() * (values @ dense @ values) / (values @ values))
+    assert np.isclose(expected, np.mean(samples)) and np.isclose(variance[0], np.var(samples))
+    assert np.isclose(observed[0], samples[0])
+
+    base_payload = {"workflow": spatial_expression.WORKFLOW_ID, "request": "Map markers",
+                    "h5ad": base64.b64encode(raw).decode()}
+    assert spatial_expression.TITLE in request("GET", "/").decode()
+    request("POST", "/api/jobs", {**base_payload, "spatial_expression":
+            {**settings, "genes": ["DEMO3", "demo3"]}}, expected=(400,))
+    created = json.loads(request("POST", "/api/jobs", {**base_payload, "spatial_expression":
+                         {**settings, "genes": ["DEMO3"]}}))
+    path = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", path + "/artifacts/spatial-expression.zip"))) as archive:
+        assert archive.testzip() is None and b"<text " in archive.read("expression-01.svg")
+        run = json.loads(archive.read("run.json"))
+        assert run["summary"] == {"spots": 6, "retained": 3, "sections": 2, "genes_mapped": 1, "tested": 0, "significant": 0}
+        assert run["maps"][0]["gene_id"] == "Feature2"
+        assert request("GET", path + "/artifacts/spot-expression.csv") == archive.read("spot-expression.csv")
+        items = list(csv.DictReader(archive.read("spot-expression.csv").decode().splitlines()))
+        assert items[0]["raw_count"] == "" and items[2]["raw_count"] == "3"
+        assert np.isclose(float(items[2]["log1p_per_10000"]), np.log1p(3000))
+
+    async def call(tool, args):
+        async with Client(build_server(store)) as client:
+            result = await client.call_tool(tool, args)
+            assert not result.is_error, result
+            return result.structured_content
+
+    prepared = asyncio.run(call("prepare_spatial_expression", {"source_job_id": qc_job, "genes": ["Feature2"]}))
+    assert prepared["status"] == "pending" and prepared["plan"]["source_job_id"] == qc_job
+    assert prepared["plan"]["settings"]["qc"] == settings
+    base = f"/api/jobs/{prepared['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    result = asyncio.run(call("get_job", {"job_id": prepared["id"]}))
+    assert result["summary"]["retained"] == 3 and result["summary"]["genes_mapped"] == 1
 
 
 def check_clustering_upload(store, request, source_id):

@@ -14,6 +14,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_singlecell_clustering` 演示 Leiden 聚类、标记和候选细胞类型。默认审阅连接可传入已完成的真实单细胞质控任务编号 `source_job_id`，并用返回的网页链接确认。仅在外周血样本采用 `panel="pbmc"`。其他组织按来源提供标记面板。报告中保留证据不足或不明确的群。
 - 用 `prepare_singlecell_pseudobulk` 演示或准备真实伪批量分析。真实任务需要已完成的聚类编号、目标群、样本分组和比较方向。经网页确认后运行，摘要中的样本数代表生物学样本数，配对设计按完整的供体配对分析。
 - 用 `prepare_spatial_qc_demo` 演示空间转录组切片质控，再用 `submit_teaching_analysis` 执行。真实数据在工作台提交带 `obsm/spatial` 的去标识人类 `.h5ad`，并核对切片列与坐标方向。结果包包含逐点位质控及逐切片图。
+- 用 `prepare_spatial_expression` 演示表达图与逐切片的 Moran’s I 筛查。默认审阅连接可引用已完成的真实空间质控任务 `source_job_id`，可选传入最多六个绘图基因，并用网页链接确认。结果中的检验和 FDR 按切片计算。
 - 用 `prepare_proteomics_qc_demo` 演示定量蛋白组质控，再用 `submit_teaching_analysis` 执行。上传真实丰度 TSV 时，先确认输入是线性强度还是已取 log₂。按报告中的共同观测数和完整观测蛋白数解读相关性和 PCA。
 - 用 `prepare_metabolomics_qc_demo` 演示混合 QC 重复性与进样顺序图。真实数据在工作台上传线性峰面积 TSV 和进样 TSV。仅将同一混合样本的重复进样标为 `pooled_qc`。
 - 用 `prepare_methylation_qc_demo` 演示人类 DNA 甲基化芯片的 β 值分布、缺失和检测筛查。真实数据在工作台上传已处理的 β 值 TSV，可附同一样本和探针的检测 p 值 TSV。

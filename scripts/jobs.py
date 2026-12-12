@@ -18,7 +18,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, pseudobulk, singlecell, singlecell_cluster, spatial, splicing
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, splicing
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -37,6 +37,7 @@ else:
     import singlecell
     import singlecell_cluster
     import spatial
+    import spatial_expression
     import splicing
     from public_source import SourceError
 
@@ -45,7 +46,7 @@ JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
-              pseudobulk)}
+              pseudobulk, spatial_expression)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -139,7 +140,8 @@ class JobStore:
                atac_options: dict | None = None, pathway_options: dict | None = None,
                clustering_options: dict | None = None, marker_panel: bytes | None = None,
                clustering_parent: str | None = None, pseudobulk_options: dict | None = None,
-               pseudobulk_parent: str | None = None) -> dict:
+               pseudobulk_parent: str | None = None, spatial_expression_options: dict | None = None,
+               spatial_parent: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -158,7 +160,7 @@ class JobStore:
                 or workflow is not geo_import and geo_options is not None
                 or workflow is not gene_annotation and annotation_format is not None
                 or workflow is not geo_study and (geo_parent is not None or study_selection is not None)
-                or workflow not in (singlecell, spatial, singlecell_cluster, pseudobulk) and h5ad is not None
+                or workflow not in (singlecell, spatial, singlecell_cluster, pseudobulk, spatial_expression) and h5ad is not None
                 or workflow is not singlecell and singlecell_options is not None
                 or workflow is not spatial and spatial_options is not None
                 or workflow is not proteomics and abundance_scale is not None
@@ -168,7 +170,8 @@ class JobStore:
                 or workflow is not pathways and pathway_options is not None
                 or workflow is not singlecell_cluster and (clustering_options is not None or marker_panel is not None
                                                             or clustering_parent is not None)
-                or workflow is not pseudobulk and (pseudobulk_options is not None or pseudobulk_parent is not None)):
+                or workflow is not pseudobulk and (pseudobulk_options is not None or pseudobulk_parent is not None)
+                or workflow is not spatial_expression and (spatial_expression_options is not None or spatial_parent is not None)):
             raise JobError("任务参数与所选工作流不相符。")
         if topology is not None or trajectory is not None:
             if not isinstance(topology, bytes) or not isinstance(trajectory, bytes):
@@ -264,6 +267,21 @@ class JobStore:
                     uploads.update({pseudobulk.INPUT_NAME: h5ad, pseudobulk.GROUPS_NAME: groups})
                 if pseudobulk_parent is not None:
                     plan["source_job_id"] = pseudobulk_parent
+            elif workflow is spatial_expression:
+                if spatial_parent is not None:
+                    if h5ad is not None or not isinstance(spatial_expression_options, dict) or spatial_expression_options.keys() - {"genes"}:
+                        raise JobError("引用空间质控任务时只需指定绘图基因。")
+                    previous = self.get(spatial_parent)
+                    source = previous["plan"]
+                    if previous["status"] != "completed" or source["id"] != spatial.WORKFLOW_ID or source["input_mode"] != "h5ad":
+                        raise JobError("请引用已完成且使用自带 H5AD 的空间质控任务。")
+                    h5ad = self._read_singlecell_upload(spatial_parent, limit=spatial.MAX_SPATIAL_UPLOAD_BYTES)
+                    spatial_expression_options = {**source["spatial"], **spatial_expression_options}
+                plan = workflow.prepare_plan(request, upload=h5ad, options=spatial_expression_options)
+                if spatial_parent is not None:
+                    plan["source_job_id"] = spatial_parent
+                if h5ad is not None:
+                    uploads[spatial_expression.INPUT_NAME] = h5ad
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -300,13 +318,13 @@ class JobStore:
             raise JobError("请引用已完成且使用自带 H5AD 的单细胞质控任务。")
         return self._read_singlecell_upload(job_id), plan["singlecell"]
 
-    def _read_singlecell_upload(self, job_id: str) -> bytes:
+    def _read_singlecell_upload(self, job_id: str, *, limit=singlecell.MAX_UPLOAD_BYTES) -> bytes:
         path = self._directory(job_id) / singlecell.INPUT_NAME
         if path.is_symlink() or path.resolve() != path or not path.is_file():
             raise JobError("找不到源任务的 H5AD 文件。")
         try:
             with path.open("rb") as stream:
-                return stream.read(singlecell.MAX_UPLOAD_BYTES + 1)
+                return stream.read(limit + 1)
         except OSError as error:
             raise JobError("无法读取源任务的 H5AD 文件。") from error
 
@@ -544,6 +562,9 @@ class JobStore:
             elif workflow is singlecell_cluster:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"])
             elif workflow is pseudobulk:
+                artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"],
+                                                  parent=plan.get("source_job_id"))
+            elif workflow is spatial_expression:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"],
                                                   parent=plan.get("source_job_id"))
             else:

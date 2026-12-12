@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, pathways, proteomics, pseudobulk, singlecell_cluster, splicing
+    from . import atac, metabolomics, methylation, pathways, proteomics, pseudobulk, singlecell_cluster, spatial_expression, splicing
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -49,6 +49,7 @@ else:
     import pathways
     import pseudobulk
     import singlecell_cluster
+    import spatial_expression
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
 
@@ -88,6 +89,9 @@ ARTIFACT_TYPES = {
     "cluster-markers.csv": "text/csv; charset=utf-8",
     "cell-clustering.zip": "application/zip",
     "pseudobulk.zip": "application/zip",
+    "spatial-expression.zip": "application/zip",
+    "spatial-genes.csv": "text/csv; charset=utf-8",
+    "spot-expression.csv": "text/csv; charset=utf-8",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -376,6 +380,14 @@ class Handler(BaseHTTPRequestHandler):
                     job_args.update(h5ad=decode_upload(payload["h5ad"], pseudobulk.MAX_UPLOAD_BYTES),
                                     groups=decode_upload(payload["groups"], pseudobulk.MAX_GROUP_BYTES),
                                     pseudobulk_options=payload["pseudobulk"])
+            elif workflow == spatial_expression.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if (not {"request"} <= set(payload) <= {"request", "h5ad", "spatial_expression"}
+                        or ("spatial_expression" in payload and not isinstance(payload["spatial_expression"], dict))):
+                    raise RequestError(400, "请使用教学切片，或上传带坐标的 H5AD 并确认设置。")
+                if "h5ad" in payload:
+                    job_args["h5ad"] = decode_upload(payload["h5ad"], spatial_expression.MAX_UPLOAD_BYTES)
+                job_args["spatial_expression_options"] = payload.get("spatial_expression")
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")

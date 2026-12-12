@@ -165,6 +165,7 @@
             <option value="human-pathway-enrichment">人类通路富集分析</option>
             <option value="human-singlecell-clustering">人类单细胞 RNA 聚类与细胞注释</option>
             <option value="human-singlecell-pseudobulk">单细胞 RNA 伪批量差异表达</option>
+            <option value="human-spatial-expression">空间基因表达与空间变异基因</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -211,6 +212,12 @@
             <label for="singlecell-max-mt">线粒体比例上限（%） <span class="help">（留空则仅统计）</span>
               <input class="workflow" id="singlecell-max-mt" type="text" maxlength="7" inputmode="decimal">
             </label>
+          </div>
+          <div class="files" id="spatial-expression-options" hidden>
+            <label for="spatial-map-genes">绘图基因（选填，最多 6 个）
+              <input class="workflow" id="spatial-map-genes" type="text" maxlength="600" autocomplete="off">
+            </label>
+            <p class="help">用逗号或空格分隔基因 ID 或符号。留空时绘制空间变异排名靠前的基因。</p>
           </div>
           <div class="files" id="singlecell-cluster-options" hidden>
             <label for="singlecell-resolution">Leiden 分辨率
@@ -512,6 +519,9 @@
       'enrichment.csv': '完整富集检验表',
       'cell-clustering.zip': '单细胞聚类与注释结果包',
       'pseudobulk.zip': '伪批量计数、样本汇总与差异表达结果包',
+      'spatial-expression.zip': '空间表达图和空间变异结果包',
+      'spatial-genes.csv': '逐切片空间变异基因',
+      'spot-expression.csv': '绘图基因的逐点位表达量',
       'cell-clusters.csv': '逐细胞聚类、注释和坐标',
       'cluster-markers.csv': '逐群标记基因',
     };
@@ -529,6 +539,7 @@
       'human-pathway-enrichment': {demo: '演示 GO 与 Reactome 通路富集', custom: '分析我的人类基因数据的通路富集', format: '使用差异表达表或基因排序表'},
       'human-singlecell-clustering': {demo: '演示单细胞聚类、标记基因和 PBMC 类型注释', custom: '对单细胞 RNA 数据聚类并查看细胞类型', format: '使用原始计数 H5AD'},
       'human-singlecell-pseudobulk': {demo: '演示配对伪批量差异表达', custom: '按样本比较指定细胞类型的表达', format: '使用原始计数 H5AD 和样本分组 TSV'},
+      'human-spatial-expression': {demo: '演示逐切片空间表达和空间变异检验', custom: '绘制基因空间表达并筛查空间变异基因', format: '使用带空间坐标的人类原始计数 H5AD'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -888,7 +899,7 @@
       const chart = byId('plot-chart').value;
       const plotting = workflow === 'scientific-table-plot';
       const geo = workflow === 'geo-expression-import';
-      const spatial = workflow === 'human-spatial-qc';
+      const spatial = ['human-spatial-qc', 'human-spatial-expression'].includes(workflow);
       const clustering = workflow === 'human-singlecell-clustering';
       const pseudobulk = workflow === 'human-singlecell-pseudobulk';
       byId('geo-options').hidden = !custom || !geo;
@@ -900,6 +911,7 @@
       byId('singlecell-file').hidden = !custom || (!spatial && !clustering && !pseudobulk && workflow !== 'human-singlecell-qc');
       byId('pseudobulk-options').hidden = !custom || !pseudobulk;
       byId('spatial-y-field').hidden = !spatial;
+      byId('spatial-expression-options').hidden = workflow !== 'human-spatial-expression';
       byId('singlecell-cluster-options').hidden = !clustering;
       byId('singlecell-panel-options').hidden = !custom;
       byId('singlecell-panel-file').hidden = byId('singlecell-panel').value !== 'custom';
@@ -953,6 +965,11 @@
             throw new Error('Leiden 分辨率须为 0.1 至 2 的数值。');
           }
           data.clustering = {resolution: Number(resolution)};
+        }
+        if (workflow === 'human-spatial-expression') {
+          const genes = byId('spatial-map-genes').value.trim().split(/[\s,，]+/).filter(Boolean);
+          if (genes.length > 6) throw new Error('最多可指定 6 个绘图基因。');
+          data.spatial_expression = {genes};
         }
         if (workflow === 'human-pathway-enrichment') {
           data.pathways = {analysis: byId('pathways-method').value, collection: byId('pathways-collection').value};
@@ -1028,7 +1045,8 @@
             data.table = await readFile(byId('protein-table').files[0], '.tsv', 4);
             const groups = byId('protein-groups').files[0];
             if (groups) data.groups = await readFile(groups, '.tsv', 16 / 1024);
-          } else if (['human-singlecell-qc', 'human-spatial-qc', 'human-singlecell-clustering', 'human-singlecell-pseudobulk'].includes(workflow)) {
+          } else if (['human-singlecell-qc', 'human-spatial-qc', 'human-singlecell-clustering', 'human-singlecell-pseudobulk',
+                      'human-spatial-expression'].includes(workflow)) {
             const sample = byId('singlecell-sample').value.trim();
             const symbols = byId('singlecell-symbols').value.trim();
             const min = byId('singlecell-min-genes').value.trim();
@@ -1040,6 +1058,9 @@
             const settings = {counts_source: byId('singlecell-counts').value, sample_column: sample,
               gene_symbols: symbols, min_genes: Number(min), max_mt_percent: mt ? Number(mt) : null};
             if (workflow === 'human-spatial-qc') data.spatial = {...settings, y_axis: byId('spatial-y').value};
+            else if (workflow === 'human-spatial-expression') {
+              Object.assign(data.spatial_expression, settings, {y_axis: byId('spatial-y').value});
+            }
             else if (workflow === 'human-singlecell-pseudobulk') {
               const minCells = byId('pseudobulk-min').value.trim();
               if (!/^\d+$/.test(minCells) || Number(minCells) < 1 || Number(minCells) > 10000) {
@@ -1056,7 +1077,8 @@
               if (panel === 'custom') data.markers = await readFile(byId('singlecell-markers').files[0], '.tsv', 64 / 1024);
             }
             else data.singlecell = settings;
-            data.h5ad = await readFile(byId('singlecell-h5ad').files[0], '.h5ad', workflow === 'human-spatial-qc' ? 32 : 16);
+            const limit = ['human-spatial-qc', 'human-spatial-expression'].includes(workflow) ? 32 : 16;
+            data.h5ad = await readFile(byId('singlecell-h5ad').files[0], '.h5ad', limit);
           } else if (workflow === 'scientific-table-plot') {
             const table = byId('plot-table').files[0];
             const format = table?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[1];

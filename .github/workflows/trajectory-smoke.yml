@@ -17,6 +17,7 @@ on:
       - 'scripts/pseudobulk.py'
       - 'scripts/singlecell_input.py'
       - 'scripts/spatial.py'
+      - 'scripts/spatial_expression.py'
       - 'scripts/proteomics.py'
       - 'scripts/metabolomics.py'
       - 'scripts/methylation.py'
@@ -37,6 +38,7 @@ on:
       - 'tests/check_pathway_benchmark.py'
       - 'tests/check_singlecell_cluster_benchmark.py'
       - 'tests/check_pseudobulk_benchmark.py'
+      - 'tests/check_spatial_expression_benchmark.py'
       - 'tests/test_mcp_adapter.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
@@ -206,4 +208,27 @@ jobs:
         with:
           name: GSE96583-paired-B-cell-pseudobulk
           path: ${{ runner.temp }}/pseudobulk-benchmark
+          if-no-files-found: error
+
+  spatial-expression-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent spatial dependencies
+        run: |
+          python -m pip install --only-binary=:all: ".[spatial]"
+      - name: Validate spatial expression on public human lymph node Visium
+        run: python tests/check_spatial_expression_benchmark.py
+      - name: Upload the public Visium spatial report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Visium-lymph-node-spatial-expression
+          path: ${{ runner.temp }}/spatial-expression-benchmark
           if-no-files-found: error
