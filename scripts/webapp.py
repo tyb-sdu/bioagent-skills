@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, pathways, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, vcf_overview
+    from . import atac, metabolomics, methylation, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -48,6 +48,7 @@ else:
     import splicing
     import atac
     import pathways
+    import peak_annotation
     import pseudobulk
     import singlecell_cluster
     import spatial_expression
@@ -102,6 +103,8 @@ ARTIFACT_TYPES = {
     "variant-samples.csv": "text/csv; charset=utf-8",
     "filtered-variants.tsv": "text/tab-separated-values; charset=utf-8",
     "vcf-overview.zip": "application/zip",
+    "peak-annotations.tsv": "text/tab-separated-values; charset=utf-8",
+    "peak-annotation.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -376,6 +379,12 @@ class Handler(BaseHTTPRequestHandler):
                 if "vcf" in payload:
                     job_args["vcf"] = decode_upload(payload["vcf"], vcf_overview.MAX_UPLOAD_BYTES)
                 job_args["vcf_options"] = payload.get("vcf_options")
+            elif workflow == peak_annotation.WORKFLOW_ID:
+                if set(payload) not in ({"request"}, {"request", "peaks"}):
+                    raise RequestError(400, "请使用教学示例，或上传 GRCh38 峰文件。")
+                job_args["workflow_id"] = workflow
+                if "peaks" in payload:
+                    job_args["peaks"] = decode_upload(payload["peaks"], peak_annotation.MAX_UPLOAD_BYTES)
             elif workflow == pathways.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if (not {"request"} <= set(payload) <= {"request", "table", "pathways"}

@@ -74,6 +74,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                 "prepare_methylation_qc_demo", "prepare_splicing_qc_demo", "prepare_scatac_qc_demo", "prepare_pathway_enrichment",
                 "prepare_singlecell_clustering", "prepare_singlecell_pseudobulk", "prepare_spatial_expression",
                 "prepare_spatial_region_comparison", "prepare_proteomics_differential", "prepare_vcf_overview",
+                "prepare_peak_annotation",
             })
             workflow = await client.call_tool("list_workflows")
             self.assertEqual(workflow.structured_content["workflows"][0]["id"], "trajectory-geometry")
@@ -85,7 +86,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                               "human-spatial-qc", "human-proteomics-qc", "metabolomics-peak-qc", "human-methylation-qc",
                               "bulk-splicing-qc", "human-scatac-qc", "human-pathway-enrichment", "human-singlecell-clustering",
                               "human-singlecell-pseudobulk", "human-spatial-expression", "human-spatial-region-comparison",
-                              "human-proteomics-differential", "human-vcf-overview"])
+                              "human-proteomics-differential", "human-vcf-overview", "human-peak-annotation"])
             guidance = await client.call_tool("find_transcriptomics_tools", {"software_id": "DESeq2"})
             self.assertFalse(guidance.structured_content["software"][0]["recipe"]["automatic"])
             self.assertTrue((await client.call_tool("find_transcriptomics_tools", {"software_id": "not-a-reviewed-entry"})).is_error)

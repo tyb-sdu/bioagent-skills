@@ -141,6 +141,8 @@ async def check_demo(store):
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
                 ("prepare_vcf_overview", "vcf-overview.zip", {"records": 9, "variants": 6, "selected": 6, "gt_records": 5}),
+                ("prepare_peak_annotation", "peak-annotation.zip",
+                 {"peaks": 9, "annotated": 8, "promoter": 4, "gene_body": 1, "intergenic": 3, "unannotated": 1}),
                 ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}),
                 ("prepare_singlecell_pseudobulk", "pseudobulk.zip", {"samples": 8, "cells_used": 192}),
                 ("prepare_spatial_expression", "spatial-expression.zip", {"spots": 160, "sections": 2, "retained": 159}),
@@ -336,6 +338,7 @@ def check_uploaded_counts(store, positive_effect):
             check_splicing_upload(store, request)
             check_atac_upload(store, request)
             check_vcf_overview_upload(store, request)
+            check_peak_annotation_upload(store, request)
             check_pathway_upload(store, request)
             source = json.loads(request("POST", "/api/jobs", {"workflow": "geo-expression-import",
                                 "request": "Import fixture", "geo": {"accession": "GSE999999999", "study_preview": True}}))
@@ -782,6 +785,63 @@ def check_vcf_overview_upload(store, request):
             assert result["summary"]["samples"] == result["summary"]["selected"] == 0
             assert result["summary"]["variants"] == 2 and result["summary"]["pass_records"] == 1
             assert len(request("GET", path + "/artifacts/filtered-variants.tsv").splitlines()) == 1
+
+    asyncio.run(check_mcp())
+
+
+def check_peak_annotation_upload(store, request):
+    from mcp import Client
+
+    from bioagent_skills import peak_annotation
+    from bioagent_skills.mcp_server import build_server
+
+    assert peak_annotation.TITLE in request("GET", "/").decode()
+    peaks = (peak_annotation.DEMO + b"chr1\t14999\t15000\tlast_base\t100\t.\t4.0\t-1\t-1\n"
+             b"chr1\t15000\t15010\tpast_end\n")
+    raw = gzip.compress(peaks)
+    payload = {"workflow": peak_annotation.WORKFLOW_ID, "request": "Annotate GRCh38 peaks",
+               "peaks": base64.b64encode(raw).decode()}
+    outside = base64.b64encode(b"chr1\t248956421\t248956423\n").decode()
+    request("POST", "/api/jobs", {**payload, "peaks": outside}, expected=(400,))
+    created = json.loads(request("POST", "/api/jobs", payload))
+    assert created["status"] == "pending" and created["plan"]["input_mode"] == "peak-bed"
+    path = f"/api/jobs/{created['id']}"
+    reference = gzip.compress(peak_annotation.DEMO_REFERENCE)
+    with patch.object(store, "_launch"), patch.object(peak_annotation, "download", return_value=reference) as download:
+        queued = json.loads(request("POST", path + "/submit", {}))
+        store._run_worker(queued["id"])
+        download.assert_called_once_with(peak_annotation.REFERENCE_URL, peak_annotation.MAX_REFERENCE_BYTES)
+    assert store.get(created["id"])["status"] == "completed"
+    with ZipFile(BytesIO(request("GET", path + "/artifacts/peak-annotation.zip"))) as archive:
+        assert archive.testzip() is None and "figure.svg" in archive.namelist()
+        record = json.loads(archive.read("run.json"))
+        assert record["source_sha256"] == hashlib.sha256(raw).hexdigest()
+        assert record["reference"]["sha256"] == hashlib.sha256(reference).hexdigest()
+        assert record["summary"] == {"peaks": 11, "annotated": 10, "promoter": 4, "gene_body": 2,
+                                     "intergenic": 4, "unannotated": 1}
+        assert record["distance_bins"]["0–2 kb"] == 4
+    by_name = {row["peak_id"]: row for row in csv.DictReader(
+        request("GET", path + "/artifacts/peak-annotations.tsv").decode().splitlines(), delimiter="\t")}
+    assert by_name["promoter_boundary"]["signed_distance_to_tss_bp"] == "-2000"
+    assert by_name["outside_promoter"]["annotation"] == "intergenic"
+    assert by_name["outside_promoter"]["signed_distance_to_tss_bp"] == "-2001"
+    assert by_name["overlap_tss"]["signed_distance_to_tss_bp"] == "0"
+    assert by_name["minus_downstream"]["signed_distance_to_tss_bp"] == "2000"
+    assert by_name["minus_upstream"]["signed_distance_to_tss_bp"] == "-2000"
+    assert by_name["last_base"]["annotation"] == "gene_body" and by_name["past_end"]["annotation"] == "intergenic"
+    assert by_name["tied_tss"]["nearest_transcript"] == "DEMO_TX_A"
+    assert by_name["unannotated"]["nearest_gene"] == ""
+
+    async def check_mcp():
+        args = {"bed_text": "chr1\t10000\t10001\n"}
+        async with Client(build_server(store, allow_teaching_submit=True)) as client:
+            assert (await client.call_tool("prepare_peak_annotation", args)).is_error
+        async with Client(build_server(store)) as client:
+            prepared = (await client.call_tool("prepare_peak_annotation", args)).structured_content
+            assert prepared["status"] == "pending" and prepared["plan"]["input_mode"] == "peak-bed"
+            result = (await client.call_tool("get_job", {"job_id": created["id"]})).structured_content
+            assert result["summary"]["peaks"] == 11 and result["summary"]["annotated"] == 10
+            assert "peak-annotations.tsv" in {item["name"] for item in result["artifacts"]}
 
     asyncio.run(check_mcp())
 

@@ -169,6 +169,7 @@
             <option value="human-spatial-expression">空间基因表达与空间变异基因</option>
             <option value="human-spatial-region-comparison">空间转录组组织区域比较</option>
             <option value="human-vcf-overview">人类 VCF 变异概览</option>
+            <option value="human-peak-annotation">人类表观组峰注释</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -365,6 +366,12 @@
             <label for="vcf-min-qual">最低 QUAL（选填）
               <input class="workflow" id="vcf-min-qual" type="text" maxlength="24" inputmode="decimal" autocomplete="off">
             </label>
+          </div>
+          <div class="files" id="peak-file" hidden>
+            <label for="peak-upload">GRCh38（hg38）峰文件（最多 8 MiB）
+              <input id="peak-upload" type="file" accept=".bed,.bed.gz,.narrowPeak,.narrowPeak.gz,.broadPeak,.broadPeak.gz">
+            </label>
+            <p class="help">支持 ATAC-seq 或 ChIP-seq 的 BED、narrowPeak、broadPeak 及其 gzip 文件。按整个峰区间注释。</p>
           </div>
           <div class="files" id="pathways-options" hidden>
             <label for="pathways-method">分析方法</label>
@@ -570,6 +577,8 @@
       'variant-samples.csv': '逐样本基因型质控',
       'filtered-variants.tsv': '筛选后的变异表',
       'vcf-overview.zip': 'VCF 变异概览结果包',
+      'peak-annotations.tsv': '逐峰注释与最近基因',
+      'peak-annotation.zip': '峰注释结果包',
       'cell-clusters.csv': '逐细胞聚类、注释和坐标',
       'cluster-markers.csv': '逐群标记基因',
     };
@@ -591,6 +600,7 @@
       'human-spatial-expression': {demo: '演示逐切片空间表达和空间变异检验', custom: '绘制基因空间表达并筛查空间变异基因', format: '使用带空间坐标的人类原始计数 H5AD'},
       'human-spatial-region-comparison': {demo: '演示逐切片汇总和供体配对区域比较', custom: '比较两个组织区域的表达', format: '使用带区域标签的 H5AD 和可选供体映射'},
       'human-vcf-overview': {demo: '演示 VCF 变异概览与样本缺失率', custom: '汇总并筛选人类 VCF 变异', format: '使用 VCF 或压缩 VCF'},
+      'human-peak-annotation': {demo: '演示 ATAC-seq 与 ChIP-seq 峰注释', custom: '注释 GRCh38 峰区间', format: '使用 GRCh38 BED 或峰文件'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -980,6 +990,7 @@
       byId('atac-files').hidden = !custom || workflow !== 'human-scatac-qc';
       byId('vcf-file').hidden = !custom || workflow !== 'human-vcf-overview';
       byId('vcf-options').hidden = workflow !== 'human-vcf-overview';
+      byId('peak-file').hidden = !custom || workflow !== 'human-peak-annotation';
       byId('pathways-options').hidden = workflow !== 'human-pathway-enrichment';
       byId('pathways-file').hidden = !custom;
       const ora = byId('pathways-method').value === 'ora';
@@ -1077,6 +1088,11 @@
             const suffix = file?.name.toLowerCase().match(/\.vcf(?:\.gz)?$/)?.[0];
             if (!suffix) throw new Error('请选择 .vcf 或 .vcf.gz 文件。');
             data.vcf = await readFile(file, suffix, 8);
+          } else if (workflow === 'human-peak-annotation') {
+            const file = byId('peak-upload').files[0];
+            const suffix = file?.name.toLowerCase().match(/\.(?:bed|narrowpeak|broadpeak)(?:\.gz)?$/)?.[0];
+            if (!suffix) throw new Error('请选择 BED、narrowPeak、broadPeak 或其 gzip 文件。');
+            data.peaks = await readFile(file, suffix, 8);
           } else if (workflow === 'bulk-splicing-qc') {
             const table = byId('splicing-table').files[0];
             const format = table?.name.toLowerCase().match(/\.(tsv|txt)$/)?.[0];

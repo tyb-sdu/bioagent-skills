@@ -218,6 +218,16 @@ MCP 调用 `prepare_vcf_overview`。无参数可创建教学示例，`pass_only`
 
 GitHub Actions 使用公开的 1000 Genomes 线粒体 VCF 子集，与 HTSlib 对照坐标、REF、ALT 和基因型缺失统计。 [公开测试数据](https://github.com/sgkit-dev/bio2zarr/blob/250c88b3c9e110c04a6b132cbc956c9cd8799464/tests/data/vcf/1kg_2020_chrM.vcf.gz)
 
+## 人类表观组峰注释
+
+在工作台选择「人类表观组峰注释」。上传 **GRCh38（hg38）** 的 ATAC-seq 或 ChIP-seq 峰文件。支持 BED、narrowPeak、broadPeak 和相应 gzip 文件，上传最多 8 MiB，解压最多 32 MiB，最多 200,000 个峰。输入前三列为染色体、起点和终点，第四列可提供峰名称。区间使用 BED 的 0 基半开坐标，分类使用整个峰区间。 [BED 格式规范](https://samtools.github.io/hts-specs/BEDv1.pdf) · [UCSC 的 narrowPeak 与 broadPeak 格式](https://genome.ucsc.edu/FAQ/FAQformat.html)
+
+计算主机取得固定版本的 UCSC GENCODE v47 Basic 转录本参考。先判断峰是否与任意 TSS 的上下游各 2 kb 范围相交，再按峰是否与任意转录本跨度相交划分基因体或基因间。其他 contig 或缺少转录本参考时单列。每个峰另报告最近 TSS、对应基因名和转录本。峰覆盖 TSS 时距离为零，负值表示该峰在对应转录本上游。同距时优先取较小的 TSS 坐标，同坐标按转录本编号选取。 [GENCODE v47](https://www.gencodegenes.org/human/release_47.html) · [ChIPseeker 峰注释方法](https://bioconductor.org/packages/release/bioc/vignettes/ChIPseeker/inst/doc/ChIPseeker.html)
+
+下载 `peak-annotation.zip` 可取得逐峰 TSV、各染色体分类计数、HTML 报告、PNG 与 SVG 分布图、参考版本和校验值。计算主机使用 `.[plots]`。GitHub Actions 使用 10x 公开人类 PBMC ATAC 峰文件对照区间和最近 TSS。 [公开 PBMC 数据说明](https://stuartlab.org/signac/articles/pbmc_vignette.html)
+
+MCP 调用 `prepare_peak_annotation`。无参数可创建教学示例。默认审阅连接可以通过 `bed_text` 提交最多 512 KiB 的 GRCh38 BED 文本，完整峰文件和压缩文件可以从网页上传。打开 `review_url` 确认后运行，通过 `get_job` 获取计数摘要与下载链接。
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)

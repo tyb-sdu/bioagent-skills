@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, vcf_overview
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -32,6 +32,7 @@ else:
     import metabolomics
     import methylation
     import pathways
+    import peak_annotation
     import plots
     import proteomics
     import proteomics_differential
@@ -50,7 +51,7 @@ JOB_ID = re.compile(r"[a-f0-9]{32}")
 WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
-              pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview)}
+              pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -147,7 +148,7 @@ class JobStore:
                pseudobulk_parent: str | None = None, spatial_expression_options: dict | None = None,
                spatial_parent: str | None = None, spatial_region_options: dict | None = None,
                section_donors: bytes | None = None, protein_qc_parent: str | None = None,
-               vcf: bytes | None = None, vcf_options: dict | None = None) -> dict:
+               vcf: bytes | None = None, vcf_options: dict | None = None, peaks: bytes | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -176,6 +177,7 @@ class JobStore:
                 or workflow is not methylation and detection is not None
                 or workflow is not splicing and min_splicing_support is not None
                 or workflow is not atac and atac_options is not None
+                or workflow is not peak_annotation and peaks is not None
                 or workflow is not vcf_overview and (vcf is not None or vcf_options is not None)
                 or workflow is not pathways and pathway_options is not None
                 or workflow is not singlecell_cluster and (clustering_options is not None or marker_panel is not None
@@ -262,6 +264,10 @@ class JobStore:
                 plan = workflow.prepare_plan(request, upload=vcf, options=vcf_options)
                 if vcf is not None:
                     uploads[workflow.INPUT_NAME] = vcf
+            elif workflow is peak_annotation:
+                plan = workflow.prepare_plan(request, upload=peaks)
+                if peaks is not None:
+                    uploads[workflow.INPUT_NAME] = peaks
             elif workflow is pathways:
                 plan = workflow.prepare_plan(request, table=table, options=pathway_options)
                 if table is not None:
@@ -649,7 +655,8 @@ class JobStore:
             self._finish(job_id, "cancelled", "任务已取消。")
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
                 singlecell.SingleCellError, metabolomics.MetabolomicsError, methylation.MethylationError,
-                splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, SourceError, JobError) as error:
+                splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, peak_annotation.PeakError,
+                SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

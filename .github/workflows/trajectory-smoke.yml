@@ -25,6 +25,7 @@ on:
       - 'scripts/methylation.py'
       - 'scripts/splicing.py'
       - 'scripts/atac.py'
+      - 'scripts/peak_annotation.py'
       - 'scripts/vcf_overview.py'
       - 'scripts/pathways.py'
       - 'scripts/gene_annotation.py'
@@ -38,6 +39,7 @@ on:
       - 'tests/check_methylation_benchmark.py'
       - 'tests/check_splicing_benchmark.py'
       - 'tests/check_atac_benchmark.py'
+      - 'tests/check_peak_annotation_benchmark.py'
       - 'tests/check_vcf_overview_benchmark.py'
       - 'tests/check_pathway_benchmark.py'
       - 'tests/check_singlecell_cluster_benchmark.py'
@@ -89,6 +91,27 @@ jobs:
         run: |
           bioagent-web --help
           bioagent-mcp --help
+
+  peak-annotation-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent peak annotation dependencies
+        run: |
+          python -m pip install --only-binary=:all: ".[plots]"
+      - name: Validate annotation on the public 10x PBMC ATAC peaks
+        run: python tests/check_peak_annotation_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 10x-PBMC-ATAC-peak-annotation
+          path: ${{ runner.temp }}/peak-annotation-benchmark
+          if-no-files-found: error
 
   vcf-overview-public:
     runs-on: ubuntu-latest
