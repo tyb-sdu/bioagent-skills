@@ -68,9 +68,10 @@ def browser_job(record: dict, port: int) -> dict:
 
 def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode: str) -> dict | None:
     try:
+        limit = 32 * 1024 if workflow_id == singlecell_cluster.WORKFLOW_ID else SUMMARY_LIMIT
         with store.artifact(job_id, "run.json").open("rb") as report:
-            raw = report.read(SUMMARY_LIMIT + 1)
-        if len(raw) > SUMMARY_LIMIT:
+            raw = report.read(limit + 1)
+        if len(raw) > limit:
             return None
         record = json.loads(raw)
         if record["input_mode"] != input_mode or record["workflow"] != workflow_id:

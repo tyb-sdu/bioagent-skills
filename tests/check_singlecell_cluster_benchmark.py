@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 from tarfile import open as open_tar
 import tempfile
 from zipfile import ZipFile
@@ -15,6 +16,7 @@ import h5py
 from scipy.io import mmread
 
 from bioagent_skills.public_source import download
+from bioagent_skills.mcp_server import read_job_summary
 from bioagent_skills.singlecell_cluster import MAX_UPLOAD_BYTES, WORKFLOW_ID
 
 from check_trajectory_workflow import SmokeJobStore, wait_for_completed
@@ -77,6 +79,7 @@ def main(output):
             assert archive.testzip() is None
             record = json.loads(archive.read("run.json"))
             summary = record["summary"]
+            assert read_job_summary(store, job["id"], WORKFLOW_ID, "h5ad") == {"compute_host": socket.gethostname(), **summary}
             assert record["source_sha256"]["h5ad"] == sha256(table).hexdigest()
             assert summary["cells"] == 2700 and 2300 <= summary["retained"] <= 2700 and summary["clusters"] >= 4, summary
             clusters = list(csv.DictReader(archive.read("cluster-summary.csv").decode().splitlines()))
