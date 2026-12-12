@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, pathways, proteomics, singlecell_cluster, splicing
+    from . import atac, metabolomics, methylation, pathways, proteomics, pseudobulk, singlecell_cluster, splicing
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -47,6 +47,7 @@ else:
     import splicing
     import atac
     import pathways
+    import pseudobulk
     import singlecell_cluster
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
@@ -86,6 +87,7 @@ ARTIFACT_TYPES = {
     "cell-clusters.csv": "text/csv; charset=utf-8",
     "cluster-markers.csv": "text/csv; charset=utf-8",
     "cell-clustering.zip": "application/zip",
+    "pseudobulk.zip": "application/zip",
     "run.json": "application/json; charset=utf-8",
 }
 
@@ -365,6 +367,15 @@ class Handler(BaseHTTPRequestHandler):
                     job_args["h5ad"] = decode_upload(payload["h5ad"], singlecell_cluster.MAX_UPLOAD_BYTES)
                 if "markers" in payload:
                     job_args["marker_panel"] = decode_upload(payload["markers"], singlecell_cluster.MAX_MARKER_BYTES)
+            elif workflow == pseudobulk.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    if (set(payload) != {"request", "h5ad", "groups", "pseudobulk"}
+                            or not isinstance(payload["pseudobulk"], dict)):
+                        raise RequestError(400, "请上传 H5AD、样本分组表及伪批量设置。")
+                    job_args.update(h5ad=decode_upload(payload["h5ad"], pseudobulk.MAX_UPLOAD_BYTES),
+                                    groups=decode_upload(payload["groups"], pseudobulk.MAX_GROUP_BYTES),
+                                    pseudobulk_options=payload["pseudobulk"])
             elif workflow == ANNOTATION_ID:
                 if set(payload) not in ({"request"}, {"request", "table", "format"}):
                     raise RequestError(400, "请上传基因编号 CSV 或 TSV。")

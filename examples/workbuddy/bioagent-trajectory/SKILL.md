@@ -12,6 +12,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_geo_reproduction_demo` 演示 GEO 复现报告，并用 `submit_teaching_analysis` 提交。真实 GEO 报告从工作台的导入任务继续，查看样本标题后选择比较组和参考组。复现包保留选定矩阵、图表和运行记录。报告使用哪种统计方法以任务模式为准。
 - 用 `prepare_singlecell_qc_demo` 演示单细胞质控和 UMAP，然后用 `submit_teaching_analysis` 执行。真实数据在工作台提交已去标识的人类单细胞 RNA 原始计数 `.h5ad`，并核对计数位置和样本列。结果按样本汇总，并保留排除原因。
 - 用 `prepare_singlecell_clustering` 演示 Leiden 聚类、标记和候选细胞类型。默认审阅连接可传入已完成的真实单细胞质控任务编号 `source_job_id`，并用返回的网页链接确认。仅在外周血样本采用 `panel="pbmc"`。其他组织按来源提供标记面板。报告中保留证据不足或不明确的群。
+- 用 `prepare_singlecell_pseudobulk` 演示或准备真实伪批量分析。真实任务需要已完成的聚类编号、目标群、样本分组和比较方向。经网页确认后运行，摘要中的样本数代表生物学样本数，配对设计按完整的供体配对分析。
 - 用 `prepare_spatial_qc_demo` 演示空间转录组切片质控，再用 `submit_teaching_analysis` 执行。真实数据在工作台提交带 `obsm/spatial` 的去标识人类 `.h5ad`，并核对切片列与坐标方向。结果包包含逐点位质控及逐切片图。
 - 用 `prepare_proteomics_qc_demo` 演示定量蛋白组质控，再用 `submit_teaching_analysis` 执行。上传真实丰度 TSV 时，先确认输入是线性强度还是已取 log₂。按报告中的共同观测数和完整观测蛋白数解读相关性和 PCA。
 - 用 `prepare_metabolomics_qc_demo` 演示混合 QC 重复性与进样顺序图。真实数据在工作台上传线性峰面积 TSV 和进样 TSV。仅将同一混合样本的重复进样标为 `pooled_qc`。

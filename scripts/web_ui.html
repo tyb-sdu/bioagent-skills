@@ -164,6 +164,7 @@
             <option value="human-scatac-qc">人类单细胞 ATAC-seq 质控</option>
             <option value="human-pathway-enrichment">人类通路富集分析</option>
             <option value="human-singlecell-clustering">人类单细胞 RNA 聚类与细胞注释</option>
+            <option value="human-singlecell-pseudobulk">单细胞 RNA 伪批量差异表达</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -230,6 +231,27 @@
                 <p class="help">使用 cell_type 和 gene_symbol 两列，每类至少两个标记基因。</p>
               </div>
             </div>
+          </div>
+          <div class="files" id="pseudobulk-options" hidden>
+            <label for="pseudobulk-column">obs 中的细胞类型列
+              <input class="workflow" id="pseudobulk-column" type="text" value="cell_type" maxlength="64">
+            </label>
+            <label for="pseudobulk-target">目标细胞类型
+              <input class="workflow" id="pseudobulk-target" type="text" maxlength="96">
+            </label>
+            <label for="pseudobulk-min">每个样本的最低目标细胞数
+              <input class="workflow" id="pseudobulk-min" type="text" value="20" inputmode="numeric" maxlength="5">
+            </label>
+            <label for="pseudobulk-groups">样本分组 TSV（最多 16 KiB）
+              <input id="pseudobulk-groups" type="file" accept=".tsv">
+            </label>
+            <p class="help">使用 sample_id、group 两列，可加 pair_id、batch。每组至少 3 个生物学样本，配对分析至少 3 对。</p>
+            <label for="pseudobulk-comparison">比较组
+              <input class="workflow" id="pseudobulk-comparison" type="text" maxlength="32">
+            </label>
+            <label for="pseudobulk-reference">参考组
+              <input class="workflow" id="pseudobulk-reference" type="text" maxlength="32">
+            </label>
           </div>
           <div class="files" id="proteomics-files" hidden>
             <label for="protein-table">蛋白丰度 TSV <span class="help">（最多 4 MiB）</span>
@@ -489,6 +511,7 @@
       'pathways.zip': '通路富集结果包',
       'enrichment.csv': '完整富集检验表',
       'cell-clustering.zip': '单细胞聚类与注释结果包',
+      'pseudobulk.zip': '伪批量计数、样本汇总与差异表达结果包',
       'cell-clusters.csv': '逐细胞聚类、注释和坐标',
       'cluster-markers.csv': '逐群标记基因',
     };
@@ -505,6 +528,7 @@
       'human-scatac-qc': {demo: '演示单细胞 ATAC-seq 质控', custom: '检查单细胞 ATAC 的片段数、FRiP 和 TSS 富集', format: '使用逐细胞质控 CSV 或 TSV'},
       'human-pathway-enrichment': {demo: '演示 GO 与 Reactome 通路富集', custom: '分析我的人类基因数据的通路富集', format: '使用差异表达表或基因排序表'},
       'human-singlecell-clustering': {demo: '演示单细胞聚类、标记基因和 PBMC 类型注释', custom: '对单细胞 RNA 数据聚类并查看细胞类型', format: '使用原始计数 H5AD'},
+      'human-singlecell-pseudobulk': {demo: '演示配对伪批量差异表达', custom: '按样本比较指定细胞类型的表达', format: '使用原始计数 H5AD 和样本分组 TSV'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -866,13 +890,15 @@
       const geo = workflow === 'geo-expression-import';
       const spatial = workflow === 'human-spatial-qc';
       const clustering = workflow === 'human-singlecell-clustering';
+      const pseudobulk = workflow === 'human-singlecell-pseudobulk';
       byId('geo-options').hidden = !custom || !geo;
       byId('annotation-input').hidden = !custom || workflow !== 'human-gene-annotation';
       byId('custom-label').textContent = geo ? '公开数据库' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
-      byId('singlecell-file').hidden = !custom || (!spatial && !clustering && workflow !== 'human-singlecell-qc');
+      byId('singlecell-file').hidden = !custom || (!spatial && !clustering && !pseudobulk && workflow !== 'human-singlecell-qc');
+      byId('pseudobulk-options').hidden = !custom || !pseudobulk;
       byId('spatial-y-field').hidden = !spatial;
       byId('singlecell-cluster-options').hidden = !clustering;
       byId('singlecell-panel-options').hidden = !custom;
@@ -1002,7 +1028,7 @@
             data.table = await readFile(byId('protein-table').files[0], '.tsv', 4);
             const groups = byId('protein-groups').files[0];
             if (groups) data.groups = await readFile(groups, '.tsv', 16 / 1024);
-          } else if (['human-singlecell-qc', 'human-spatial-qc', 'human-singlecell-clustering'].includes(workflow)) {
+          } else if (['human-singlecell-qc', 'human-spatial-qc', 'human-singlecell-clustering', 'human-singlecell-pseudobulk'].includes(workflow)) {
             const sample = byId('singlecell-sample').value.trim();
             const symbols = byId('singlecell-symbols').value.trim();
             const min = byId('singlecell-min-genes').value.trim();
@@ -1014,6 +1040,16 @@
             const settings = {counts_source: byId('singlecell-counts').value, sample_column: sample,
               gene_symbols: symbols, min_genes: Number(min), max_mt_percent: mt ? Number(mt) : null};
             if (workflow === 'human-spatial-qc') data.spatial = {...settings, y_axis: byId('spatial-y').value};
+            else if (workflow === 'human-singlecell-pseudobulk') {
+              const minCells = byId('pseudobulk-min').value.trim();
+              if (!/^\d+$/.test(minCells) || Number(minCells) < 1 || Number(minCells) > 10000) {
+                throw new Error('每个样本的最低目标细胞数须为 1 至 10000。');
+              }
+              data.pseudobulk = {...settings, min_cells: Number(minCells), population_column: byId('pseudobulk-column').value.trim(),
+                cell_type: byId('pseudobulk-target').value.trim(), comparison: byId('pseudobulk-comparison').value.trim(),
+                reference: byId('pseudobulk-reference').value.trim()};
+              data.groups = await readFile(byId('pseudobulk-groups').files[0], '.tsv', 16 / 1024);
+            }
             else if (workflow === 'human-singlecell-clustering') {
               const panel = byId('singlecell-panel').value;
               Object.assign(data.clustering, settings, {panel});

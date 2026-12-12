@@ -117,6 +117,16 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 MCP 调用 `prepare_singlecell_clustering`。省略 `source_job_id` 会创建教学示例。默认审阅连接可以引用已完成且使用自带 H5AD 的单细胞质控任务，继承其原始计数位置、样本列、符号列和质控阈值。传 `panel="pbmc"` 开启外周血注释，或传 `panel="custom"` 和 `marker_table` 文本。通过 `review_url` 在网页确认后运行，使用 `get_job` 获取摘要和下载链接。
 
+## 单细胞 RNA 伪批量差异表达
+
+在网页选择「单细胞 RNA 伪批量差异表达」。上传一份 16 MiB 内的原始计数 H5AD，填写 `obs` 的样本列、细胞类型列和目标类型的准确名称。使用唯一的 Ensembl 基因编号或基因符号作为 `var` 索引。可设置检测基因数和线粒体比例质控阈值。每项任务分析一个细胞类型及一个两组对比。 [单细胞生物学重复研究](https://doi.org/10.1038/s41467-021-25960-2) · [muscat 多样本分析](https://bioconductor.org/packages/release/bioc/vignettes/muscat/inst/doc/analysis.html)
+
+分组 TSV 包含 `sample_id` 和 `group`，可附加 `pair_id` 和 `batch`。表中出现的样本进入评估，每组至少须保留 3 个生物学样本，配对设计至少须保留 3 个完整配对。用同一供体在不同条件下的样本编号区分两份计数，用相同 `pair_id` 指定配对。样本默认至少需要 20 个通过质控的目标细胞，可调整阈值。配对样本一侧不足时整对排除，并重新校验剩余设计。 [DESeq2 配对和批次设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html)
+
+流程按样本对原始计数求和，用 PyDESeq2 的负二项模型、Wald 检验和 BH 校正。正 log₂ 倍数变化代表比较组表达较高。结果包包含伪批量计数矩阵、纳入样本分组、样本排除表、差异结果、火山图、模型及校验值。差异结果可直接上传到独立通路富集。计算主机安装 `.[singlecell,bulk]`。
+
+MCP 调用 `prepare_singlecell_pseudobulk`。省略参数可创建配对教学示例。默认审阅连接中提供 `source_job_id`（已完成的真实单细胞聚类任务）、`cluster`（例如 `C01`）、`groups_tsv`、`comparison` 和 `reference`。通过 `review_url` 在网页确认，随后通过 `get_job` 查看摘要和下载链接。该入口复用源 H5AD、质控参数和指定群的细胞成员。
+
 ## 人类通路富集分析
 
 在工作台选择「人类通路富集分析」。可选 Reactome，GO 的生物过程（BP）、分子功能（MF）、细胞组分（CC），也可同时选择全部。主表使用 UTF-8，每次最多 30,000 个基因、12 MiB。基因列可用 `gene_id`、`feature_id`、`entrez_id`、`gene_symbol` 或 `gene`。接受人类 Entrez、可带版本号的 Ensembl 基因编号和 HGNC 现行符号。未映射或一对多的编号会记录并排除，多行映射到同一个 Entrez ID 时任务会提示去重。 [HGNC 归档](https://www.genenames.org/download/archive/) · [Bader Lab GeneSets](https://www.baderlab.org/GeneSets)

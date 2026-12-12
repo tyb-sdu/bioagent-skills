@@ -165,11 +165,6 @@ def _build_design(labels: list[str], covariates: dict[str, list[str]], compariso
 
 
 def read_inputs(counts: bytes, groups: bytes, comparison: str, reference: str, *, demo: bool = False) -> Inputs:
-    for label in (comparison, reference):
-        if not isinstance(label, str) or not GROUP_LABEL.fullmatch(label):
-            raise DifferentialError("参考组和比较组必须以字母开头，只使用字母、数字、点、下划线或连字符。")
-    if comparison == reference:
-        raise DifferentialError("比较组和参考组应不同。")
     try:
         samples, features, values = read_labeled_counts(counts)
     except ExpressionError as exc:
@@ -181,7 +176,18 @@ def read_inputs(counts: bytes, groups: bytes, comparison: str, reference: str, *
             raise DifferentialError("自带计数表当前使用人类 Ensembl 基因编号，如 ENSG 加 11 位数字，可附版本号。")
         if len({gene.split('.')[0] for gene in features}) != len(features):
             raise DifferentialError("同一 Ensembl 基因的多个版本不能作为不同基因行输入。")
-    if not 0 < len(groups) <= MAX_GROUP_BYTES:
+    mapping, covariate_names = read_sample_groups(groups, comparison, reference)
+    labels, contrast, design = sample_design(samples, mapping, covariate_names, comparison, reference)
+    return Inputs(samples, features, values, labels, contrast, design)
+
+
+def read_sample_groups(groups, comparison, reference):
+    for label in (comparison, reference):
+        if not isinstance(label, str) or not GROUP_LABEL.fullmatch(label):
+            raise DifferentialError("参考组和比较组必须以字母开头，只使用字母、数字、点、下划线或连字符。")
+    if comparison == reference:
+        raise DifferentialError("比较组和参考组应不同。")
+    if not isinstance(groups, bytes) or not 0 < len(groups) <= MAX_GROUP_BYTES:
         raise DifferentialError("样本分组 TSV 必须非空，且不超过 16 KiB。")
     try:
         lines = groups.decode("utf-8-sig").splitlines()
@@ -196,22 +202,27 @@ def read_inputs(counts: bytes, groups: bytes, comparison: str, reference: str, *
     mapping = {}
     for line in lines[1:]:
         cols = line.split("\t")
-        if len(cols) != len(names) or cols[sample_idx] in mapping or cols[group_idx] not in (reference, comparison):
+        if (len(cols) != len(names) or cols[sample_idx] in mapping
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", cols[sample_idx])
+                or cols[group_idx] not in (reference, comparison)):
             raise DifferentialError("分组表必须为每个样本指定一次分组，且只包含指定的比较组和参考组。")
         if any(not COVARIATE_LABEL.fullmatch(cols[idx]) for idx in covariate_idx.values()):
             raise DifferentialError("pair_id 和 batch 须完整填写为 1 至 32 位字母、数字、点、下划线或连字符编码。")
-        mapping[cols[sample_idx]] = cols
+        mapping[cols[sample_idx]] = {"group": cols[group_idx], **{key: cols[idx] for key, idx in covariate_idx.items()}}
+    return mapping, tuple(covariate_idx)
+
+
+def sample_design(samples, mapping, covariate_names, comparison, reference):
     if set(mapping) != set(samples):
         raise DifferentialError("样本分组表的样本编号必须与计数表列名完全一致。")
-    labels = [mapping[sample][group_idx] for sample in samples]
+    labels = [mapping[sample]["group"] for sample in samples]
     sizes = Counter(labels)
     if min(sizes[comparison], sizes[reference]) < 3:
         raise DifferentialError("参考组和比较组均须至少有 3 个样本。独立设计使用生物学重复，配对设计至少有 3 个完整配对。")
-    covariates = {name: [mapping[sample][idx] for sample in samples] for name, idx in covariate_idx.items()}
+    covariates = {name: [mapping[sample][name] for sample in samples] for name in covariate_names}
     design = _build_design(labels, covariates, comparison, reference)
-    return Inputs(samples, features, values, labels,
-                  {"comparison": comparison, "reference": reference, "n_comparison": sizes[comparison], "n_reference": sizes[reference]},
-                  design)
+    return labels, {"comparison": comparison, "reference": reference, "n_comparison": sizes[comparison],
+                    "n_reference": sizes[reference]}, design
 
 
 def demo_inputs(*, human_ids: bool = False) -> tuple[bytes, bytes]:
@@ -256,7 +267,8 @@ def _volcano(path: Path, rows: list[dict]) -> None:
     figure.savefig(path, dpi=140)
 
 
-def _report(job_dir: Path, contrast: dict, summary: dict, model: dict) -> None:
+def render_report(job_dir: Path, contrast: dict, summary: dict, model: dict, *,
+                  title="批量 RNA-seq 差异表达报告", context="") -> None:
     x = html.escape(contrast['comparison'])
     y = html.escape(contrast['reference'])
     formula = html.escape(model["formula"])
@@ -274,10 +286,11 @@ def _report(job_dir: Path, contrast: dict, summary: dict, model: dict) -> None:
     sizes = [sample["size_factor"] for sample in model["samples"]]
     image = base64.b64encode((job_dir / "plot.png").read_bytes()).decode("ascii")
     (job_dir / "report.html").write_text(f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>批量 RNA-seq 差异表达报告</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)}</title>
 <style>body {{font: 16px/1.65 system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;color:#17313a}} img {{max-width:100%;height:auto}}
 table {{border-collapse:collapse}} th,td {{text-align:left;padding:.3rem .8rem;border-bottom:1px solid #ccd4dd}}</style>
-<main><h1>批量 RNA-seq 差异表达报告</h1>
+<main><h1>{html.escape(title)}</h1>
+{context}
 <p>比较组 <strong>{x}</strong>（{contrast['n_comparison']} 个样本）相对参考组 <strong>{y}</strong>（{contrast['n_reference']} 个样本）。</p>
 <p>共输入 {summary['total_features']} 个基因，其中 {summary['tested']} 个取得校正后 p 值。按 FDR ≤ 0.05 判定，上调 {summary['up']} 个，下调 {summary['down']} 个。</p>
 <img src="data:image/png;base64,{image}" alt="比较组相对参考组的差异表达火山图">
@@ -293,10 +306,6 @@ table {{border-collapse:collapse}} th,td {{text-align:left;padding:.3rem .8rem;b
 
 def run_analysis(job_dir: Path, mode: str, progress: Callable[[int, str], None], *, contrast: dict) -> list[str]:
     require_analysis_dependencies()
-    import numpy as np
-    import pandas as pd
-    from pydeseq2.dds import DeseqDataSet
-    from pydeseq2.ds import DeseqStats
 
     progress(8, "正在核对计数及样本分组")
     if mode == "demo":
@@ -309,6 +318,21 @@ def run_analysis(job_dir: Path, mode: str, progress: Callable[[int, str], None],
     else:
         raise DifferentialError("未知差异表达输入类型。")
     inputs = read_inputs(counts, groups, contrast['comparison'], contrast['reference'], demo=mode == "demo")
+    fitted = fit_inputs(job_dir, inputs, progress)
+    render_report(job_dir, fitted["contrast"], fitted["summary"], fitted["model"])
+    run = {"workflow": WORKFLOW_ID, "workflow_version": 2, "input_mode": mode, "compute_host": socket.gethostname(),
+           **fitted, "input_sha256": {"counts": hashlib.sha256(counts).hexdigest(), "groups": hashlib.sha256(groups).hexdigest()}}
+    (job_dir / "run.json").write_text(json.dumps(run, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    progress(98, "结果已生成")
+    return list(OUTPUTS)
+
+
+def fit_inputs(job_dir, inputs, progress):
+    import numpy as np
+    import pandas as pd
+    from pydeseq2.dds import DeseqDataSet
+    from pydeseq2.ds import DeseqStats
+
     contrast = inputs.contrast
     matrix = np.asarray(inputs.counts, dtype=np.int64)
     eligible = (matrix >= 10).sum(axis=1) >= 3
@@ -375,14 +399,8 @@ def run_analysis(job_dir: Path, mode: str, progress: Callable[[int, str], None],
         out.writeheader()
         out.writerows({key: "NA" if value is None else value for key, value in row.items()} for row in rows)
     _volcano(job_dir / "plot.png", rows)
-    _report(job_dir, contrast, summary, model)
     settings = {"design": definition.summary["formula"], "size_factors": "poscounts", "fdr_method": "BH", "alpha": ALPHA,
                 "low_count_filter": "count>=10 in at least 3 samples", "cooks_filter": True,
                 "refit_cooks": False, "independent_filter": False, "lfc_shrinkage": False}
-    run = {"workflow": WORKFLOW_ID, "workflow_version": 2, "input_mode": mode, "compute_host": socket.gethostname(),
-           "contrast": contrast, "summary": summary, "settings": settings, "model": model,
-           "input_sha256": {"counts": hashlib.sha256(counts).hexdigest(), "groups": hashlib.sha256(groups).hexdigest()},
-           "versions": {name: version(name) for name in ("numpy", "pandas", "matplotlib", "pydeseq2")}}
-    (job_dir / "run.json").write_text(json.dumps(run, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    progress(98, "结果已生成")
-    return list(OUTPUTS)
+    return {"contrast": contrast, "summary": summary, "settings": settings, "model": model,
+            "versions": {name: version(name) for name in ("numpy", "pandas", "matplotlib", "pydeseq2")}}

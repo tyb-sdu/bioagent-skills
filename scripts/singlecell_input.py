@@ -162,7 +162,7 @@ def _labels(node, n, *, allow_missing=False):
     return values[codes]
 
 
-def read_h5ad(path, options, *, spatial=False, with_genes=False):
+def read_h5ad(path, options, *, spatial=False, with_genes=False, population_column=None):
     import h5py
     import numpy as np
 
@@ -175,7 +175,8 @@ def read_h5ad(path, options, *, spatial=False, with_genes=False):
             max_entries = MAX_SPATIAL_SPARSE_ENTRIES if spatial else MAX_SPARSE_ENTRIES
             counts = _matrix(_member(group, options["counts_source"].rsplit("/", 1)[-1]), max_entries)
             cells, genes = counts.shape
-            samples = _labels(_member(_member(handle, "obs"), options["sample_column"]), cells)
+            obs = _member(handle, "obs")
+            samples = _labels(_member(obs, options["sample_column"]), cells)
             if len(set(samples)) > MAX_SAMPLES or any(not SAMPLE.fullmatch(label) for label in samples):
                 raise SingleCellError("请用 1 至 20 个去标识的样本编码，每个编码至多 40 位英文字母、数字、点、横线或下划线。")
             var = _member(handle, "var")
@@ -183,13 +184,15 @@ def read_h5ad(path, options, *, spatial=False, with_genes=False):
             if not isinstance(field, str) or not COLUMN.fullmatch(field):
                 raise SingleCellError("H5AD 的基因符号列或 var 索引无效。")
             symbols = _labels(_member(var, field), genes, allow_missing=bool(options["gene_symbols"]))
-            if with_genes:
+            if with_genes or population_column is not None:
                 gene_index = var.attrs.get("_index", "_index")
                 if not isinstance(gene_index, str) or not COLUMN.fullmatch(gene_index):
                     raise SingleCellError("H5AD 的 var 索引无效。")
                 gene_ids = symbols if gene_index == field else _labels(_member(var, gene_index), genes)
                 if any(not gene.strip() for gene in gene_ids):
                     raise SingleCellError("H5AD 的基因编号存在缺失。")
+            if population_column is not None:
+                populations = _labels(_member(obs, population_column), cells, allow_missing=True)
             if spatial:
                 dataset = _dataset(_member(_member(handle, "obsm"), "spatial"), (cells, 2))
                 if dataset.dtype.kind not in "iuf":
@@ -204,6 +207,8 @@ def read_h5ad(path, options, *, spatial=False, with_genes=False):
     mt = np.array([label.upper().startswith("MT-") for label in symbols])
     if spatial:
         return counts, samples, mt, xy
+    if population_column is not None:
+        return counts, samples, mt, gene_ids, symbols, populations
     if with_genes:
         return counts, samples, mt, gene_ids, symbols
     return counts, samples, mt

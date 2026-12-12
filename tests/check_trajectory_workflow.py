@@ -138,7 +138,8 @@ async def check_demo(store):
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
-                ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}))
+                ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}),
+                ("prepare_singlecell_pseudobulk", "pseudobulk.zip", {"samples": 8, "cells_used": 192}))
         for tool, artifact, expected in jobs:
             demo = (await client.call_tool(tool)).structured_content
             args = {"job_id": demo["id"]}
@@ -155,6 +156,8 @@ async def check_demo(store):
                     assert result["summary"]["marker_rows"] > 0
                 restricted = await client.call_tool("prepare_singlecell_clustering", {"source_job_id": demo["id"]})
                 assert restricted.is_error
+            if tool == "prepare_singlecell_pseudobulk":
+                assert result["summary"]["up"] >= 8 and result["summary"]["down"] >= 8
         for mode, tests in (("ora", 24), ("prerank", 12)):
             demo = (await client.call_tool("prepare_pathway_enrichment", {"analysis": mode})).structured_content
             args = {"job_id": demo["id"]}
@@ -307,6 +310,7 @@ def check_uploaded_counts(store, positive_effect):
 
             source_id = check_singlecell_upload(store, request)
             check_clustering_upload(store, request, source_id)
+            check_pseudobulk_upload(store, request)
             check_proteomics_upload(store, request)
             check_metabolomics_upload(store, request)
             check_methylation_upload(store, request)
@@ -741,6 +745,81 @@ def check_clustering_upload(store, request, source_id):
         markers = list(csv.DictReader(archive.read("cluster-markers.csv").decode().splitlines()))
         assert len(cells) == 240 and any(row["gene_symbol"] == "CD3D" and row["gene_id"] != "CD3D" for row in markers)
         assert request("GET", base + "/artifacts/cluster-markers.csv") == archive.read("cluster-markers.csv")
+
+
+def check_pseudobulk_upload(store, request):
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+    from mcp import Client
+    from bioagent_skills import pseudobulk, singlecell
+    from bioagent_skills.mcp_server import build_server
+
+    counts, samples, _, genes, _, types = pseudobulk.demo_data()
+    types = types.tolist()
+    types[84:108] = ["T cell"] * 24  # Remove the target cells from C4 only.
+    obs = pd.DataFrame({"sample_id": pd.Categorical(samples), "cell_type": pd.Categorical(types)},
+                       index=pd.Index([f"PB{i}" for i in range(len(samples))], dtype=object))
+    var = pd.DataFrame(index=pd.Index(genes, dtype=object))
+    h5ad = store.root.parent / "pseudobulk.h5ad"
+    with ad.settings.override(allow_write_nullable_strings=True):
+        ad.AnnData(X=counts.astype("int32"), obs=obs, var=var).write_h5ad(h5ad, compression="gzip")
+    raw = h5ad.read_bytes()
+    settings = {**singlecell.DEFAULTS, "counts_source": "X", "population_column": "cell_type",
+                "cell_type": "B cell", "comparison": "treated", "reference": "control"}
+    encoded = base64.b64encode
+    create = {"workflow": pseudobulk.WORKFLOW_ID, "request": "Pseudobulk by sample", "h5ad": encoded(raw).decode(),
+              "groups": encoded(pseudobulk.demo_groups()).decode(), "pseudobulk": settings}
+    assert pseudobulk.TITLE in request("GET", "/").decode()
+    request("POST", "/api/jobs", {**create, "pseudobulk": {**settings, "reference": "treated"}}, expected=(400,))
+    plan = json.loads(request("POST", "/api/jobs", create))
+    base = f"/api/jobs/{plan['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", base + "/artifacts/pseudobulk.zip"))) as archive:
+        assert archive.testzip() is None
+        record = json.loads(archive.read("run.json"))
+        assert record["aggregation"]["samples_excluded"] == 2 and record["aggregation"]["cells_used"] == 144
+        assert record["model"]["n_pairs"] == 3 and record["model"]["formula"] == "~pair_id + condition"
+        coverage = {row["sample_id"]: row["status"] for row in csv.DictReader(archive.read("pseudobulk-samples.csv").decode().splitlines())}
+        assert coverage["C4"] == "low_cells" and coverage["T4"] == "paired_sample_excluded"
+        rows = csv.DictReader(archive.read("pseudobulk-counts.tsv").decode().splitlines(), delimiter="\t")
+        first = next(rows)
+        assert "T4" not in first and int(first["C1"]) == int(counts[(samples == "C1") & (np.asarray(types) == "B cell"), 0].sum())
+        assert archive.read("differential.csv") == request("GET", base + "/artifacts/differential.csv")
+
+    # A saved clustering result is copied with its original H5AD before approval.
+    source = store.create("Pseudobulk source", workflow_id="human-singlecell-clustering",
+                          h5ad=raw, clustering_options={**singlecell.DEFAULTS, "counts_source": "X", "panel": "none"})
+    with patch.object(store, "_launch"):
+        store.submit(source["id"])
+
+    def memberships(directory, mode, progress, *, settings):
+        from bioagent_skills import singlecell_cluster
+
+        for name in singlecell_cluster.OUTPUTS:
+            (directory / name).write_bytes(b"placeholder")
+        singlecell.write_table(directory / "cell-clusters.csv", ("cell_index", "sample_id", "retained", "cluster"),
+                               ((i, sample, 1, "C01" if target == "B cell" else "C02")
+                                for i, (sample, target) in enumerate(zip(samples, types), 1)))
+        (directory / "run.json").write_text(json.dumps({"source_sha256": {"h5ad": hashlib.sha256(raw).hexdigest()}}), encoding="utf-8")
+        return list(singlecell_cluster.OUTPUTS)
+
+    with patch("bioagent_skills.singlecell_cluster.run_analysis", side_effect=memberships):
+        store._run_worker(source["id"])
+
+    async def mcp_call(tool, args):
+        async with Client(build_server(store)) as client:
+            result = await client.call_tool(tool, args)
+            assert not result.is_error, result
+            return result.structured_content
+
+    child = asyncio.run(mcp_call("prepare_singlecell_pseudobulk", {"source_job_id": source["id"], "cluster": "C01",
+                            "groups_tsv": pseudobulk.demo_groups().decode(), "comparison": "treated", "reference": "control"}))
+    assert child["status"] == "pending" and child["plan"]["source_job_id"] == source["id"]
+    base = f"/api/jobs/{child['id']}"
+    wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
+    summary = asyncio.run(mcp_call("get_job", {"job_id": child["id"]}))["summary"]
+    assert summary["samples"] == 6 and summary["cells_used"] == 144 and summary["target"] == "C01"
 
 
 def check_raw_geo_report(root):

@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, singlecell, singlecell_cluster, spatial, splicing, trajectory
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, plots, proteomics, pseudobulk, singlecell, singlecell_cluster, spatial, splicing, trajectory
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -26,6 +26,7 @@ else:
     import pathways
     import plots
     import proteomics
+    import pseudobulk
     import singlecell
     import singlecell_cluster
     import spatial
@@ -169,6 +170,18 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["annotated_clusters"] <= counts["clusters"] <= counts["retained"] <= counts["cells"]
                     and counts["marker_rows"] <= counts["clusters"] * singlecell_cluster.MAX_MARKERS):
                 return {"compute_host": host, **counts}
+        if workflow_id == pseudobulk.WORKFLOW_ID:
+            summary = {key: record["summary"][key] for key in DE_SUMMARY_FIELDS}
+            contrast, selection = record["contrast"], record["aggregation"]
+            used_cells = selection["cells_used"]
+            if (all(type(value) is int and 0 <= value <= 40000 for value in summary.values())
+                    and 6 <= summary["samples"] <= 20 and type(used_cells) is int and 6 <= used_cells <= 10000
+                    and summary["up"] + summary["down"] <= summary["tested"]
+                    and summary["tested"] + summary["filtered"] + summary["unavailable"] == summary["total_features"]
+                    and all(differential.GROUP_LABEL.fullmatch(contrast[key]) for key in ("comparison", "reference"))
+                    and pseudobulk.POPULATION.fullmatch(selection["target"])):
+                return {"compute_host": host, "target": selection["target"], "cells_used": used_cells,
+                        "comparison": contrast["comparison"], "reference": contrast["reference"], **summary}
     except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
         return None
 
@@ -186,6 +199,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     else:
         instructions += ("Use prepare_pathway_enrichment with optional UTF-8 table text to prepare a real enrichment job. "
                          "Use prepare_singlecell_clustering to reuse a completed uploaded single-cell QC job. "
+                         "Use prepare_singlecell_pseudobulk for differential expression on a selected uploaded cluster. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
     instructions += "Browser links need the configured SSH browser tunnel."
     server = MCPServer("BioAgent Skills", instructions=instructions)
@@ -344,6 +358,27 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
 
+    @server.tool(annotations=planning)
+    def prepare_singlecell_pseudobulk(source_job_id: str | None = None, cluster: str | None = None,
+                                     groups_tsv: str | None = None, comparison: str | None = None,
+                                     reference: str | None = None, min_cells: int = pseudobulk.DEFAULT_MIN_CELLS) -> dict[str, Any]:
+        """Prepare a paired demo, or use a completed H5AD clustering job, cluster ID and sample-level group TSV. Approve real jobs on the web."""
+        if source_job_id is None:
+            if any(value is not None for value in (cluster, groups_tsv, comparison, reference)) or min_cells != pseudobulk.DEFAULT_MIN_CELLS:
+                raise ToolError("自带数据请提供源聚类任务编号。")
+            return browser_job(store.create(pseudobulk.DEFAULT_REQUEST, workflow_id=pseudobulk.WORKFLOW_ID), port)
+        if allow_teaching_submit:
+            raise ToolError("真实任务请使用默认审阅连接，或从网页上传带细胞类型列的 H5AD。")
+        if groups_tsv is None or len(groups_tsv) > pseudobulk.MAX_GROUP_BYTES:
+            raise ToolError("请提供最多 16 KiB 的样本分组 TSV。")
+        try:
+            job = store.create(pseudobulk.TITLE, workflow_id=pseudobulk.WORKFLOW_ID, groups=groups_tsv.encode("utf-8"),
+                               pseudobulk_parent=source_job_id, pseudobulk_options={"cell_type": cluster, "comparison": comparison,
+                                                                                   "reference": reference, "min_cells": min_cells})
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"
 
@@ -387,7 +422,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
         result = browser_job(record, port)
         workflow, mode = record["plan"]["id"], record["plan"]["input_mode"]
-        if record["status"] == "completed" and (mode == "demo" or workflow in (pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID)):
+        if record["status"] == "completed" and (mode == "demo" or workflow in (
+                pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary
