@@ -31,7 +31,7 @@ reference <- function(data, prefix) {
     estimates <- data.frame(group = groups, time = fit$time, at_risk = fit$n.risk,
                             events = fit$n.event, censored = fit$n.censor, survival = fit$surv)
     write.csv(estimates, paste0(prefix, "-curve.csv"), row.names = FALSE)
-    test <- survdiff(Surv(time, event) ~ group, data = data, rho = 0, timefix = FALSE)
+    test <- survdiff(Surv(time, event) ~ group, data = data, rho = 0)
     df <- length(test$n) - 1L
     stats <- data.frame(chi_square = test$chisq, df = df, p_value = pchisq(test$chisq, df, lower.tail = FALSE))
     write.csv(stats, paste0(prefix, "-test.csv"), row.names = FALSE)
