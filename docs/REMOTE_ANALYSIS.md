@@ -172,7 +172,7 @@ MCP 调用 `prepare_pathway_enrichment`，`analysis` 填 `ora` 或 `prerank`。`
 
 零、空白和 `NA` 按缺失处理。正值取 log₂，每个特征在两组各有至少 3 个观测时可进行双侧 Welch t 检验。结果表给出有效样本数、比较组相对参考组的 log₂ 倍数变化、95% 置信区间、p 值、BH 校正 p 值及检验状态。火山图突出 FDR ≤ 0.05 的特征。热图按校正 p 值及变化幅度排列最多 30 个受检特征，逐特征在观测值上计算 z 分数，灰格表示缺失。 [代谢组单变量分析方法](https://doi.org/10.3390/metabo2040775) · [代谢组可视化综述](https://pmc.ncbi.nlm.nih.gov/articles/PMC11610048/)
 
-下载 `metabolomics-differential.zip` 获取全量结果、PNG 与 SVG 图、热图数据、样本设计、报告和运行记录。计算主机使用 `.[expression,study]`。GitHub Actions 使用公开 MTBLS79 的同批次牛和羊样本，核对差异方向、Welch 检验和 BH 校正。 [MTBLS79 数据论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC4381748/)
+下载 `metabolomics-differential.zip` 获取全量结果、PNG 与 SVG 图、热图数据、样本设计、报告和运行记录。计算主机使用 `.[expression,study]`。GitHub Actions 使用公开 MTBLS79 首轮进样的 8 个牛样本和 8 个羊样本，核对差异方向、Welch 检验和 BH 校正。 [MTBLS79 数据论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC4381748/)
 
 MCP 调用 `prepare_metabolomics_differential`。无参数可创建教学示例。默认审阅连接可以传入已完成的真实峰面积质控任务 `source_job_id`，以及 `groups_tsv`、`comparison` 和 `reference`。复用质控任务时，分组样本须来自其进样表中标为 `study` 的样本。用 `review_url` 在网页确认后运行，通过 `get_job` 获取摘要及下载链接。
 

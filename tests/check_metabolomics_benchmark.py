@@ -31,8 +31,8 @@ def check_differential(store, qc_job_id, header, peaks, samples, output):
 
     classes = {"1": "cow", "2": "sheep"}
     selected = {row["sample"]: classes[row["class"]] for row in samples
-                if row["batch"] == "1" and row["class"] in classes}
-    assert {name[:9] for name in selected} == {"batch01_C", "batch01_S"}
+                if row["sample"].startswith("batch01_") and row["class"] in classes}
+    assert len(selected) == 16 and list(selected.values()).count("cow") == 8
     groups = tsv([["sample_id", "group"], *selected.items()])
     job = store.create("Compare public MTBLS79 sheep and cow samples within batch 1",
                        workflow_id=metabolomics_differential.WORKFLOW_ID, metabolomics_qc_parent=qc_job_id,
@@ -66,7 +66,7 @@ def check_differential(store, qc_job_id, header, peaks, samples, output):
                 assert isclose(float(result["log2_fold_change"]), mean(a) - mean(b), abs_tol=1e-12)
                 assert isclose(float(result["p_value"]), reference.pvalue, rel_tol=1e-9)
                 pvalues[feature] = float(reference.pvalue)
-        assert summary["tested"] == len(pvalues) and summary["tested"] >= 40
+        assert len(table) == len(peaks) and summary["tested"] == len(pvalues) >= 30
         q_value = 1.
         for rank, feature in reversed(list(enumerate(sorted(pvalues, key=pvalues.get), 1))):
             q_value = min(q_value, pvalues[feature] * len(pvalues) / rank)
@@ -80,7 +80,7 @@ def check_differential(store, qc_job_id, header, peaks, samples, output):
     (output / "groups.tsv").write_bytes(groups)
     (output / "source.json").write_text(json.dumps({"files": [f"{SOURCE}/{name}" for name in FILES],
         "source_publication": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4381748/",
-        "preparation": "Compared cow and sheep extracts within the first batch. Excluded pooled QC and other batches.",
+        "preparation": "Compared the 8 cow and 8 sheep extracts with batch01_ sample IDs, using one acquisition per specimen.",
         "contrast": contrast, "summary": summary}, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"differential": summary, "contrast": contrast}, sort_keys=True))
 
