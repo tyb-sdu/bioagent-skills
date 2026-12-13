@@ -248,6 +248,16 @@ MCP 调用 `prepare_peak_annotation`。无参数可创建教学示例。默认�
 
 MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默认审阅连接可通过 `abundance_table` 和 `groups_table` 提供 CSV 或 TSV 文本，分别最多 512 KiB 和 16 KiB。样本相互独立且可交换时，可传 `permanova: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
 
+## 转录组与蛋白组联合分析
+
+在工作台选择「转录组与蛋白组联合分析」，上传两张已归一化的丰度 CSV 或 TSV。两张表都以基因标识为首列，推荐用 `gene_id`，每个基因一行，其余列为样本。蛋白数据预先汇总到基因级，两张表使用同一套基因编号或基因符号。样本及基因按标识精确匹配，列和行的排列可以不同。每张表最多 4 MiB、128 个样本、20,000 个基因或 500,000 个数值，至少有 5 个共享样本。允许线性或对数丰度。用空白或 `NA` 表示缺失，蛋白组的未检出零可选作缺失处理。
+
+对两表共有的基因，使用至少 5 个两侧都有观测的样本计算 Spearman ρ。相同丰度用平均秩。ρ ≥ 0.60 的基因进入共同变化候选表。全量表保留每个基因的有效样本数和计算状态。相关性图含逐基因 ρ 分布和一个示例基因的配对丰度秩散点图。结果用于探索跨样本丰度变化。 [Spearman 秩相关](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [CPTAC 联合数据研究](https://pubmed.ncbi.nlm.nih.gov/34534465/)
+
+下载 `multiomics.zip` 可取得全量和候选 CSV、联合 HTML 报告、PNG 与 SVG 图、样本匹配记录、示例配对数值和运行记录。计算主机使用 `.[expression,study]`。GitHub Actions 使用公开 CPTAC 丰度表核对匹配和 ρ，并在 Chrome 实测上传、确认和下载。
+
+MCP 调用 `prepare_multiomics_overview`。无参数可创建教学示例。默认审阅连接可以提供 `rna_table` 和 `protein_table` 两段 CSV 或 TSV 文本，每段最多 512 KiB。蛋白组未检出值编码为零时，可设置 `protein_zero_is_missing: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)

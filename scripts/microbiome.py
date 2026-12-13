@@ -5,7 +5,6 @@ import csv
 from hashlib import sha256
 from html import escape
 from importlib.metadata import version
-from io import StringIO
 from math import isfinite
 import re
 import socket
@@ -13,8 +12,10 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
     from .public_source import write_record
+    from .table_input import delimited_rows
 else:
     from public_source import write_record
+    from table_input import delimited_rows
 
 
 WORKFLOW_ID = "microbiome-community-overview"
@@ -85,18 +86,6 @@ def require_analysis_dependencies():
         raise MicrobiomeError('计算主机缺少微生物组分析依赖。请安装 ".[expression,study]"。') from error
 
 
-def _rows(raw, limit):
-    if not isinstance(raw, bytes) or not 0 < len(raw) <= limit:
-        raise MicrobiomeError(f"输入表须非空且不超过 {limit:,} 字节。")
-    try:
-        stream = StringIO(raw.decode("utf-8-sig"), newline="")
-        delimiter = "\t" if "\t" in stream.readline() else ","
-        stream.seek(0)
-        yield from csv.reader(stream, delimiter=delimiter, strict=True)
-    except (UnicodeError, csv.Error) as error:
-        raise MicrobiomeError("请使用结构有效的 UTF-8 CSV 或 TSV。") from error
-
-
 def _samples(rows):
     first = next(rows, [])
     keys = first[1:]
@@ -107,7 +96,7 @@ def _samples(rows):
 
 
 def _groups(raw, samples):
-    rows = _rows(raw, MAX_GROUP_BYTES)
+    rows = delimited_rows(raw, MAX_GROUP_BYTES, error=MicrobiomeError)
     if next(rows, []) != ["sample_id", "group"]:
         raise MicrobiomeError("分组表须包含 sample_id、group 两列。")
     mapped = {}
@@ -128,7 +117,7 @@ def prepare_plan(request, *, table=None, groups=None, permanova=None):
         permanova = demo
     if type(permanova) is not bool:
         raise MicrobiomeError("PERMANOVA 设置须为布尔值。")
-    samples = _samples(_rows(DEMO if demo else table, MAX_TABLE_BYTES))
+    samples = _samples(delimited_rows(DEMO if demo else table, MAX_TABLE_BYTES, error=MicrobiomeError))
     labels = _groups(DEMO_GROUPS if demo else groups, samples)
     label = "内置合成丰度表" if demo else "上传的物种丰度与分组表"
     test = "选择了全局 PERMANOVA，每组至少 3 个独立样本时进行检验。" if permanova else "组间差异提供描述性汇总。"
@@ -151,7 +140,7 @@ def _value(raw, lineno):
 def _abundance(raw):
     import numpy as np
 
-    rows = _rows(raw, MAX_TABLE_BYTES)
+    rows = delimited_rows(raw, MAX_TABLE_BYTES, error=MicrobiomeError)
     samples = _samples(rows)
     features, values = [], []
     seen = set()

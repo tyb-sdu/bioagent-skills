@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -25,6 +25,7 @@ else:
     import metabolomics_differential
     import methylation
     import microbiome
+    import multiomics
     import pathways
     import peak_annotation
     import plots
@@ -189,6 +190,13 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == multiomics.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in multiomics.SUMMARY_FIELDS}
+            if (all(type(value) is int and 0 <= value <= multiomics.MAX_GENES for value in counts.values())
+                    and multiomics.MIN_PAIRED <= counts["matched_samples"] <= multiomics.MAX_SAMPLES
+                    and counts["co_varying_genes"] + counts["opposite_genes"] <= counts["correlated_genes"]
+                    and counts["correlated_genes"] + counts["insufficient_pairs"] + counts["constant_input"] == counts["shared_genes"]):
+                return {"compute_host": host, "min_rho": multiomics.RHO_THRESHOLD, **counts}
         if workflow_id == methylation.WORKFLOW_ID:
             expected = {"samples": 3, "probes": 4, "beta_observed": 11, "beta_usable": 8, "has_detection": True}
             if record["summary"] == expected:
@@ -269,6 +277,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_proteomics_differential to compare samples from an uploaded protein QC job. "
                          "Use prepare_metabolomics_differential to compare two groups from an uploaded metabolomics QC job. "
                          "Use prepare_microbiome_overview with small abundance and group tables. "
+                         "Use prepare_multiomics_overview with matched RNA and protein abundance tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
@@ -432,6 +441,29 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             job = store.create(request, workflow_id=microbiome.WORKFLOW_ID, table=inputs[0], groups=inputs[1],
                                microbiome_permanova=permanova)
             return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_multiomics_overview(rna_table: str | None = None, protein_table: str | None = None,
+                                    protein_zero_is_missing: bool = False) -> dict[str, Any]:
+        """Plan matched RNA–protein co-variation. Omit the tables for a teaching demo. The review connector accepts two UTF-8 CSV/TSV texts (up to 512 KiB each). Use the same gene and sample IDs and approve uploads in the browser."""
+        if (rna_table is None) != (protein_table is None):
+            raise ToolError("请同时提供转录组和蛋白组丰度表。")
+        if rna_table is None:
+            return browser_job(store.create(multiomics.DEFAULT_REQUEST, workflow_id=multiomics.WORKFLOW_ID,
+                                            multiomics_protein_zero_is_missing=protein_zero_is_missing), port)
+        if allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。真实数据请从网页上传，或使用默认审阅连接。")
+        if max(len(rna_table), len(protein_table)) > multiomics.MAX_MCP_BYTES:
+            raise ToolError("MCP 的丰度表上限为每张 512 KiB。请从网页上传较大的表格。")
+        try:
+            rna, proteins = rna_table.encode("utf-8"), protein_table.encode("utf-8")
+            if max(len(rna), len(proteins)) > multiomics.MAX_MCP_BYTES:
+                raise ToolError("MCP 的丰度表上限为每张 512 KiB。请从网页上传较大的表格。")
+            return browser_job(store.create(multiomics.TITLE, workflow_id=multiomics.WORKFLOW_ID, rna_table=rna,
+                                            protein_table=proteins,
+                                            multiomics_protein_zero_is_missing=protein_zero_is_missing), port)
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
 
@@ -631,7 +663,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         if record["status"] == "completed" and (mode == "demo" or workflow in (
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
-                peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID)):
+                peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
+                multiomics.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

@@ -141,6 +141,8 @@ async def check_demo(store):
                  {"features": 6, "samples": 8, "tested": 4, "up": 2, "down": 1, "heatmap_features": 4}),
                 ("prepare_microbiome_overview", "microbiome.zip",
                  {"samples": 8, "taxa": 5, "observed_taxa": 4, "groups": 2, "permanova_status": "tested"}),
+                ("prepare_multiomics_overview", "multiomics.zip",
+                 {"matched_samples": 7, "shared_genes": 6, "co_varying_genes": 3, "opposite_genes": 1}),
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
@@ -340,6 +342,7 @@ def check_uploaded_counts(store, positive_effect):
             check_metabolomics_upload(store, request)
             check_metabolomics_differential_upload(store, request)
             check_microbiome_upload(store, request)
+            check_multiomics_upload(store, request)
             check_methylation_upload(store, request)
             check_splicing_upload(store, request)
             check_atac_upload(store, request)
@@ -879,6 +882,68 @@ def check_microbiome_upload(store, request):
             assert summary["permanova_status"] == "zero_within_group_distance"
             assert .04 < summary["permanova_p_value"] < .16
             assert {item["name"] for item in done["artifacts"]} == set(microbiome.OUTPUTS)
+
+    asyncio.run(check_mcp())
+
+
+def check_multiomics_upload(store, request):
+    from mcp import Client
+
+    from bioagent_skills import multiomics
+    from bioagent_skills.mcp_server import build_server
+
+    assert multiomics.TITLE in request("GET", "/").decode()
+    rna = multiomics.DEMO_RNA.replace(b"\t", b",")
+    proteins = multiomics.DEMO_PROTEIN
+
+    def encode(raw):
+        return base64.b64encode(raw).decode("ascii")
+
+    payload = {"workflow": multiomics.WORKFLOW_ID, "request": "Match RNA and protein samples",
+               "rna_table": encode(rna), "protein_table": encode(proteins)}
+    request("POST", "/api/jobs", {**payload, "rna_table": encode(rna.replace(b"A1,A2,", b"A1,A1,"))}, expected=(400,))
+    request("POST", "/api/jobs", {key: value for key, value in payload.items() if key != "protein_table"}, expected=(400,))
+    created = json.loads(request("POST", "/api/jobs", payload))
+    assert created["plan"]["input_mode"] == "abundance-tables" and not created["plan"]["protein_zero_is_missing"]
+    path = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+    files = path + "/artifacts/"
+    rows = {row["gene_id"]: row for row in csv.DictReader(request("GET", files + multiomics.RESULTS_CSV).decode().splitlines())}
+    assert set(rows) == {"G_UP", "G_REVERSE", "G_TIES", "G_PATCHY", "G_FEW", "G_CONSTANT"}
+    assert float(rows["G_UP"]["spearman_rho"]) == 1 and float(rows["G_REVERSE"]["spearman_rho"]) == -1
+    assert float(rows["G_TIES"]["spearman_rho"]) == 1 and int(rows["G_PATCHY"]["paired_samples"]) == 5
+    assert rows["G_FEW"]["status"] == "insufficient_pairs" and rows["G_FEW"]["spearman_rho"] == ""
+    assert rows["G_CONSTANT"]["status"] == "constant_input" and rows["G_CONSTANT"]["spearman_rho"] == ""
+    joint = list(csv.DictReader(request("GET", files + multiomics.JOINT_CSV).decode().splitlines()))
+    assert {row["gene_id"] for row in joint} == {"G_UP", "G_TIES", "G_PATCHY"}
+    with ZipFile(BytesIO(request("GET", files + multiomics.ARCHIVE))) as archive:
+        assert archive.testzip() is None and archive.read("plot.png").startswith(b"\x89PNG\r\n")
+        record = json.loads(archive.read("run.json"))
+        assert record["source_sha256"] == {"rna": hashlib.sha256(rna).hexdigest(), "proteins": hashlib.sha256(proteins).hexdigest()}
+        assert record["matching"]["rna_only_samples"] == record["matching"]["protein_only_samples"] == 1
+        matching = {row["sample_id"]: row["matched"] for row in csv.DictReader(archive.read("sample-matching.csv").decode().splitlines())}
+        assert matching["RNA-only"] == matching["P-only"] == "False" and matching["A1"] == "True"
+        assert len(list(csv.DictReader(archive.read("example-pairs.csv").decode().splitlines()))) == 7
+
+    async def check_mcp():
+        args = {"rna_table": rna.decode(), "protein_table": proteins.decode(), "protein_zero_is_missing": True}
+        async with Client(build_server(store, allow_teaching_submit=True)) as client:
+            assert (await client.call_tool("prepare_multiomics_overview", args)).is_error
+        async with Client(build_server(store)) as client:
+            reply = await client.call_tool("prepare_multiomics_overview", args)
+            assert not reply.is_error, reply
+            job = reply.structured_content
+            assert job["status"] == "pending" and job["plan"]["protein_zero_is_missing"]
+            route = f"/api/jobs/{job['id']}"
+            queued = json.loads(request("POST", route + "/submit", {}))
+            await asyncio.to_thread(wait_for_completed, store, queued)
+            done = (await client.call_tool("get_job", {"job_id": job["id"]})).structured_content
+            assert done["summary"]["matched_samples"] == 7 and done["summary"]["co_varying_genes"] == 2
+            assert {item["name"] for item in done["artifacts"]} == set(multiomics.OUTPUTS)
+            comparison = {row["gene_id"]: row for row in csv.DictReader(
+                request("GET", route + "/artifacts/" + multiomics.RESULTS_CSV).decode().splitlines())}
+            assert comparison["G_PATCHY"]["status"] == "insufficient_pairs"
+            assert int(comparison["G_PATCHY"]["paired_samples"]) == 4
 
     asyncio.run(check_mcp())
 

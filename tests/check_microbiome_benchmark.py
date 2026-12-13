@@ -10,21 +10,17 @@ import json
 from math import fsum, isclose, log
 import os
 from pathlib import Path
-import re
-import sys
 import tempfile
-from threading import Thread
 from zipfile import ZipFile
 
 import numpy as np
-from mcp import Client, StdioServerParameters
 from playwright.sync_api import expect, sync_playwright
 
 from bioagent_skills import microbiome
 from bioagent_skills.public_source import download
-from bioagent_skills.webapp import make_server
 
 from check_trajectory_workflow import SmokeJobStore
+from workbench_browser import approve_in_browser, call_stdio, running_workbench
 
 
 REVISION = "c435a1a0fec9db4e061705bef401397cdf20d39a"
@@ -68,64 +64,36 @@ def public_subset():
                                                      GROUPS_NAME: sha256(metadata).hexdigest()}
 
 
-async def call_stdio(store, port, tool, arguments):
-    options = StdioServerParameters(command=sys.executable, args=["-m", "bioagent_skills.mcp_server", "--web-port", str(port)],
-                                    env={"BIOAGENT_JOBS_DIR": str(store.root)})
-    async with Client(options) as client:
-        result = await client.call_tool(tool, arguments)
-        assert not result.is_error, result
-        return result.structured_content
-
-
-def approve_in_browser(page):
-    status = page.locator("#status")
-    expect(status).to_have_text("待确认", timeout=12_000)
-    page.locator("#approve").click()
-    expect(status).to_have_text(re.compile("已完成|失败|已取消"), timeout=90_000)
-    assert status.inner_text() == "已完成", page.locator("#job-message").inner_text()
-    expect(page.locator("#result-plot")).to_be_visible()
-    page.wait_for_function('document.querySelector("#result-plot").naturalWidth > 0')
-
-
 def run_entry_points(store, table, groups, output):
-    token = "disposable-ci-microbiome-workbench"
-    with make_server(0, store, compute_host=True, access_token=token) as server:
-        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": .02}, daemon=True)
-        thread.start()
-        try:
-            planned = asyncio.run(call_stdio(store, server.server_port, "prepare_microbiome_overview",
-                {"abundance_table": microbiome.DEMO.decode(), "groups_table": microbiome.DEMO_GROUPS.decode(), "permanova": True}))
-            assert planned["status"] == "pending" and planned["plan"]["input_mode"] == "abundance-table"
-            assert planned["review_url"].startswith(server.origin + "/#job=")
-            with sync_playwright() as driver:
-                browser = driver.chromium.launch(channel="chrome")
-                page = browser.new_page(http_credentials={"username": "bioagent", "password": token})
-                page.goto(server.origin)
-                page.locator("#workflow").select_option(microbiome.WORKFLOW_ID)
-                page.locator('input[name="mode"][value="custom"]').check()
-                page.locator("#microbiome-table").set_input_files({
-                    "name": "public-abundance.tsv", "mimeType": "text/tab-separated-values", "buffer": table})
-                page.locator("#microbiome-groups").set_input_files({
-                    "name": "public-groups.tsv", "mimeType": "text/tab-separated-values", "buffer": groups})
-                page.locator("#microbiome-permanova").check()
-                page.locator("#preview").click()
-                approve_in_browser(page)
-                expect(page.get_by_role("link", name="Bray–Curtis 距离矩阵")).to_be_visible()
-                with page.expect_download() as result:
-                    page.get_by_role("link", name="微生物组分析结果包").click()
-                result.value.save_as(output / microbiome.ARCHIVE)
-                page.goto(planned["review_url"])
-                approve_in_browser(page)
-                browser.close()
-            finished = asyncio.run(call_stdio(store, server.server_port, "get_job", {"job_id": planned["id"]}))
-            assert finished["status"] == "completed" and finished["summary"]["samples"] == 8
-            assert finished["summary"]["permanova_status"] == "tested"
-            assert {item["name"] for item in finished["artifacts"]} == set(microbiome.OUTPUTS)
-        finally:
-            server.shutdown()
-            thread.join(timeout=5)
-            for exited in store.worker_exited.values():
-                assert exited.wait(15), "Analysis worker still running after the browser check"
+    with running_workbench(store) as (server, credentials):
+        planned = asyncio.run(call_stdio(store, server.server_port, "prepare_microbiome_overview",
+            {"abundance_table": microbiome.DEMO.decode(), "groups_table": microbiome.DEMO_GROUPS.decode(), "permanova": True}))
+        assert planned["status"] == "pending" and planned["plan"]["input_mode"] == "abundance-table"
+        assert planned["review_url"].startswith(server.origin + "/#job=")
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(channel="chrome")
+            page = browser.new_page(http_credentials=credentials)
+            page.goto(server.origin)
+            page.locator("#workflow").select_option(microbiome.WORKFLOW_ID)
+            page.locator('input[name="mode"][value="custom"]').check()
+            page.locator("#microbiome-table").set_input_files({
+                "name": "public-abundance.tsv", "mimeType": "text/tab-separated-values", "buffer": table})
+            page.locator("#microbiome-groups").set_input_files({
+                "name": "public-groups.tsv", "mimeType": "text/tab-separated-values", "buffer": groups})
+            page.locator("#microbiome-permanova").check()
+            page.locator("#preview").click()
+            approve_in_browser(page)
+            expect(page.get_by_role("link", name="Bray–Curtis 距离矩阵")).to_be_visible()
+            with page.expect_download() as result:
+                page.get_by_role("link", name="微生物组分析结果包").click()
+            result.value.save_as(output / microbiome.ARCHIVE)
+            page.goto(planned["review_url"])
+            approve_in_browser(page)
+            browser.close()
+        finished = asyncio.run(call_stdio(store, server.server_port, "get_job", {"job_id": planned["id"]}))
+        assert finished["status"] == "completed" and finished["summary"]["samples"] == 8
+        assert finished["summary"]["permanova_status"] == "tested"
+        assert {item["name"] for item in finished["artifacts"]} == set(microbiome.OUTPUTS)
 
 
 def verify_archive(path, table, groups, taxa, grouping, profiles):

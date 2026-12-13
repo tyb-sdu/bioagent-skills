@@ -162,6 +162,7 @@
             <option value="metabolomics-peak-qc">非靶向代谢组峰面积质控</option>
             <option value="metabolomics-peak-differential">非靶向代谢组两组差异分析</option>
             <option value="microbiome-community-overview">微生物组组成与多样性分析</option>
+            <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="human-methylation-qc">人类 DNA 甲基化芯片质控</option>
             <option value="bulk-splicing-qc">bulk RNA-seq 剪接事件质控</option>
             <option value="human-scatac-qc">人类单细胞 ATAC-seq 质控</option>
@@ -344,6 +345,18 @@
             <p class="help">使用 sample_id 和 group 两列，与丰度表中的样本一一对应。支持 2 至 8 组。</p>
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
+            </label>
+          </div>
+          <div class="files" id="multiomics-files" hidden>
+            <label for="multiomics-rna">转录组丰度 CSV 或 TSV（最多 4 MiB）
+              <input id="multiomics-rna" type="file" accept=".csv,.tsv">
+            </label>
+            <label for="multiomics-protein">蛋白组丰度 CSV 或 TSV（最多 4 MiB）
+              <input id="multiomics-protein" type="file" accept=".csv,.tsv">
+            </label>
+            <p class="help">两表首列使用同一套基因标识，每个基因一行，其余列为样本。至少需要 5 个同名样本。缺失值用 NA 或空白。</p>
+            <label for="multiomics-protein-zero">
+              <input id="multiomics-protein-zero" type="checkbox"> 蛋白组零值表示未检出
             </label>
           </div>
           <div class="files" id="methylation-files" hidden>
@@ -599,6 +612,9 @@
       'alpha-diversity.csv': '逐样本 α 多样性',
       'bray-curtis.csv': 'Bray–Curtis 距离矩阵',
       'microbiome.zip': '微生物组分析结果包',
+      'gene-correlations.csv': '全量基因相关性',
+      'co-varying-genes.csv': '共同变化候选基因',
+      'multiomics.zip': '转录组与蛋白组联合结果包',
       'methylation.zip': 'DNA 甲基化芯片质控结果包',
       'splicing.zip': '剪接事件质控结果包',
       'scatac.zip': '单细胞 ATAC-seq 质控结果包',
@@ -630,6 +646,7 @@
       'metabolomics-peak-qc': {demo: '演示代谢组混合 QC 与进样漂移', custom: '检查代谢组峰面积与进样漂移', format: '使用峰面积 TSV 和进样表'},
       'metabolomics-peak-differential': {demo: '演示两组代谢组峰面积差异分析', custom: '比较两组代谢组峰面积', format: '使用峰面积 TSV 和样本分组 TSV'},
       'microbiome-community-overview': {demo: '演示微生物组组成、α 和 β 多样性', custom: '汇总微生物组组成和多样性', format: '使用物种丰度及分组表'},
+      'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'human-methylation-qc': {demo: '演示 DNA 甲基化芯片质控', custom: '检查 β 值分布、缺失率与检测质量', format: '使用 β 值 TSV 和可选检测 p 值表'},
       'bulk-splicing-qc': {demo: '演示剪接事件质控', custom: '检查 PSI 分布、事件可用性与样本一致性', format: '使用 rMATS 结果或 PSI TSV'},
       'human-scatac-qc': {demo: '演示单细胞 ATAC-seq 质控', custom: '检查单细胞 ATAC 的片段数、FRiP 和 TSS 富集', format: '使用逐细胞质控 CSV 或 TSV'},
@@ -1032,6 +1049,7 @@
       byId('metabolomics-injections').hidden = metabolomicsContrast;
       byId('metabolomics-contrast').hidden = !custom || !metabolomicsContrast;
       byId('microbiome-files').hidden = !custom || workflow !== 'microbiome-community-overview';
+      byId('multiomics-files').hidden = !custom || workflow !== 'transcriptome-proteome-overview';
       byId('methylation-files').hidden = !custom || workflow !== 'human-methylation-qc';
       byId('splicing-files').hidden = !custom || workflow !== 'bulk-splicing-qc';
       byId('atac-files').hidden = !custom || workflow !== 'human-scatac-qc';
@@ -1144,6 +1162,14 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'transcriptome-proteome-overview') {
+            for (const [id, key] of [['multiomics-rna', 'rna_table'], ['multiomics-protein', 'protein_table']]) {
+              const file = byId(id).files[0];
+              const suffix = file?.name.toLowerCase().match(/\.(csv|tsv)$/)?.[0];
+              if (!suffix) throw new Error('请上传 CSV 或 TSV 格式的转录组表和蛋白组表。');
+              data[key] = await readFile(file, suffix, 4);
+            }
+            data.protein_zero_is_missing = byId('multiomics-protein-zero').checked;
           } else if (workflow === 'human-methylation-qc') {
             data.table = await readFile(byId('methylation-beta').files[0], '.tsv', 12);
             const detection = byId('methylation-detection').files[0];
