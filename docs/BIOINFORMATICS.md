@@ -29,5 +29,6 @@
 | 人类 ATAC-seq 和 ChIP-seq 峰注释 | 网页输出启动子、基因体及基因间分类、最近 TSS 和基因名。MCP 可准备教学或小型 BED 任务。 | GRCh38 BED、narrowPeak、broadPeak 或相应 gzip 文件 |
 | 微生物组组成与多样性分析 | 网页和 MCP 输出组成图、α 多样性、Bray–Curtis 距离及 PCoA、组间概览，可选全局 PERMANOVA。 | 同一分类层级的丰度表和样本分组 CSV 或 TSV |
 | 转录组与蛋白组联合分析 | 网页和 MCP 按样本及基因标识匹配，输出共同变化候选、相关性图和联合报告。 | 两张已归一化的基因级丰度 CSV 或 TSV |
+| 生存分析 | 网页和 MCP 按编号匹配样本，输出 Kaplan–Meier 曲线、总体 log-rank 检验和简要报告。 | 随访与样本分组 CSV 或 TSV |
 
 通用能力可继续增加多面板排版、统一图例、可重跑的批量图表和含运行记录的报告模板。 [现有安装目录](COVERAGE.md) · [分析部署说明](REMOTE_ANALYSIS.md)

@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, vcf_overview
+    from . import atac, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -56,6 +56,7 @@ else:
     import singlecell_cluster
     import spatial_expression
     import spatial_regions
+    import survival
     import vcf_overview
     from public_source import SourceError
     from trajectory import WORKFLOW_ID as TRAJECTORY_ID
@@ -99,6 +100,9 @@ ARTIFACT_TYPES = {
     "gene-correlations.csv": "text/csv; charset=utf-8",
     "co-varying-genes.csv": "text/csv; charset=utf-8",
     "multiomics.zip": "application/zip",
+    "km-estimates.csv": "text/csv; charset=utf-8",
+    "log-rank.csv": "text/csv; charset=utf-8",
+    "survival.zip": "application/zip",
     "methylation.zip": "application/zip",
     "splicing.zip": "application/zip",
     "scatac.zip": "application/zip",
@@ -365,6 +369,13 @@ class Handler(BaseHTTPRequestHandler):
                 if "rna_table" in payload:
                     job_args.update(rna_table=decode_upload(payload["rna_table"], multiomics.MAX_TABLE_BYTES),
                                     protein_table=decode_upload(payload["protein_table"], multiomics.MAX_TABLE_BYTES))
+            elif workflow == survival.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    if set(payload) != {"request", "table", "groups"}:
+                        raise RequestError(400, "请同时上传随访表和样本分组表。")
+                    job_args.update(table=decode_upload(payload["table"], survival.MAX_TABLE_BYTES),
+                                    groups=decode_upload(payload["groups"], survival.MAX_TABLE_BYTES))
             elif workflow == methylation.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if set(payload) != {"request"}:

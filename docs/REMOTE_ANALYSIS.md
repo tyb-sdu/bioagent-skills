@@ -258,6 +258,16 @@ MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默�
 
 MCP 调用 `prepare_multiomics_overview`。无参数可创建教学示例。默认审阅连接可以提供 `rna_table` 和 `protein_table` 两段 CSV 或 TSV 文本，每段最多 512 KiB。蛋白组未检出值编码为零时，可设置 `protein_zero_is_missing: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
 
+## 生存分析
+
+在工作台选择「生存分析」，上传 UTF-8 CSV 或 TSV 随访表和样本分组表，每表最多 2 MiB、20,000 行样本。随访表包含 `sample_id,time,event`，分组表包含 `sample_id,group`。每个独立研究个体一行，使用去标识的编号，同一个体在两张表使用相同编号。随访时长为 0 至 10^12 之间的数值，所有人使用相同起点和单位。事件列采用 1（事件已发生）和 0（右删失）。样本标识区分大小写。列顺序与行顺序可不同，额外列忽略。分组名称支持中文。
+
+只分析两表匹配的样本，计划和报告给出两侧独有样本数。匹配样本须包含 2 至 6 组。输出各组 Kaplan–Meier 阶梯曲线、右删失标记和在险人数，报告列出样本量、事件数、删失数和中位生存时长。中位时长取曲线首次达到或低于 50% 的时点。对所有组进行一次总体 log-rank 检验，给出 χ²、自由度及渐近 P 值。右删失个体计入同一时点的事件前风险集。全为删失或可比较风险集不足时，报告仍提供曲线并标明检验状态。 [Kaplan–Meier 原论文](https://doi.org/10.1080/01621459.1958.10501452) · [Mantel 的 log-rank 论文](https://pubmed.ncbi.nlm.nih.gov/5910392/) · [R survival 方法文档](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survdiff.html)
+
+下载 `survival.zip` 可取得 HTML 报告、PNG 和 SVG 曲线、逐时间点 CSV、检验 CSV 和运行记录。计算主机使用 `.[study]`。GitHub Actions 使用 R `survfit` 和 `survdiff` 复核公开随访数据的结果，并实测 Chrome 和 MCP stdio。 [NCCTG 公开随访样本](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/lung.html)
+
+MCP 调用 `prepare_survival_analysis`。无参数时创建教学任务。默认审阅连接可传入 `followup_table` 和 `groups_table`，每段 CSV 或 TSV 文本最多 512 KiB。在返回的 `review_url` 确认任务，通过 `get_job` 查看统计摘要和结果链接。
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)

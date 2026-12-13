@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, vcf_overview
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -46,6 +46,7 @@ else:
     import spatial_expression
     import spatial_regions
     import splicing
+    import survival
     import vcf_overview
     from public_source import SourceError
 
@@ -55,7 +56,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics)}
+              metabolomics_differential, microbiome, multiomics, survival)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -168,10 +169,10 @@ class JobStore:
         if (workflow not in (differential, proteomics_differential, metabolomics_differential)
                 and (comparison is not None or reference is not None)
                 or workflow not in (differential, proteomics, proteomics_differential, metabolomics,
-                                    metabolomics_differential, microbiome, splicing, pseudobulk) and groups is not None):
+                                    metabolomics_differential, microbiome, splicing, pseudobulk, survival) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
         if (workflow not in (plots, gene_annotation, proteomics, proteomics_differential, metabolomics,
-                             metabolomics_differential, methylation, microbiome, splicing, atac, pathways) and table is not None):
+                             metabolomics_differential, methylation, microbiome, splicing, atac, pathways, survival) and table is not None):
             raise JobError("此流程不接收通用表格。")
         if (workflow is not plots and plot_options is not None
                 or workflow is not geo_import and geo_options is not None
@@ -271,6 +272,10 @@ class JobStore:
                     plan["source_job_id"] = metabolomics_qc_parent
             elif workflow is microbiome:
                 plan = workflow.prepare_plan(request, table=table, groups=groups, permanova=microbiome_permanova)
+                if table is not None:
+                    uploads = {workflow.INPUT_NAME: table, workflow.GROUPS_NAME: groups}
+            elif workflow is survival:
+                plan = workflow.prepare_plan(request, table=table, groups=groups)
                 if table is not None:
                     uploads = {workflow.INPUT_NAME: table, workflow.GROUPS_NAME: groups}
             elif workflow is multiomics:
@@ -721,7 +726,7 @@ class JobStore:
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
                 singlecell.SingleCellError, metabolomics.MetabolomicsError, methylation.MethylationError,
                 splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, peak_annotation.PeakError, microbiome.MicrobiomeError,
-                multiomics.MultiomicsError, SourceError, JobError) as error:
+                multiomics.MultiomicsError, survival.SurvivalError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

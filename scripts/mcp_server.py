@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -38,6 +38,7 @@ else:
     import spatial_expression
     import spatial_regions
     import splicing
+    import survival
     import trajectory
     import vcf_overview
     from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
@@ -197,6 +198,21 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["co_varying_genes"] + counts["opposite_genes"] <= counts["correlated_genes"]
                     and counts["correlated_genes"] + counts["insufficient_pairs"] + counts["constant_input"] == counts["shared_genes"]):
                 return {"compute_host": host, "min_rho": multiomics.RHO_THRESHOLD, **counts}
+        if workflow_id == survival.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in survival.SUMMARY_FIELDS}
+            test = {key: record["log_rank"][key] for key in survival.TEST_FIELDS}
+            if (all(type(value) is int and 0 <= value <= survival.MAX_SAMPLES for value in counts.values())
+                    and 2 <= counts["groups"] <= min(survival.MAX_GROUPS, counts["matched_samples"])
+                    and counts["events"] + counts["censored"] == counts["matched_samples"]):
+                status, statistic, df, p_value = (test[key] for key in survival.TEST_FIELDS)
+                if status == "tested":
+                    if (type(statistic) not in (int, float) or not math.isfinite(statistic) or statistic < 0
+                            or type(df) is not int or df != counts["groups"] - 1
+                            or type(p_value) not in (int, float) or not 0 <= p_value <= 1):
+                        return None
+                elif status not in survival.TEST_MESSAGES or any(value is not None for value in (statistic, df, p_value)):
+                    return None
+                return {"compute_host": host, **counts, "log_rank": test}
         if workflow_id == methylation.WORKFLOW_ID:
             expected = {"samples": 3, "probes": 4, "beta_observed": 11, "beta_usable": 8, "has_detection": True}
             if record["summary"] == expected:
@@ -278,6 +294,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_metabolomics_differential to compare two groups from an uploaded metabolomics QC job. "
                          "Use prepare_microbiome_overview with small abundance and group tables. "
                          "Use prepare_multiomics_overview with matched RNA and protein abundance tables. "
+                         "Use prepare_survival_analysis with right-censored follow-up and group tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
@@ -464,6 +481,27 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             return browser_job(store.create(multiomics.TITLE, workflow_id=multiomics.WORKFLOW_ID, rna_table=rna,
                                             protein_table=proteins,
                                             multiomics_protein_zero_is_missing=protein_zero_is_missing), port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_survival_analysis(followup_table: str | None = None, groups_table: str | None = None) -> dict[str, Any]:
+        """Prepare Kaplan–Meier curves and a global log-rank test. Omit the tables for a demo. The review connector accepts UTF-8 CSV/TSV text up to 512 KiB per table. Use sample_id,time,event (1 event, 0 right-censored) and sample_id,group. Approve the plan in the browser."""
+        if (followup_table is None) != (groups_table is None):
+            raise ToolError("请同时提供随访表和样本分组表。")
+        try:
+            if followup_table is None:
+                return browser_job(store.create(survival.DEFAULT_REQUEST, workflow_id=survival.WORKFLOW_ID), port)
+            if allow_teaching_submit:
+                raise ToolError("此连接器只接收教学任务。真实数据请从网页上传，或使用默认审阅连接。")
+            limit_message = "MCP 的随访表和分组表上限均为 512 KiB。请从网页上传较大的表格。"
+            if max(len(followup_table), len(groups_table)) > survival.MAX_MCP_BYTES:
+                raise ToolError(limit_message)
+            followup, groups = followup_table.encode("utf-8"), groups_table.encode("utf-8")
+            if max(len(followup), len(groups)) > survival.MAX_MCP_BYTES:
+                raise ToolError(limit_message)
+            return browser_job(store.create(survival.TITLE, workflow_id=survival.WORKFLOW_ID, table=followup,
+                                            groups=groups), port)
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
 
@@ -664,7 +702,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
-                multiomics.WORKFLOW_ID)):
+                multiomics.WORKFLOW_ID, survival.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

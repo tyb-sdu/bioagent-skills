@@ -26,6 +26,7 @@ on:
       - 'scripts/metabolomics_differential.py'
       - 'scripts/microbiome.py'
       - 'scripts/multiomics.py'
+      - 'scripts/survival.py'
       - 'scripts/table_input.py'
       - 'scripts/methylation.py'
       - 'scripts/splicing.py'
@@ -43,6 +44,7 @@ on:
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
+      - 'tests/check_survival_benchmark.py'
       - 'tests/workbench_browser.py'
       - 'tests/check_methylation_benchmark.py'
       - 'tests/check_splicing_benchmark.py'
@@ -106,6 +108,32 @@ jobs:
         run: |
           bioagent-web --help
           bioagent-mcp --help
+
+  survival-public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent and browser test dependencies
+        run: python -m pip install --only-binary=:all: ".[study,mcp]" "playwright==1.60.0"
+      - name: Install the R survival reference
+        run: |
+          if ! Rscript -e 'stopifnot(requireNamespace("survival", quietly = TRUE))'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends r-cran-survival
+          fi
+      - name: Verify survival results through browser and MCP against R
+        run: python tests/check_survival_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NCCTG-lung-survival-analysis
+          path: ${{ runner.temp }}/survival-benchmark
+          if-no-files-found: error
 
   multiomics-public:
     runs-on: ubuntu-24.04
