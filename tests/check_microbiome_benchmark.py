@@ -44,7 +44,7 @@ def public_subset():
     metadata = download(f"{SOURCE}/{GROUPS_NAME}", 128 * 1024)
     profiles = defaultdict(lambda: defaultdict(float))
     for row in csv.DictReader(abundance.decode("utf-8-sig").splitlines()):
-        species = row["species"].strip()
+        species = " ".join("".join(char if char.isprintable() else " " for char in row["species"]).split())
         if row["sample_type"] == "fecal" and species not in ("", "NA"):
             profiles[row["sample"]][species] += float(row["rel_ab"])
     subjects, grouping, counts = set(), {}, Counter()
@@ -187,7 +187,7 @@ def main(output):
     summary, stats = verify_archive(output / microbiome.ARCHIVE, table, groups, taxa, grouping, profiles)
     (output / "source.json").write_text(json.dumps({
         "paper": PAPER, "tables": {f"{SOURCE}/{name}": digest for name, digest in hashes.items()},
-        "preparation": "Selected up to eight unique fecal donors per cohort and summed assigned genome-cluster abundances by species.",
+        "preparation": "Selected up to eight unique fecal donors per cohort, normalized species label whitespace, and summed assigned genome-cluster abundances by species.",
         "checks": {"browser_upload_and_download": True, "mcp_stdio_to_browser_review": True},
         "summary": summary, "permanova": stats,
     }, indent=2) + "\n", encoding="utf-8")

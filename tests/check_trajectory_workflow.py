@@ -816,7 +816,7 @@ def check_microbiome_upload(store, request):
     from bioagent_skills.mcp_server import build_server
 
     table = (b'species_id,A1,B1,A2,B2,A3,B3\n'
-             b'"Taxon A, annotated",10,0,2,0,300,0\n'
+             b'"Taxon\xc2\xa0A, annotated",10,0,2,0,300,0\n'
              b'Taxon-B,10,0,2,0,300,0\nTaxon-C,0,9,0,1,0,4\nTaxon-unused,0,0,0,0,0,0\n')
     groups = b"sample_id\tgroup\nB3\tB\nA3\tA\nB2\tB\nA2\tA\nB1\tB\nA1\tA\n"
 

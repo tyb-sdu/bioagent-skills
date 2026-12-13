@@ -161,7 +161,7 @@ def _abundance(raw):
             raise MicrobiomeError("丰度表超过 20,000 个物种或 500,000 个数值。")
         if len(row) != len(samples) + 1:
             raise MicrobiomeError(f"第 {lineno} 行与表头列数不一致。")
-        name = row[0].strip()
+        name = " ".join(row[0].split())
         if not name or len(name) > 256 or not name.isprintable() or name in seen:
             raise MicrobiomeError(f"第 {lineno} 行的物种名称无效或重复。")
         seen.add(name)
