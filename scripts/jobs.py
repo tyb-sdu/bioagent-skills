@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, vcf_overview
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -32,6 +32,7 @@ else:
     import metabolomics
     import metabolomics_differential
     import methylation
+    import microbiome
     import pathways
     import peak_annotation
     import plots
@@ -53,7 +54,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential)}
+              metabolomics_differential, microbiome)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -151,7 +152,7 @@ class JobStore:
                spatial_parent: str | None = None, spatial_region_options: dict | None = None,
                section_donors: bytes | None = None, protein_qc_parent: str | None = None,
                vcf: bytes | None = None, vcf_options: dict | None = None, peaks: bytes | None = None,
-               metabolomics_qc_parent: str | None = None) -> dict:
+               metabolomics_qc_parent: str | None = None, microbiome_permanova: bool | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -164,10 +165,10 @@ class JobStore:
         if (workflow not in (differential, proteomics_differential, metabolomics_differential)
                 and (comparison is not None or reference is not None)
                 or workflow not in (differential, proteomics, proteomics_differential, metabolomics,
-                                    metabolomics_differential, splicing, pseudobulk) and groups is not None):
+                                    metabolomics_differential, microbiome, splicing, pseudobulk) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
         if (workflow not in (plots, gene_annotation, proteomics, proteomics_differential, metabolomics,
-                             metabolomics_differential, methylation, splicing, atac, pathways) and table is not None):
+                             metabolomics_differential, methylation, microbiome, splicing, atac, pathways) and table is not None):
             raise JobError("此流程不接收通用表格。")
         if (workflow is not plots and plot_options is not None
                 or workflow is not geo_import and geo_options is not None
@@ -180,6 +181,7 @@ class JobStore:
                 or workflow not in (proteomics, proteomics_differential) and abundance_scale is not None
                 or workflow is not proteomics_differential and protein_qc_parent is not None
                 or workflow is not metabolomics_differential and metabolomics_qc_parent is not None
+                or workflow is not microbiome and microbiome_permanova is not None
                 or workflow is not methylation and detection is not None
                 or workflow is not splicing and min_splicing_support is not None
                 or workflow is not atac and atac_options is not None
@@ -262,6 +264,10 @@ class JobStore:
                     uploads = {workflow.INPUT_NAME: table, workflow.GROUPS_NAME: groups}
                 if metabolomics_qc_parent is not None:
                     plan["source_job_id"] = metabolomics_qc_parent
+            elif workflow is microbiome:
+                plan = workflow.prepare_plan(request, table=table, groups=groups, permanova=microbiome_permanova)
+                if table is not None:
+                    uploads = {workflow.INPUT_NAME: table, workflow.GROUPS_NAME: groups}
             elif workflow is methylation:
                 plan = workflow.prepare_plan(request, table=table, detection=detection)
                 if table is not None:
@@ -669,6 +675,8 @@ class JobStore:
             elif workflow is metabolomics_differential:
                 artifacts = workflow.run_analysis(directory, mode, progress, contrast=plan["contrast"],
                                                   parent=plan.get("source_job_id"))
+            elif workflow is microbiome:
+                artifacts = workflow.run_analysis(directory, mode, progress, permanova=plan["permanova"])
             elif workflow is splicing:
                 artifacts = workflow.run_analysis(directory, mode, progress, min_support=plan["min_support"])
             elif workflow is atac:
@@ -699,7 +707,7 @@ class JobStore:
             self._finish(job_id, "cancelled", "任务已取消。")
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
                 singlecell.SingleCellError, metabolomics.MetabolomicsError, methylation.MethylationError,
-                splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, peak_annotation.PeakError,
+                splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, peak_annotation.PeakError, microbiome.MicrobiomeError,
                 SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:

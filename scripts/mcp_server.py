@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -24,6 +24,7 @@ else:
     import metabolomics
     import metabolomics_differential
     import methylation
+    import microbiome
     import pathways
     import peak_annotation
     import plots
@@ -178,6 +179,16 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["up"] + counts["down"] <= counts["tested"]
                     and counts["heatmap_features"] <= min(counts["tested"], metabolomics_differential.MAX_HEATMAP_FEATURES)):
                 return {"compute_host": host, "fdr_threshold": metabolomics_differential.ALPHA, **counts}
+        if workflow_id == microbiome.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in microbiome.SUMMARY_FIELDS}
+            status, p_value = record["permanova"]["status"], record["permanova"]["p_value"]
+            if (status in microbiome.TEST_STATUS
+                    and all(type(value) is int and value > 0 for value in counts.values())
+                    and 2 <= counts["groups"] <= min(counts["samples"], microbiome.MAX_GROUPS)
+                    and counts["samples"] <= microbiome.MAX_SAMPLES
+                    and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
+                    and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
+                return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
         if workflow_id == methylation.WORKFLOW_ID:
             expected = {"samples": 3, "probes": 4, "beta_observed": 11, "beta_usable": 8, "has_detection": True}
             if record["summary"] == expected:
@@ -257,6 +268,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_spatial_region_comparison for annotated regions of an uploaded spatial QC job. "
                          "Use prepare_proteomics_differential to compare samples from an uploaded protein QC job. "
                          "Use prepare_metabolomics_differential to compare two groups from an uploaded metabolomics QC job. "
+                         "Use prepare_microbiome_overview with small abundance and group tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
@@ -395,6 +407,30 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             job = store.create(metabolomics_differential.TITLE, workflow_id=metabolomics_differential.WORKFLOW_ID,
                                groups=groups_tsv.encode("utf-8"), comparison=comparison, reference=reference,
                                metabolomics_qc_parent=source_job_id)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_microbiome_overview(abundance_table: str | None = None, groups_table: str | None = None,
+                                    permanova: bool | None = None) -> dict[str, Any]:
+        """Prepare community composition, alpha and Bray–Curtis beta diversity. Omit both tables for a demo. A review connector accepts UTF-8 CSV/TSV text (512 KiB abundance, 16 KiB groups). Set permanova=true only for independent, exchangeable samples. Confirm uploads in the web workbench."""
+        if (abundance_table is None) != (groups_table is None):
+            raise ToolError("请同时提供物种丰度表和样本分组表。")
+        if abundance_table is not None and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。真实数据请从网页上传，或使用默认审阅连接。")
+        try:
+            inputs = []
+            for table, limit in ((abundance_table, microbiome.MAX_MCP_BYTES), (groups_table, microbiome.MAX_GROUP_BYTES)):
+                if table is not None and len(table) > limit:
+                    raise ToolError("MCP 输入上限为丰度表 512 KiB、分组表 16 KiB。")
+                raw = table.encode("utf-8") if table is not None else None
+                if raw is not None and len(raw) > limit:
+                    raise ToolError("MCP 输入上限为丰度表 512 KiB、分组表 16 KiB。")
+                inputs.append(raw)
+            request = microbiome.DEFAULT_REQUEST if abundance_table is None else microbiome.TITLE
+            job = store.create(request, workflow_id=microbiome.WORKFLOW_ID, table=inputs[0], groups=inputs[1],
+                               microbiome_permanova=permanova)
             return browser_job(job, port)
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
@@ -595,7 +631,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         if record["status"] == "completed" and (mode == "demo" or workflow in (
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
-                peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID)):
+                peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

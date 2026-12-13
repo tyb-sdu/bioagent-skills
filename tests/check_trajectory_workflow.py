@@ -139,6 +139,8 @@ async def check_demo(store):
                 ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}),
                 ("prepare_metabolomics_differential", "metabolomics-differential.zip",
                  {"features": 6, "samples": 8, "tested": 4, "up": 2, "down": 1, "heatmap_features": 4}),
+                ("prepare_microbiome_overview", "microbiome.zip",
+                 {"samples": 8, "taxa": 5, "observed_taxa": 4, "groups": 2, "permanova_status": "tested"}),
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
@@ -337,6 +339,7 @@ def check_uploaded_counts(store, positive_effect):
             check_proteomics_differential_upload(store, request)
             check_metabolomics_upload(store, request)
             check_metabolomics_differential_upload(store, request)
+            check_microbiome_upload(store, request)
             check_methylation_upload(store, request)
             check_splicing_upload(store, request)
             check_atac_upload(store, request)
@@ -800,6 +803,82 @@ def check_metabolomics_differential_upload(store, request):
             result = (await client.call_tool("get_job", {"job_id": child["id"]})).structured_content
             assert result["summary"]["samples"] == 8 and result["summary"]["tested"] == 4
             assert {item["name"] for item in result["artifacts"]} == set(workflow.OUTPUTS)
+
+    asyncio.run(check_mcp())
+
+
+def check_microbiome_upload(store, request):
+    from math import isclose, log
+
+    from mcp import Client
+
+    from bioagent_skills import microbiome
+    from bioagent_skills.mcp_server import build_server
+
+    table = (b'species_id,A1,B1,A2,B2,A3,B3\n'
+             b'"Taxon A, annotated",10,0,2,0,300,0\n'
+             b'Taxon-B,10,0,2,0,300,0\nTaxon-C,0,9,0,1,0,4\nTaxon-unused,0,0,0,0,0,0\n')
+    groups = b"sample_id\tgroup\nB3\tB\nA3\tA\nB2\tB\nA2\tA\nB1\tB\nA1\tA\n"
+
+    def encode(raw):
+        return base64.b64encode(raw).decode("ascii")
+
+    assert microbiome.TITLE in request("GET", "/").decode()
+    payload = {"workflow": microbiome.WORKFLOW_ID, "request": "Analyze abundance table",
+               "table": encode(table), "groups": encode(groups)}
+    request("POST", "/api/jobs", {**payload, "groups": encode(groups.replace(b"A3\tA", b"A4\tA"))}, expected=(400,))
+    request("POST", "/api/jobs", {**payload, "permanova": "true"}, expected=(400,))
+
+    created = json.loads(request("POST", "/api/jobs", payload))
+    assert created["plan"]["input_mode"] == "abundance-table" and not created["plan"]["permanova"]
+    path = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+    alpha = {row["sample_id"]: row for row in csv.DictReader(
+        request("GET", path + "/artifacts/alpha-diversity.csv").decode().splitlines())}
+    assert alpha["A1"]["observed_taxa"] == "2" and isclose(float(alpha["A1"]["shannon"]), log(2))
+    assert alpha["B1"]["observed_taxa"] == "1" and float(alpha["B1"]["shannon"]) == 0
+    beta = next(csv.DictReader(request("GET", path + "/artifacts/bray-curtis.csv").decode().splitlines()))
+    assert beta["sample_id"] == "A1" and float(beta["A2"]) == 0 and float(beta["B1"]) == 1
+    with ZipFile(BytesIO(request("GET", path + "/artifacts/microbiome.zip"))) as archive:
+        assert archive.testzip() is None
+        record = json.loads(archive.read("run.json"))
+        assert record["summary"] == {"samples": 6, "taxa": 4, "observed_taxa": 3, "groups": 2}
+        assert record["permanova"]["status"] == "descriptive" and record["permanova"]["p_value"] is None
+        assert record["source_sha256"]["abundance"] == hashlib.sha256(table).hexdigest()
+        assert record["pcoa"]["positive_axes"] == 1
+        pcoa = list(csv.DictReader(archive.read("pcoa.csv").decode().splitlines()))
+        assert all(row["axis_1"] and not row["axis_2"] for row in pcoa)
+        pairs = {(row["group_a"], row["group_b"]): (int(row["sample_pairs"]), float(row["mean_bray_curtis"]))
+                 for row in csv.DictReader(archive.read("group-distances.csv").decode().splitlines())}
+        assert pairs == {("A", "A"): (3, 0), ("B", "B"): (3, 0), ("A", "B"): (9, 1)}
+        composition = {row["taxon"]: row for row in csv.DictReader(archive.read("group-composition.csv").decode().splitlines())}
+        assert float(composition["Taxon A, annotated"]["A"]) == .5
+        assert archive.read("plot.png").startswith(b"\x89PNG\r\n")
+
+    bad_table = table.replace(b"Taxon-C,0,9,0,1,0,4", b"Taxon-C,0,9,0,1,0,0")
+    bad = json.loads(request("POST", "/api/jobs", {**payload, "table": encode(bad_table)}))
+    request("POST", f"/api/jobs/{bad['id']}/submit", {})
+    assert store.worker_exited[bad["id"]].wait(30)
+    failed = store.get(bad["id"])
+    assert failed["status"] == "failed" and "总丰度为零" in failed["message"] and not failed["artifacts"]
+
+    async def check_mcp():
+        args = {"abundance_table": table.decode(), "groups_table": groups.decode(), "permanova": True}
+        async with Client(build_server(store, allow_teaching_submit=True)) as client:
+            assert (await client.call_tool("prepare_microbiome_overview", args)).is_error
+        async with Client(build_server(store)) as client:
+            reply = await client.call_tool("prepare_microbiome_overview", args)
+            assert not reply.is_error, reply
+            planned = reply.structured_content
+            assert planned["status"] == "pending" and planned["plan"]["permanova"]
+            route = f"/api/jobs/{planned['id']}"
+            queued = json.loads(request("POST", route + "/submit", {}))
+            await asyncio.to_thread(wait_for_completed, store, queued)
+            done = (await client.call_tool("get_job", {"job_id": planned["id"]})).structured_content
+            summary = done["summary"]
+            assert summary["permanova_status"] == "zero_within_group_distance"
+            assert .04 < summary["permanova_p_value"] < .16
+            assert {item["name"] for item in done["artifacts"]} == set(microbiome.OUTPUTS)
 
     asyncio.run(check_mcp())
 

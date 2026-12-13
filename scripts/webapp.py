@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, metabolomics_differential, methylation, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, vcf_overview
+    from . import atac, metabolomics, metabolomics_differential, methylation, microbiome, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -46,6 +46,7 @@ else:
     import metabolomics
     import metabolomics_differential
     import methylation
+    import microbiome
     import splicing
     import atac
     import pathways
@@ -91,6 +92,9 @@ ARTIFACT_TYPES = {
     "metabolomics-differential.zip": "application/zip",
     "volcano.png": "image/png",
     "heatmap.png": "image/png",
+    "alpha-diversity.csv": "text/csv; charset=utf-8",
+    "bray-curtis.csv": "text/csv; charset=utf-8",
+    "microbiome.zip": "application/zip",
     "methylation.zip": "application/zip",
     "splicing.zip": "application/zip",
     "scatac.zip": "application/zip",
@@ -338,6 +342,16 @@ class Handler(BaseHTTPRequestHandler):
                     job_args.update(table=decode_upload(payload["table"], metabolomics.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["groups"], metabolomics_differential.MAX_GROUP_BYTES),
                                     comparison=payload["comparison"], reference=payload["reference"])
+            elif workflow == microbiome.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if (set(payload) - {"request", "table", "groups", "permanova"}
+                        or ("table" in payload) != ("groups" in payload)
+                        or ("permanova" in payload and type(payload["permanova"]) is not bool)):
+                    raise RequestError(400, "请使用教学示例或同时上传物种丰度表与样本分组表。")
+                job_args["microbiome_permanova"] = payload.get("permanova")
+                if "table" in payload:
+                    job_args.update(table=decode_upload(payload["table"], microbiome.MAX_TABLE_BYTES),
+                                    groups=decode_upload(payload["groups"], microbiome.MAX_GROUP_BYTES))
             elif workflow == methylation.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if set(payload) != {"request"}:

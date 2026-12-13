@@ -20,6 +20,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_proteomics_differential` 比较两组蛋白丰度。默认审阅连接可引用已完成的真实蛋白组质控任务。提供样本分组 TSV 和比较方向，网页确认后执行。配对设计在分组表中增加 `pair_id`，报告按蛋白统计完整配对数。
 - 用 `prepare_metabolomics_qc_demo` 演示混合 QC 重复性与进样顺序图。真实数据在工作台上传线性峰面积 TSV 和进样 TSV。仅将同一混合样本的重复进样标为 `pooled_qc`。
 - 用 `prepare_metabolomics_differential` 比较两组代谢组峰面积。默认审阅连接可引用已完成的真实峰面积质控任务，提供分组 TSV 与比较方向，再经网页确认。下载逐特征结果、火山图和热图。
+- 用 `prepare_microbiome_overview` 汇总微生物组组成、α 和 β 多样性。默认审阅连接可提交小型丰度和分组表，经网页确认后执行。样本相互独立且可交换时可选全局 PERMANOVA。
 - 用 `prepare_methylation_qc_demo` 演示人类 DNA 甲基化芯片的 β 值分布、缺失和检测筛查。真实数据在工作台上传已处理的 β 值 TSV，可附同一样本和探针的检测 p 值 TSV。
 - 用 `prepare_splicing_qc_demo` 演示剪接事件的 PSI 分布、支持量和样本一致性。真实数据在工作台上传一份 rMATS JC/JCEC 结果或事件 PSI TSV。同组样本对用于检查重复一致性。
 - 用 `prepare_scatac_qc_demo` 演示单细胞 ATAC 的片段数、FRiP、TSS 富集与缺失指标。真实数据在工作台上传 Cell Ranger ATAC singlecell.csv 或标准逐细胞指标表。逐细胞 TSS 富集从上游计算后随标准表上传。

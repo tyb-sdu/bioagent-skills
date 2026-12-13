@@ -238,6 +238,16 @@ GitHub Actions 使用公开的 1000 Genomes 线粒体 VCF 子集，与 HTSlib �
 
 MCP 调用 `prepare_peak_annotation`。无参数可创建教学示例。默认审阅连接可以通过 `bed_text` 提交最多 512 KiB 的 GRCh38 BED 文本，完整峰文件和压缩文件可以从网页上传。打开 `review_url` 确认后运行，通过 `get_job` 获取计数摘要与下载链接。
 
+## 微生物组组成与多样性分析
+
+在工作台选择「微生物组组成与多样性分析」，上传同一分类层级的物种丰度表和样本分组表。两表均可使用 UTF-8 CSV 或 TSV。丰度表首列为 `species_id`、`taxon_id` 或 `feature_id`，其余各列为样本。支持非负计数或相对丰度，用零表示未检出。每个样本须有正的丰度总和。分组表的列为 `sample_id` 和 `group`，与丰度表样本列一一对应。支持 2 至 128 个样本、2 至 8 组，最多 20,000 个物种和 500,000 个数值。文件大小上限分别为 4 MiB 和 16 KiB。
+
+每个样本先按丰度总和转换为相对丰度。组成图按组展示平均相对丰度最高的至多 8 个物种，余下物种合计显示。α 多样性包含观测物种数和以自然对数计算的 Shannon 指数。β 多样性使用 Bray–Curtis 距离和 PCoA。图中轴占比以正惯量为分母，运行记录包含负惯量与正惯量之比。组间概览提供各组 α 多样性中位数以及组内、组间平均距离。样本相互独立且可交换时，可选全局单因素 PERMANOVA，每组至少 3 个样本，固定随机种子并置换 999 次。观测物种数受测序深度和检出阈值影响，PERMANOVA 结果也受组内离散度影响。 [Shannon 指数](https://scikit.bio/docs/latest/generated/skbio.diversity.alpha.shannon.html) · [Bray–Curtis 距离](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.distance.braycurtis.html) · [PERMANOVA](https://scikit.bio/docs/latest/generated/skbio.stats.distance.permanova.html)
+
+下载 `microbiome.zip` 可取得 HTML、PNG 与 SVG 组成和多样性图、逐样本 α 指标、Bray–Curtis 距离矩阵、PCoA 坐标、组间汇总及运行记录。计算主机使用 `.[expression,study]`。GitHub Actions 使用公开粪便微生物组数据复核统计结果，并实际通过浏览器上传、确认和下载。 [公开数据论文](https://pubmed.ncbi.nlm.nih.gov/42424147/)
+
+MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默认审阅连接可通过 `abundance_table` 和 `groups_table` 提供 CSV 或 TSV 文本，分别最多 512 KiB 和 16 KiB。样本相互独立且可交换时，可传 `permanova: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
+
 ## 通过其他智能体发起
 
 在计算主机上的同一虚拟环境中额外安装 `.[mcp]`。在支持标准输入输出 MCP 的客户端配置 `ssh` 为命令，参数使用 `-T`、计算主机的 SSH 别名和计算主机上 `bioagent-mcp` 的绝对路径。预先完成主机指纹和 SSH 认证，确保连接可以无交互启动。网页服务与 MCP 使用相同运行账户及作业目录。 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
