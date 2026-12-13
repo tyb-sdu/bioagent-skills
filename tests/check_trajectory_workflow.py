@@ -137,6 +137,8 @@ async def check_demo(store):
                 ("prepare_proteomics_differential", "proteomics-differential.zip",
                  {"model": "paired", "tested": 4, "insufficient_observations": 1, "zero_variance": 1}),
                 ("prepare_metabolomics_qc_demo", "metabolomics.zip", {"features": 4, "samples": 7, "pooled_qc": 4}),
+                ("prepare_metabolomics_differential", "metabolomics-differential.zip",
+                 {"features": 6, "samples": 8, "tested": 4, "up": 2, "down": 1, "heatmap_features": 4}),
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
@@ -334,6 +336,7 @@ def check_uploaded_counts(store, positive_effect):
             check_proteomics_upload(store, request)
             check_proteomics_differential_upload(store, request)
             check_metabolomics_upload(store, request)
+            check_metabolomics_differential_upload(store, request)
             check_methylation_upload(store, request)
             check_splicing_upload(store, request)
             check_atac_upload(store, request)
@@ -723,6 +726,82 @@ def check_proteomics_differential_upload(store, request):
         assert partial["n_complete_pairs"] == "3" and isclose(float(partial["p_value"]), expected.pvalue)
         assert isclose(float(partial["ci95_upper"]), expected.confidence_interval().high)
         assert rows["P_UP"]["direction"] == "up" and rows["P_DOWN"]["direction"] == "down"
+
+
+def check_metabolomics_differential_upload(store, request):
+    from math import isclose, log2
+
+    from mcp import Client
+    from scipy.stats import ttest_ind
+
+    from bioagent_skills import metabolomics, metabolomics_differential as workflow
+    from bioagent_skills.mcp_server import build_server
+
+    def encode(raw):
+        return base64.b64encode(raw).decode("ascii")
+
+    page = request("GET", "/").decode()
+    assert workflow.TITLE in page and 'id="result-heatmap"' in page
+    comparison = {"comparison": "treatment", "reference": "control"}
+    payload = {"workflow": workflow.WORKFLOW_ID, "request": "Compare two groups of peak areas",
+               "table": encode(workflow.DEMO), "groups": encode(workflow.DEMO_GROUPS), **comparison}
+    unknown = workflow.DEMO_GROUPS.replace(b"C4\tcontrol", b"Unknown\tcontrol")
+    request("POST", "/api/jobs", {**payload, "groups": encode(unknown)}, expected=(400,))
+    created = json.loads(request("POST", "/api/jobs", payload))
+    assert created["plan"]["contrast"]["excluded_columns"] == 2
+    path = f"/api/jobs/{created['id']}"
+    wait_for_completed(store, json.loads(request("POST", path + "/submit", {})))
+    rows = {row["feature_id"]: row for row in csv.DictReader(
+        request("GET", path + "/artifacts/" + workflow.RESULTS_CSV).decode().splitlines())}
+    expected = ttest_ind(list(map(log2, (845, 810, 820, 790))), list(map(log2, (100, 94, 105, 98))), equal_var=False)
+    assert isclose(float(rows["F_UP"]["p_value"]), expected.pvalue) and rows["F_UP"]["direction"] == "up"
+    assert rows["F_DOWN"]["direction"] == "down" and rows["F_PARTIAL"]["n_comparison_observed"] == "3"
+    assert rows["F_FEW"]["status"] == "insufficient_observations" and rows["F_FEW"]["fdr_bh"] == ""
+    assert rows["F_CONSTANT"]["status"] == "zero_variance"
+    for image in ("volcano.png", "heatmap.png"):
+        assert request("GET", path + "/artifacts/" + image).startswith(b"\x89PNG\r\n")
+    with ZipFile(BytesIO(request("GET", path + "/artifacts/" + workflow.OUTPUT_ZIP))) as archive:
+        assert archive.testzip() is None and {"volcano.svg", "heatmap.svg", "sample-design.csv"} <= set(archive.namelist())
+        record = json.loads(archive.read("run.json"))
+        assert record["summary"]["tested"] == record["summary"]["heatmap_features"] == 4
+        assert record["source_sha256"]["peaks"] == hashlib.sha256(workflow.DEMO).hexdigest()
+        reader = csv.DictReader(archive.read("heatmap.csv").decode().splitlines())
+        assert reader.fieldnames == ["feature_id", "C1", "C3", "C2", "C4", "T3", "T1", "T2", "T4"]
+        heatmap = {row.pop("feature_id"): row for row in reader}
+        assert len(heatmap) == 4 and heatmap["F_PARTIAL"]["T3"] == ""
+        assert isclose(sum(float(number) for number in heatmap["F_PARTIAL"].values() if number), 0, abs_tol=1e-12)
+
+    const = b"\n".join((workflow.DEMO.splitlines()[0], workflow.DEMO.splitlines()[-1])) + b"\n"
+    empty = json.loads(request("POST", "/api/jobs", {**payload, "table": encode(const)}))
+    empty_path = f"/api/jobs/{empty['id']}"
+    wait_for_completed(store, json.loads(request("POST", empty_path + "/submit", {})))
+    with ZipFile(BytesIO(request("GET", empty_path + "/artifacts/" + workflow.OUTPUT_ZIP))) as archive:
+        assert len(archive.read("heatmap.csv").splitlines()) == 1 and archive.read("heatmap.png").startswith(b"\x89PNG")
+
+    sample_names = workflow.DEMO.decode().splitlines()[0].split("\t")[1:]
+    sample_types = {"QC1": "pooled_qc", "Blank1": "blank"}
+    injections = "sample_id\tsample_type\tbatch\tinjection_order\n" + "".join(
+        f"{sample}\t{sample_types.get(sample, 'study')}\tB01\t{i}\n" for i, sample in enumerate(sample_names, 1))
+    qc = json.loads(request("POST", "/api/jobs", {"workflow": metabolomics.WORKFLOW_ID, "request": "Check QC",
+                                                 "table": encode(workflow.DEMO), "injections": encode(injections.encode())}))
+    wait_for_completed(store, json.loads(request("POST", f"/api/jobs/{qc['id']}/submit", {})))
+    args = {"source_job_id": qc["id"], "groups_tsv": workflow.DEMO_GROUPS.decode(), **comparison}
+
+    async def check_mcp():
+        async with Client(build_server(store, allow_teaching_submit=True)) as client:
+            assert (await client.call_tool("prepare_metabolomics_differential", args)).is_error
+        async with Client(build_server(store)) as client:
+            invalid = {**args, "groups_tsv": args["groups_tsv"] + "QC1\ttreatment\n"}
+            assert (await client.call_tool("prepare_metabolomics_differential", invalid)).is_error
+            child = (await client.call_tool("prepare_metabolomics_differential", args)).structured_content
+            assert child["status"] == "pending" and child["plan"]["source_job_id"] == qc["id"]
+            queued = json.loads(request("POST", f"/api/jobs/{child['id']}/submit", {}))
+            await asyncio.to_thread(wait_for_completed, store, queued)
+            result = (await client.call_tool("get_job", {"job_id": child["id"]})).structured_content
+            assert result["summary"]["samples"] == 8 and result["summary"]["tested"] == 4
+            assert {item["name"] for item in result["artifacts"]} == set(workflow.OUTPUTS)
+
+    asyncio.run(check_mcp())
 
 
 def check_vcf_overview_upload(store, request):

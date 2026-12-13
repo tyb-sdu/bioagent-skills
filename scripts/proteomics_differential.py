@@ -5,17 +5,16 @@ from collections import Counter
 from hashlib import sha256
 from html import escape
 from importlib.metadata import version
-from math import hypot, log10, sqrt
 import socket
-from statistics import mean, stdev
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from . import differential, proteomics
+    from . import differential, intensity_statistics, proteomics
     from .expression import ExpressionError
     from .public_source import write_record
 else:
     import differential
+    import intensity_statistics
     import proteomics
     from expression import ExpressionError
     from public_source import write_record
@@ -26,7 +25,7 @@ TITLE = "定量蛋白组差异丰度分析"
 DEFAULT_REQUEST = "演示配对蛋白组差异丰度分析"
 INPUT_NAME, GROUP_NAME = "protein.tsv", "protein-groups.tsv"
 OUTPUTS = ("report.html", "plot.png", "protein-differential.csv", "proteomics-differential.zip", "run.json")
-MIN_REPLICATES, ALPHA = 3, .05
+MIN_REPLICATES, ALPHA = intensity_statistics.MIN_REPLICATES, intensity_statistics.ALPHA
 SUMMARY_FIELDS = ("samples", "proteins", "tested", "insufficient_observations", "zero_variance", "up", "down")
 METHODS = {"welch": "Welch 双侧 t 检验", "paired": "配对双侧 t 检验"}
 LIMITATIONS = ("请提供已质控、尺度一致且适合样本间比较的蛋白强度。缺失值保留，分析基于观测强度。"
@@ -55,9 +54,7 @@ B2	treatment	D2
 B3	treatment	D3
 B4	treatment	D4
 """
-FIELDS = ("protein_id", "status", "n_comparison_observed", "n_reference_observed", "n_complete_pairs",
-          "mean_comparison_log2", "mean_reference_log2", "log2_fold_change", "ci95_lower", "ci95_upper",
-          "p_value", "fdr_bh", "direction")
+FIELDS = ("protein_id", *intensity_statistics.FIELDS)
 
 
 def describe_workflows():
@@ -120,65 +117,6 @@ def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=No
             "limitations": LIMITATIONS, "compute": "计算主机 CPU"}
 
 
-def _protein_row(protein, comparison, reference, paired):
-    import numpy as np
-    from scipy.stats import t
-
-    observed_a, observed_b = np.isfinite(comparison), np.isfinite(reference)
-    complete = observed_a & observed_b if paired else None
-    row = dict.fromkeys(FIELDS)
-    row.update(protein_id=protein, n_comparison_observed=int(observed_a.sum()),
-               n_reference_observed=int(observed_b.sum()), n_complete_pairs=int(complete.sum()) if paired else None)
-    a, b = comparison[complete if paired else observed_a].tolist(), reference[complete if paired else observed_b].tolist()
-    row.update(mean_comparison_log2=mean(a) if a else None, mean_reference_log2=mean(b) if b else None)
-    if min(len(a), len(b)) < MIN_REPLICATES:
-        return {**row, "status": "insufficient_observations"}
-    if paired:
-        differences = [x - y for x, y in zip(a, b)]
-        effect = mean(differences)
-        se = stdev(differences) / sqrt(len(a))
-        df = len(a) - 1
-    else:
-        effect = row["mean_comparison_log2"] - row["mean_reference_log2"]
-        sa, sb = stdev(a) / sqrt(len(a)), stdev(b) / sqrt(len(b))
-        se = hypot(sa, sb)
-        df = 1 / ((sa / se)**4 / (len(a) - 1) + (sb / se)**4 / (len(b) - 1)) if se else None
-    row["log2_fold_change"] = effect
-    if not se:
-        return {**row, "status": "zero_variance"}
-    half_width = float(t.ppf(.975, df)) * se
-    return {**row, "status": "tested", "ci95_lower": effect - half_width, "ci95_upper": effect + half_width,
-            "p_value": float(2 * t.sf(abs(effect / se), df))}
-
-
-def _plot(directory, tested):
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
-
-    figure = Figure(figsize=(7.8, 4.8), layout="constrained")
-    FigureCanvasAgg(figure)
-    ax = figure.subplots()
-    for direction, label, color in (("up", "Higher in comparison", "#a42350"),
-                                    ("down", "Lower in comparison", "#147d86"),
-                                    ("none", "FDR > 0.05 or zero effect", "#7d8992")):
-        points = [row for row in tested if row["direction"] == direction]
-        if points:
-            ax.scatter([row["log2_fold_change"] for row in points],
-                       [-log10(max(row["fdr_bh"], 1e-300)) for row in points],
-                       s=18, alpha=.65, color=color, label=label, linewidths=0)
-    if tested:
-        ax.axhline(-log10(ALPHA), color="#606a74", linestyle=":", linewidth=1)
-        ax.axvline(0, color="#606a74", linestyle=":", linewidth=1)
-        ax.legend(frameon=False, fontsize=8)
-    else:
-        ax.text(.5, .5, "No proteins met the testing criteria", ha="center", va="center", transform=ax.transAxes)
-    ax.set(xlabel="Log2 fold change (comparison − reference)", ylabel="−log10(BH-adjusted p-value)",
-           title="Protein differential abundance")
-    ax.grid(alpha=.17)
-    figure.savefig(directory / "plot.png", dpi=160)
-    figure.savefig(directory / "figure.svg")
-
-
 def _report(directory, record):
     summary, contrast = record["summary"], record["contrast"]
     chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
@@ -202,8 +140,6 @@ BH 校正后 FDR ≤ {ALPHA:.0%}，丰度较高 {summary["up"]} 个，丰度较�
 
 
 def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
-    from scipy.stats import false_discovery_control
-
     progress(10, "正在读取蛋白丰度及样本设计。")
     if mode == "demo":
         raw, groups = DEMO, DEMO_GROUPS
@@ -216,13 +152,9 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
     contrast, (a, b), metadata = _design(samples, groups, contrast["comparison"], contrast["reference"])
     paired = contrast["model"] == "paired"
     progress(30, "正在按蛋白比较两组的观测丰度。")
-    rows = [_protein_row(protein, cmp, ref, paired) for protein, cmp, ref in zip(proteins, values[:, a], values[:, b])]
-    tested = [row for row in rows if row["status"] == "tested"]
-    if tested:
-        for row, q in zip(tested, false_discovery_control([row["p_value"] for row in tested], method="bh")):
-            row["fdr_bh"] = float(q)
-            effect = row["log2_fold_change"]
-            row["direction"] = ("up" if effect > 0 else "down") if effect and q <= ALPHA else "none"
+    rows = [{"protein_id": protein, **intensity_statistics.compare_log2(cmp, ref, paired=paired)}
+            for protein, cmp, ref in zip(proteins, values[:, a], values[:, b])]
+    tested = intensity_statistics.adjust_p_values(rows)
     statuses = Counter(row["status"] for row in rows)
     directions = Counter(row["direction"] for row in tested)
     summary = {"samples": len(samples), "proteins": len(proteins), **{key: statuses[key] for key in SUMMARY_FIELDS[2:5]},
@@ -231,7 +163,8 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
     proteomics._csv(directory / OUTPUTS[2], FIELDS, ([row[key] for key in FIELDS] for row in rows))
     proteomics._csv(directory / "sample-design.csv", ("sample_id", "group", "pair_id"),
                     ((sample, item["group"], item.get("pair_id")) for sample, item in zip(samples, metadata)))
-    _plot(directory, tested)
+    intensity_statistics.save_volcano(tested, directory / "plot.png", directory / "figure.svg",
+                                     title="Protein differential abundance", empty_message="No proteins met the testing criteria")
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "scale": scale,
               "contrast": contrast, "summary": summary, "min_replicates": MIN_REPLICATES,
               "fdr_threshold": ALPHA, "zero_is_missing": scale == "linear", "imputation": False,

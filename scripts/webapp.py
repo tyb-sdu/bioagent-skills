@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, methylation, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, vcf_overview
+    from . import atac, metabolomics, metabolomics_differential, methylation, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -44,6 +44,7 @@ else:
     import proteomics
     import proteomics_differential
     import metabolomics
+    import metabolomics_differential
     import methylation
     import splicing
     import atac
@@ -86,6 +87,10 @@ ARTIFACT_TYPES = {
     "protein-differential.csv": "text/csv; charset=utf-8",
     "proteomics-differential.zip": "application/zip",
     "metabolomics.zip": "application/zip",
+    "metabolomics-differential.csv": "text/csv; charset=utf-8",
+    "metabolomics-differential.zip": "application/zip",
+    "volcano.png": "image/png",
+    "heatmap.png": "image/png",
     "methylation.zip": "application/zip",
     "splicing.zip": "application/zip",
     "scatac.zip": "application/zip",
@@ -325,6 +330,14 @@ class Handler(BaseHTTPRequestHandler):
                         raise RequestError(400, "请同时上传峰面积表和进样表。")
                     job_args.update(table=decode_upload(payload["table"], metabolomics.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["injections"], metabolomics.MAX_METADATA_BYTES))
+            elif workflow == metabolomics_differential.WORKFLOW_ID:
+                job_args["workflow_id"] = workflow
+                if set(payload) != {"request"}:
+                    if set(payload) != {"request", "table", "groups", "comparison", "reference"}:
+                        raise RequestError(400, "请上传峰面积表和样本分组 TSV，并填写比较组和参考组。")
+                    job_args.update(table=decode_upload(payload["table"], metabolomics.MAX_TABLE_BYTES),
+                                    groups=decode_upload(payload["groups"], metabolomics_differential.MAX_GROUP_BYTES),
+                                    comparison=payload["comparison"], reference=payload["reference"])
             elif workflow == methylation.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if set(payload) != {"request"}:

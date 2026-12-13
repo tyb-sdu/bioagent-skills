@@ -166,6 +166,16 @@ MCP 调用 `prepare_pathway_enrichment`，`analysis` 填 `ora` 或 `prerank`。`
 
 工作流按批次报告混合 QC 检出率和 RSD。至少有 3 针有效 QC 观测才计算 RSD，使用样本标准差除以均值，百分数保存在 `feature-qc.csv`。检出率低于 80% 或 RSD 高于 30% 的特征会被标记复核。这两个阈值用于初筛。进样顺序图提供每针检出率和混合 QC 整体 log₂ 偏移，每批的偏移使用相同的完整 QC 特征；QC 少于 3 针时继续输出覆盖统计。归档保留 HTML、CSV、可编辑 SVG 和运行记录。MCP 教学入口为 `prepare_metabolomics_qc_demo`。 [混合 QC 应用综述](https://www.nist.gov/publications/current-practices-lc-ms-untargeted-metabolomics-scoping-review-use-pooled-quality)
 
+## 非靶向代谢组两组差异分析
+
+在工作台选择「非靶向代谢组两组差异分析」。上传与峰面积质控同格式的线性峰面积 TSV（最多 4 MiB），以及含 `sample_id` 和 `group` 的分组 TSV（最多 16 KiB）。分组表只填写参加比较的研究样本，表外列排除。选择比较组和参考组，每组至少 3 个独立生物学样本。请使用已质控且适合样本间直接比较的峰面积。本流程的模型只包含分组。
+
+零、空白和 `NA` 按缺失处理。正值取 log₂，每个特征在两组各有至少 3 个观测时可进行双侧 Welch t 检验。结果表给出有效样本数、比较组相对参考组的 log₂ 倍数变化、95% 置信区间、p 值、BH 校正 p 值及检验状态。火山图突出 FDR ≤ 0.05 的特征。热图按校正 p 值及变化幅度排列最多 30 个受检特征，逐特征在观测值上计算 z 分数，灰格表示缺失。 [代谢组单变量分析方法](https://doi.org/10.3390/metabo2040775) · [代谢组可视化综述](https://pmc.ncbi.nlm.nih.gov/articles/PMC11610048/)
+
+下载 `metabolomics-differential.zip` 获取全量结果、PNG 与 SVG 图、热图数据、样本设计、报告和运行记录。计算主机使用 `.[expression,study]`。GitHub Actions 使用公开 MTBLS79 的同批次牛和羊样本，核对差异方向、Welch 检验和 BH 校正。 [MTBLS79 数据论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC4381748/)
+
+MCP 调用 `prepare_metabolomics_differential`。无参数可创建教学示例。默认审阅连接可以传入已完成的真实峰面积质控任务 `source_job_id`，以及 `groups_tsv`、`comparison` 和 `reference`。复用质控任务时，分组样本须来自其进样表中标为 `study` 的样本。用 `review_url` 在网页确认后运行，通过 `get_job` 获取摘要及下载链接。
+
 ## 人类定量蛋白组质控
 
 在工作台选择「人类定量蛋白组质控」。上传 UTF-8 蛋白丰度 TSV，最大 4 MiB，支持 2–32 个样本和至多 20,000 个蛋白条目、500,000 个表格数值。首列为唯一的 `protein_id`，后续列为样本编码。若来源是 MaxQuant，可从去除反向匹配、污染物和仅靠位点识别条目后的表中整理蛋白组编号及 LFQ 强度列。可选样本分组 TSV 含 `sample_id` 和 `group` 两列，上限 16 KiB。 [MaxQuant 蛋白组输入示例与方法](https://doi.org/10.1021/acs.jproteome.9b00496)

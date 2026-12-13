@@ -21,7 +21,9 @@ on:
       - 'scripts/spatial_regions.py'
       - 'scripts/proteomics.py'
       - 'scripts/proteomics_differential.py'
+      - 'scripts/intensity_statistics.py'
       - 'scripts/metabolomics.py'
+      - 'scripts/metabolomics_differential.py'
       - 'scripts/methylation.py'
       - 'scripts/splicing.py'
       - 'scripts/atac.py'
@@ -86,6 +88,13 @@ jobs:
         with:
           name: MTBLS79-metabolomics-qc
           path: ${{ runner.temp }}/metabolomics-benchmark
+          if-no-files-found: error
+      - name: Upload public metabolomics differential example
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MTBLS79-metabolomics-differential
+          path: ${{ runner.temp }}/metabolomics-differential-benchmark
           if-no-files-found: error
       - name: Check packaged entry points
         run: |

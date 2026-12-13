@@ -2,6 +2,7 @@
 
 import csv
 import json
+from math import isclose, log2
 import os
 from pathlib import Path
 import shutil
@@ -9,6 +10,7 @@ from statistics import mean, stdev
 import tempfile
 from zipfile import ZipFile
 
+from bioagent_skills import metabolomics_differential
 from bioagent_skills.metabolomics import WORKFLOW_ID
 from bioagent_skills.public_source import download
 
@@ -22,6 +24,65 @@ FILES = ("MTBLS79.csv", "MTBLS79_sampleList.csv")
 
 def tsv(rows):
     return ("\n".join("\t".join(row) for row in rows) + "\n").encode()
+
+
+def check_differential(store, qc_job_id, header, peaks, samples, output):
+    from scipy.stats import ttest_ind
+
+    classes = {"1": "cow", "2": "sheep"}
+    selected = {row["sample"]: classes[row["class"]] for row in samples
+                if row["batch"] == "1" and row["class"] in classes}
+    assert {name[:9] for name in selected} == {"batch01_C", "batch01_S"}
+    groups = tsv([["sample_id", "group"], *selected.items()])
+    job = store.create("Compare public MTBLS79 sheep and cow samples within batch 1",
+                       workflow_id=metabolomics_differential.WORKFLOW_ID, metabolomics_qc_parent=qc_job_id,
+                       groups=groups, comparison="sheep", reference="cow")
+    wait_for_completed(store, store.submit(job["id"]))
+    path = store.artifact(job["id"], metabolomics_differential.OUTPUT_ZIP)
+    with ZipFile(path) as archive:
+        assert archive.testzip() is None and {"volcano.png", "heatmap.png", "heatmap.csv"} <= set(archive.namelist())
+        record = json.loads(archive.read("run.json"))
+        contrast, summary = record["contrast"], record["summary"]
+        assert record["source_job_id"] == qc_job_id and summary["samples"] == len(selected)
+        assert contrast["excluded_columns"] == len(samples) - len(selected)
+        table = {row["feature_id"]: row for row in csv.DictReader(
+                 archive.read(metabolomics_differential.RESULTS_CSV).decode().splitlines())}
+        pvalues = {}
+        for feature, *signals in peaks:
+            observed = {"sheep": [], "cow": []}
+            for sample, area in zip(header[1:], signals):
+                if sample in selected and area.strip().upper() not in ("", "NA", "NAN") and float(area) > 0:
+                    observed[selected[sample]].append(log2(float(area)))
+            a, b = observed["sheep"], observed["cow"]
+            result = table[feature]
+            assert (int(result["n_comparison_observed"]), int(result["n_reference_observed"])) == (len(a), len(b))
+            if min(len(a), len(b)) < 3:
+                assert result["status"] == "insufficient_observations"
+            elif max(a) == min(a) and max(b) == min(b):
+                assert result["status"] == "zero_variance"
+            else:
+                reference = ttest_ind(a, b, equal_var=False)
+                assert result["status"] == "tested"
+                assert isclose(float(result["log2_fold_change"]), mean(a) - mean(b), abs_tol=1e-12)
+                assert isclose(float(result["p_value"]), reference.pvalue, rel_tol=1e-9)
+                pvalues[feature] = float(reference.pvalue)
+        assert summary["tested"] == len(pvalues) and summary["tested"] >= 40
+        q_value = 1.
+        for rank, feature in reversed(list(enumerate(sorted(pvalues, key=pvalues.get), 1))):
+            q_value = min(q_value, pvalues[feature] * len(pvalues) / rank)
+            assert isclose(float(table[feature]["fdr_bh"]), q_value, rel_tol=1e-9)
+        heatmap = list(csv.reader(archive.read("heatmap.csv").decode().splitlines()))
+        assert len(heatmap) == summary["heatmap_features"] + 1 == 31
+        assert len(heatmap[0][1:]) == len(selected) and set(heatmap[0][1:]) == set(selected)
+
+    output.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(path, output / path.name)
+    (output / "groups.tsv").write_bytes(groups)
+    (output / "source.json").write_text(json.dumps({"files": [f"{SOURCE}/{name}" for name in FILES],
+        "source_publication": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4381748/",
+        "preparation": "Compared cow and sheep extracts within the first batch. Excluded pooled QC and other batches.",
+        "contrast": contrast, "summary": summary}, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"differential": summary, "contrast": contrast}, sort_keys=True))
 
 
 def main(output):
@@ -56,6 +117,7 @@ def main(output):
             output.mkdir(parents=True, exist_ok=True)
             (output / "report.html").write_bytes(archive.read("report.html"))
         shutil.copyfile(archive_path, output / "metabolomics.zip")
+        check_differential(store, job["id"], header, peaks, samples, output.parent / "metabolomics-differential-benchmark")
     (output / "peaks.tsv").write_bytes(matrix)
     (output / "injections.tsv").write_bytes(metadata)
     (output / "source.json").write_text(json.dumps({"files": [f"{SOURCE}/{name}" for name in FILES],

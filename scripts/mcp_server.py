@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, methylation, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -22,6 +22,7 @@ else:
     import geo_import
     import geo_study
     import metabolomics
+    import metabolomics_differential
     import methylation
     import pathways
     import peak_annotation
@@ -169,6 +170,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
             expected = {"features": 4, "samples": 7, "batches": 1, "pooled_qc": 4}
             if record["summary"] == expected:
                 return {"compute_host": host, **expected}
+        if workflow_id == metabolomics_differential.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in metabolomics_differential.SUMMARY_FIELDS}
+            if (all(type(value) is int and 0 <= value <= metabolomics.MAX_FEATURES for value in counts.values())
+                    and 6 <= counts["samples"] <= metabolomics.MAX_SAMPLES
+                    and sum(counts[key] for key in metabolomics_differential.STATUSES) == counts["features"]
+                    and counts["up"] + counts["down"] <= counts["tested"]
+                    and counts["heatmap_features"] <= min(counts["tested"], metabolomics_differential.MAX_HEATMAP_FEATURES)):
+                return {"compute_host": host, "fdr_threshold": metabolomics_differential.ALPHA, **counts}
         if workflow_id == methylation.WORKFLOW_ID:
             expected = {"samples": 3, "probes": 4, "beta_observed": 11, "beta_usable": 8, "has_detection": True}
             if record["summary"] == expected:
@@ -247,6 +256,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_spatial_expression to reuse an uploaded spatial QC job. "
                          "Use prepare_spatial_region_comparison for annotated regions of an uploaded spatial QC job. "
                          "Use prepare_proteomics_differential to compare samples from an uploaded protein QC job. "
+                         "Use prepare_metabolomics_differential to compare two groups from an uploaded metabolomics QC job. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
@@ -367,6 +377,27 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_metabolomics_qc_demo() -> dict[str, Any]:
         """Prepare a synthetic peak area and injection order QC example. Upload real tables in the workbench."""
         return browser_job(store.create(metabolomics.DEFAULT_REQUEST, workflow_id=metabolomics.WORKFLOW_ID), port)
+
+    @server.tool(annotations=planning)
+    def prepare_metabolomics_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
+                                          comparison: str | None = None, reference: str | None = None) -> dict[str, Any]:
+        """Prepare a two-group demo or reuse a completed uploaded metabolomics peak QC job. Provide sample_id/group TSV for the two groups of study samples. Approve real plans in the browser."""
+        if source_job_id is None:
+            if any(value is not None for value in (groups_tsv, comparison, reference)):
+                raise ToolError("分析自带数据时请提供已完成的代谢组质控任务编号。")
+            return browser_job(store.create(metabolomics_differential.DEFAULT_REQUEST,
+                                            workflow_id=metabolomics_differential.WORKFLOW_ID), port)
+        if allow_teaching_submit:
+            raise ToolError("真实任务请使用默认审阅连接，或从网页上传峰面积和分组 TSV。")
+        if groups_tsv is None or len(groups_tsv) > metabolomics_differential.MAX_GROUP_BYTES:
+            raise ToolError("请提供最多 16 KiB 的样本分组 TSV。")
+        try:
+            job = store.create(metabolomics_differential.TITLE, workflow_id=metabolomics_differential.WORKFLOW_ID,
+                               groups=groups_tsv.encode("utf-8"), comparison=comparison, reference=reference,
+                               metabolomics_qc_parent=source_job_id)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
     def prepare_methylation_qc_demo() -> dict[str, Any]:
@@ -564,7 +595,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         if record["status"] == "completed" and (mode == "demo" or workflow in (
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
-                peak_annotation.WORKFLOW_ID)):
+                peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary
