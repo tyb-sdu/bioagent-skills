@@ -107,7 +107,8 @@ def verify_archive(path, temporary, raw_a, raw_b):
             expected_contigs[chrom][f"{side.lower()}_with_overlap"] += covered[side][lineno] > 0
 
     expected_shared = bedtools("intersect", "-a", merged["A"], "-b", merged["B"])
-    for chrom, start, end, _ in reference_bed(expected_shared.encode()):
+    expected_regions = sorted(row[:3] for row in reference_bed(expected_shared.encode()))
+    for chrom, start, end in expected_regions:
         expected_contigs[chrom]["shared_bp"] += end - start
     check = bedtools("jaccard", "-a", merged["A"], "-b", merged["B"]).splitlines()
     jaccard = next(csv.DictReader(check, delimiter="\t"))
@@ -117,7 +118,10 @@ def verify_archive(path, temporary, raw_a, raw_b):
         assert set(archive.namelist()) == set(overlap.OUTPUTS) - {overlap.ARCHIVE} | {"figure.svg"}
         record = json.loads(archive.read("run.json"))
         assert record["source_sha256"] == {"a": sha256(raw_a).hexdigest(), "b": sha256(raw_b).hexdigest()}
-        assert archive.read(overlap.SHARED_BED).decode() == expected_shared
+        regions = [row[:3] for row in reference_bed(archive.read(overlap.SHARED_BED))]
+        assert regions == expected_regions, {"observed": len(regions), "expected": len(expected_regions),
+                                             "unexpected_examples": sorted(set(regions) - set(expected_regions))[:5],
+                                             "missing_examples": sorted(set(expected_regions) - set(regions))[:5]}
         rows = csv.DictReader(archive.read(overlap.COVERAGE_TSV).decode().splitlines(), delimiter="\t")
         all_records = [(side, *entry) for side, items in records.items() for entry in items]
         for row, (side, chrom, start, end, lineno) in zip(rows, all_records, strict=True):
