@@ -258,6 +258,14 @@ MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默�
 
 MCP 调用 `prepare_multiomics_overview`。无参数可创建教学示例。默认审阅连接可以提供 `rna_table` 和 `protein_table` 两段 CSV 或 TSV 文本，每段最多 512 KiB。蛋白组未检出值编码为零时，可设置 `protein_zero_is_missing: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
 
+## 基因组区间交集与覆盖
+
+在工作台选择「基因组区间交集与覆盖」，上传 A、B 两份同一参考组装的 BED、narrowPeak、broadPeak 或对应的 gzip 文件。每份上传最多 8 MiB，解压最多 32 MiB，最多 200,000 条记录。前三列为染色体、0 基起点和半开终点，坐标最多 9 位。染色体名称精确匹配（例如 `chr1` 和 `1` 分开计），输入可未排序。按前三列所定义的完整区间比较，忽略链和其他列。 [BED 格式规范](https://samtools.github.io/hts-specs/BEDv1.pdf)
+
+相交至少 1 bp 即标记为重叠。逐区间表保留两侧的源文件行号、覆盖碱基数和覆盖比例。同一组内重叠的区间先合并再统计基因组覆盖，避免重复计算碱基。Jaccard 为交集碱基数除以并集碱基数。下载 `interval-overlap.zip` 可取得交集 BED、逐区间 TSV、逐染色体 CSV、覆盖图（PNG 和 SVG）、HTML 报告以及运行记录。计算主机使用 `.[plots]`。GitHub Actions 使用公开 GRCh38 区间集对照 BEDTools，并实测网页和 MCP。 [BEDTools 方法论文](https://pubmed.ncbi.nlm.nih.gov/20110278/) · [BEDTools 覆盖计算](https://bedtools.readthedocs.io/en/stable/content/tools/coverage.html)
+
+MCP 调用 `prepare_interval_overlap`。无参数可用教学数据。默认审阅连接可以提供 `bed_a` 和 `bed_b` 两段 UTF-8 BED 文本，每段最多 512 KiB。打开返回的 `review_url` 确认，再用 `get_job` 查看摘要和下载链接。
+
 ## 生存分析
 
 在工作台选择「生存分析」，上传 UTF-8 CSV 或 TSV 随访表和样本分组表，每表最多 2 MiB、20,000 行样本。随访表包含 `sample_id,time,event`，分组表包含 `sample_id,group`。每个独立研究个体一行，使用去标识的编号，同一个体在两张表使用相同编号。随访时长为 0 至 10^12 之间的数值，所有人使用相同起点和单位。事件列采用 1（事件已发生）和 0（右删失）。样本标识区分大小写。列顺序与行顺序可不同，额外列忽略。分组名称支持中文。

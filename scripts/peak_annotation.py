@@ -3,22 +3,20 @@
 import base64
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from contextlib import closing, nullcontext
+from contextlib import closing
 import csv
 from dataclasses import dataclass
-import gzip
 from hashlib import sha256
 from importlib.metadata import version
-from io import BytesIO
-import re
 import socket
 from zipfile import ZIP_DEFLATED, ZipFile
-from zlib import error as ZlibError
 
 if __package__:
+    from .bed_input import bed_records, decoded_lines
     from .plots import require_analysis_dependencies
     from .public_source import SourceError, download, write_record
 else:
+    from bed_input import bed_records, decoded_lines
     from plots import require_analysis_dependencies
     from public_source import SourceError, download, write_record
 
@@ -33,7 +31,7 @@ OUTPUTS = ("report.html", "plot.png", ANNOTATIONS, ARCHIVE, "run.json")
 MAX_UPLOAD_BYTES, MAX_MCP_BYTES = 8 * 1024 * 1024, 512 * 1024
 MAX_EXPANDED_BYTES = 32 * 1024 * 1024
 MAX_REFERENCE_BYTES, MAX_REFERENCE_EXPANDED = 12 * 1024 * 1024, 128 * 1024 * 1024
-MAX_LINE_BYTES, MAX_PEAKS = 128 * 1024, 200_000
+MAX_PEAKS = 200_000
 PROMOTER_BP = 2000
 REFERENCE = "UCSC GENCODE v47 Basic"
 REFERENCE_URL = "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/wgEncodeGencodeBasicV47.txt.gz"
@@ -56,9 +54,6 @@ DISTANCE_LABELS = ("0–2 kb", ">2–10 kb", ">10–50 kb", ">50 kb")
 SUMMARY_FIELDS = ("peaks", "annotated", *CLASSES)
 COLUMNS = ("peak_id", "chromosome", "start_0based", "end_exclusive", "annotation", "nearest_gene",
            "nearest_transcript", "tss_0based", "transcript_strand", "signed_distance_to_tss_bp")
-CONTIG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
-COORDINATE = re.compile(r"[0-9]{1,9}")
-GZIP_MAGIC = b"\x1f\x8b"
 DEMO = b"""track name=demo
 chr1\t7900\t8001\tpromoter_boundary
 chr1\t7900\t8000\toutside_promoter
@@ -107,23 +102,6 @@ def describe_workflows():
              "input_modes": ["demo", "peak-bed"], "description": "注释 GRCh38 的 ATAC-seq 和 ChIP-seq 峰并汇总峰类型。"}]
 
 
-def _lines(raw, label, limit):
-    source = BytesIO(raw)
-    stream = gzip.GzipFile(fileobj=source, mode="rb") if raw.startswith(GZIP_MAGIC) else nullcontext(source)
-    try:
-        consumed = 0
-        with source, stream as reader:
-            lineno = 0
-            while line := reader.readline(MAX_LINE_BYTES + 1):
-                lineno += 1
-                consumed += len(line)
-                if consumed > limit or len(line) > MAX_LINE_BYTES:
-                    raise PeakError(f"{label}展开后超过大小限制，或单行超过 128 KiB。")
-                yield lineno, line.decode("utf-8-sig" if lineno == 1 else "utf-8").rstrip("\r\n")
-    except (gzip.BadGzipFile, EOFError, ZlibError, UnicodeError) as error:
-        raise PeakError(f"{label}须为 UTF-8 文本或有效的 gzip 压缩文件。") from error
-
-
 def _chromosome(token):
     stem = token.upper().removeprefix("CHR")
     canonical = "chrM" if stem in ("MT", "M") else f"chr{stem}"
@@ -132,23 +110,14 @@ def _chromosome(token):
 
 def _peaks(raw):
     count = 0
-    with closing(_lines(raw, "峰文件", MAX_EXPANDED_BYTES)) as lines:
-        for lineno, line in lines:
-            clean = line.strip()
-            if not clean or clean.startswith("#") or clean.split(maxsplit=1)[0] in ("track", "browser"):
-                continue
-            fields = line.split("\t", 4) if "\t" in line else clean.split(maxsplit=4)
-            if (len(fields) < 3 or not CONTIG.fullmatch(fields[0])
-                    or any(not COORDINATE.fullmatch(field) for field in fields[1:3])):
-                raise PeakError(f"第 {lineno} 行须提供染色体、非负起点和终点。")
-            start, end = map(int, fields[1:3])
-            chrom = _chromosome(fields[0])
+    with closing(bed_records(raw, "峰文件", MAX_EXPANDED_BYTES, error=PeakError)) as peaks:
+        for lineno, contig, start, end, name in peaks:
+            chrom = _chromosome(contig)
             if not start < end <= CHROM_SIZES.get(chrom, 999_999_999):
                 raise PeakError(f"第 {lineno} 行的区间为空、倒置或超出 GRCh38 染色体边界。")
             count += 1
             if count > MAX_PEAKS:
                 raise PeakError("峰文件超过 200,000 条记录。请上传所需的区间子集。")
-            name = fields[3].strip() if len(fields) > 3 else ""
             if name and (len(name) > 160 or not name.isprintable()):
                 raise PeakError(f"第 {lineno} 行的峰名称须为最多 160 个可显示字符。")
             yield chrom, start, end, name if name and name != "." else f"peak_{count}"
@@ -173,7 +142,7 @@ def prepare_plan(request, *, upload=None):
 def _index_reference(raw):
     groups = defaultdict(list)
     try:
-        for _, line in _lines(raw, "转录本参考", MAX_REFERENCE_EXPANDED):
+        for _, line in decoded_lines(raw, "转录本参考", MAX_REFERENCE_EXPANDED, error=PeakError):
             fields = line.split("\t", 13)
             _, accession, chrom, strand, start, end = fields[:6]
             if chrom not in CHROM_SIZES:

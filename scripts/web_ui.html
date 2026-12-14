@@ -174,6 +174,7 @@
             <option value="human-spatial-region-comparison">空间转录组组织区域比较</option>
             <option value="human-vcf-overview">人类 VCF 变异概览</option>
             <option value="human-peak-annotation">人类表观组峰注释</option>
+            <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
           <fieldset class="fieldset">
             <legend>数据来源</legend>
@@ -420,6 +421,15 @@
               <input class="workflow" id="vcf-min-qual" type="text" maxlength="24" inputmode="decimal" autocomplete="off">
             </label>
           </div>
+          <div class="files" id="interval-files" hidden>
+            <label for="interval-a">区间文件 A（最多 8 MiB）
+              <input id="interval-a" type="file" accept=".bed,.bed.gz,.narrowPeak,.narrowPeak.gz,.broadPeak,.broadPeak.gz">
+            </label>
+            <label for="interval-b">区间文件 B（最多 8 MiB）
+              <input id="interval-b" type="file" accept=".bed,.bed.gz,.narrowPeak,.narrowPeak.gz,.broadPeak,.broadPeak.gz">
+            </label>
+            <p class="help">上传 BED、narrowPeak、broadPeak 或对应的 gzip。输入使用同一参考组装和染色体命名，前三列为染色体、起点和终点。</p>
+          </div>
           <div class="files" id="peak-file" hidden>
             <label for="peak-upload">GRCh38（hg38）峰文件（最多 8 MiB）
               <input id="peak-upload" type="file" accept=".bed,.bed.gz,.narrowPeak,.narrowPeak.gz,.broadPeak,.broadPeak.gz">
@@ -598,6 +608,7 @@
     const csrf = document.querySelector('meta[name=bioagent-csrf]').content;
     const computeHost = document.querySelector('meta[name=bioagent-compute-host]').content === 'true';
     const jobId = /^[0-9a-f]{32}$/;
+    const bedSuffix = /\.(?:bed|narrowpeak|broadpeak)(?:\.gz)?$/;
     const activeStates = ['queued', 'running', 'cancelling'];
     const statusLabels = {
       pending: '待确认', queued: '已排队', running: '运行中', cancelling: '正在取消',
@@ -646,6 +657,10 @@
       'vcf-overview.zip': 'VCF 变异概览结果包',
       'peak-annotations.tsv': '逐峰注释与最近基因',
       'peak-annotation.zip': '峰注释结果包',
+      'shared-regions.bed': '交集 BED',
+      'interval-coverage.tsv': '逐区间覆盖表',
+      'chromosome-overlap.csv': '逐染色体覆盖统计',
+      'interval-overlap.zip': '区间比较结果包',
       'cell-clusters.csv': '逐细胞聚类、注释和坐标',
       'cluster-markers.csv': '逐群标记基因',
     };
@@ -672,6 +687,7 @@
       'human-spatial-region-comparison': {demo: '演示逐切片汇总和供体配对区域比较', custom: '比较两个组织区域的表达', format: '使用带区域标签的 H5AD 和可选供体映射'},
       'human-vcf-overview': {demo: '演示 VCF 变异概览与样本缺失率', custom: '汇总并筛选人类 VCF 变异', format: '使用 VCF 或压缩 VCF'},
       'human-peak-annotation': {demo: '演示 ATAC-seq 与 ChIP-seq 峰注释', custom: '注释 GRCh38 峰区间', format: '使用 GRCh38 BED 或峰文件'},
+      'genomic-interval-overlap': {demo: '演示两组基因组区间的交集与覆盖', custom: '比较两组基因组区间', format: '使用两份 BED 或峰文件'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
       'geo-expression-import': {demo: '导入教学 GEO 表达矩阵', custom: '导入公开人类表达矩阵', format: '填写 GSE 编号'},
       'human-gene-annotation': {demo: '注释教学 Ensembl 基因列表', custom: '注释这份人类基因表', format: '使用基因编号 CSV 或 TSV'},
@@ -1072,6 +1088,7 @@
       byId('vcf-file').hidden = !custom || workflow !== 'human-vcf-overview';
       byId('vcf-options').hidden = workflow !== 'human-vcf-overview';
       byId('peak-file').hidden = !custom || workflow !== 'human-peak-annotation';
+      byId('interval-files').hidden = !custom || workflow !== 'genomic-interval-overlap';
       byId('pathways-options').hidden = workflow !== 'human-pathway-enrichment';
       byId('pathways-file').hidden = !custom;
       const ora = byId('pathways-method').value === 'ora';
@@ -1202,9 +1219,16 @@
             const suffix = file?.name.toLowerCase().match(/\.vcf(?:\.gz)?$/)?.[0];
             if (!suffix) throw new Error('请选择 .vcf 或 .vcf.gz 文件。');
             data.vcf = await readFile(file, suffix, 8);
+          } else if (workflow === 'genomic-interval-overlap') {
+            for (const side of ['a', 'b']) {
+              const file = byId(`interval-${side}`).files[0];
+              const suffix = file?.name.toLowerCase().match(bedSuffix)?.[0];
+              if (!suffix) throw new Error('请选择两份 BED、narrowPeak、broadPeak 或对应的 gzip 文件。');
+              data[`bed_${side}`] = await readFile(file, suffix, 8);
+            }
           } else if (workflow === 'human-peak-annotation') {
             const file = byId('peak-upload').files[0];
-            const suffix = file?.name.toLowerCase().match(/\.(?:bed|narrowpeak|broadpeak)(?:\.gz)?$/)?.[0];
+            const suffix = file?.name.toLowerCase().match(bedSuffix)?.[0];
             if (!suffix) throw new Error('请选择 BED、narrowPeak、broadPeak 或其 gzip 文件。');
             data.peaks = await readFile(file, suffix, 8);
           } else if (workflow === 'bulk-splicing-qc') {

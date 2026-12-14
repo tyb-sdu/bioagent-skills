@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -21,6 +21,7 @@ else:
     import gene_annotation
     import geo_import
     import geo_study
+    import interval_overlap
     import metabolomics
     import metabolomics_differential
     import methylation
@@ -163,6 +164,17 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and max(counts[key] for key in ("selected", "gt_records", "pass_records")) <= counts["variants"]
                     and counts["samples"] <= vcf_overview.MAX_SAMPLES):
                 return {"compute_host": host, **counts}
+        if workflow_id == interval_overlap.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in (*interval_overlap.COUNT_FIELDS, "contigs")}
+            if (all(type(value) is int and value >= 0 for value in counts.values())
+                    and 0 < counts["contigs"] <= counts["a_intervals"] + counts["b_intervals"]
+                    and all(0 <= counts[f"{side}_with_overlap"] <= counts[f"{side}_intervals"] <= interval_overlap.MAX_INTERVALS
+                            and counts[f"{side}_intervals"] > 0
+                            and 0 < counts[f"{side}_covered_bp"] <= interval_overlap.MAX_COORDINATE * counts[f"{side}_intervals"]
+                            for side in ("a", "b"))
+                    and counts["shared_bp"] <= min(counts["a_covered_bp"], counts["b_covered_bp"])
+                    and counts["union_bp"] == counts["a_covered_bp"] + counts["b_covered_bp"] - counts["shared_bp"]):
+                return {"compute_host": host, **counts, "jaccard": counts["shared_bp"] / counts["union_bp"]}
         if workflow_id == peak_annotation.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in peak_annotation.SUMMARY_FIELDS}
             if (all(type(value) is int and 0 <= value <= peak_annotation.MAX_PEAKS for value in counts.values())
@@ -297,6 +309,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_survival_analysis with right-censored follow-up and group tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
+                         "Use prepare_interval_overlap to compare BED intervals from the same reference assembly. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
     instructions += "Browser links need the configured SSH browser tunnel."
     server = MCPServer("BioAgent Skills", instructions=instructions)
@@ -640,6 +653,28 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_interval_overlap(bed_a: str | None = None, bed_b: str | None = None) -> dict[str, Any]:
+        """Compare two interval sets from the same reference assembly. Omit both inputs for a demo. The review connector accepts up to 512 KiB of UTF-8 BED text per file. Run the plan after browser approval."""
+        if (bed_a is None) != (bed_b is None):
+            raise ToolError("请同时提供区间文件 A 和 B。")
+        try:
+            if bed_a is None:
+                return browser_job(store.create(interval_overlap.DEFAULT_REQUEST, workflow_id=interval_overlap.WORKFLOW_ID), port)
+            if allow_teaching_submit:
+                raise ToolError("此连接器只接收教学任务。真实数据请从网页上传，或使用默认审阅连接。")
+            limit = interval_overlap.MAX_MCP_BYTES
+            message = "MCP 的 BED 文本上限为每份 512 KiB。较大的文件请在网页上传。"
+            if max(len(bed_a), len(bed_b)) > limit:
+                raise ToolError(message)
+            raw_a, raw_b = bed_a.encode("utf-8"), bed_b.encode("utf-8")
+            if max(len(raw_a), len(raw_b)) > limit:
+                raise ToolError(message)
+            job = store.create(interval_overlap.TITLE, workflow_id=interval_overlap.WORKFLOW_ID, bed_a=raw_a, bed_b=raw_b)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_peak_annotation(bed_text: str | None = None) -> dict[str, Any]:
         """Prepare annotation of human GRCh38 ATAC-seq or ChIP-seq peaks. Omit bed_text for the demo. Supply up to 512 KiB of BED text or use the workbench to upload a file. Approve uploaded analysis in the browser."""
         if bed_text is not None and allow_teaching_submit:
@@ -702,7 +737,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
-                multiomics.WORKFLOW_ID, survival.WORKFLOW_ID)):
+                multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

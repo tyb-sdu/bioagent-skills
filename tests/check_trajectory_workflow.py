@@ -145,6 +145,8 @@ async def check_demo(store):
                  {"matched_samples": 7, "shared_genes": 6, "co_varying_genes": 3, "opposite_genes": 1}),
                 ("prepare_survival_analysis", "survival.zip",
                  {"matched_samples": 12, "groups": 3, "events": 7, "censored": 5, "followup_only": 1, "groups_only": 1}),
+                ("prepare_interval_overlap", "interval-overlap.zip",
+                 {"a_intervals": 6, "b_intervals": 7, "a_with_overlap": 4, "b_with_overlap": 5, "shared_bp": 16, "union_bp": 49}),
                 ("prepare_methylation_qc_demo", "methylation.zip", {"probes": 4, "beta_observed": 11, "beta_usable": 8}),
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),

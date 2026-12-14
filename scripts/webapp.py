@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -50,6 +50,7 @@ else:
     import multiomics
     import splicing
     import atac
+    import interval_overlap
     import pathways
     import peak_annotation
     import pseudobulk
@@ -103,6 +104,10 @@ ARTIFACT_TYPES = {
     "km-estimates.csv": "text/csv; charset=utf-8",
     "log-rank.csv": "text/csv; charset=utf-8",
     "survival.zip": "application/zip",
+    "shared-regions.bed": "text/plain; charset=utf-8",
+    "interval-coverage.tsv": "text/tab-separated-values; charset=utf-8",
+    "chromosome-overlap.csv": "text/csv; charset=utf-8",
+    "interval-overlap.zip": "application/zip",
     "methylation.zip": "application/zip",
     "splicing.zip": "application/zip",
     "scatac.zip": "application/zip",
@@ -430,6 +435,13 @@ class Handler(BaseHTTPRequestHandler):
                 if "vcf" in payload:
                     job_args["vcf"] = decode_upload(payload["vcf"], vcf_overview.MAX_UPLOAD_BYTES)
                 job_args["vcf_options"] = payload.get("vcf_options")
+            elif workflow == interval_overlap.WORKFLOW_ID:
+                if set(payload) not in ({"request"}, {"request", "bed_a", "bed_b"}):
+                    raise RequestError(400, "请同时上传区间文件 A 和 B。")
+                job_args["workflow_id"] = workflow
+                if "bed_a" in payload:
+                    job_args.update(bed_a=decode_upload(payload["bed_a"], interval_overlap.MAX_UPLOAD_BYTES),
+                                    bed_b=decode_upload(payload["bed_b"], interval_overlap.MAX_UPLOAD_BYTES))
             elif workflow == peak_annotation.WORKFLOW_ID:
                 if set(payload) not in ({"request"}, {"request", "peaks"}):
                     raise RequestError(400, "请使用教学示例，或上传 GRCh38 峰文件。")
