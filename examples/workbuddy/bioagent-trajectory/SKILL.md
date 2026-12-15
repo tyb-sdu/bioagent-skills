@@ -22,6 +22,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_metabolomics_differential` 比较两组代谢组峰面积。默认审阅连接可引用已完成的真实峰面积质控任务，提供分组 TSV 与比较方向，再经网页确认。下载逐特征结果、火山图和热图。
 - 用 `prepare_microbiome_overview` 汇总微生物组组成、α 和 β 多样性。默认审阅连接可提交小型丰度和分组表，经网页确认后执行。样本相互独立且可交换时可选全局 PERMANOVA。
 - 用 `prepare_multiomics_overview` 按编号匹配转录组与蛋白组丰度表。默认审阅连接可提交两张小型基因级表，在网页确认后下载共同变化候选和联合报告。
+- 用 `prepare_gwas_overview` 读取人类 GWAS 汇总表，生成 Manhattan 图和 Q–Q 图。默认审阅连接支持表格文本和可选 P 值阈值，经网页确认后下载阈值内位点和报告。
 - 用 `prepare_interval_overlap` 比较同一参考组装的两组 BED 区间。默认审阅连接可从 BED 文本准备任务，经网页确认后获取交集 BED、逐区间覆盖率和 Jaccard。
 - 用 `prepare_survival_analysis` 生成 Kaplan–Meier 曲线及总体 log-rank 检验。默认审阅连接可传入随访表和分组表，在网页确认后通过 `get_job` 获取摘要和报告。
 - 用 `prepare_methylation_qc_demo` 演示人类 DNA 甲基化芯片的 β 值分布、缺失和检测筛查。真实数据在工作台上传已处理的 β 值 TSV，可附同一样本和探针的检测 p 值 TSV。

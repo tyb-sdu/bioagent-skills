@@ -258,6 +258,16 @@ MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默�
 
 MCP 调用 `prepare_multiomics_overview`。无参数可创建教学示例。默认审阅连接可以提供 `rna_table` 和 `protein_table` 两段 CSV 或 TSV 文本，每段最多 512 KiB。蛋白组未检出值编码为零时，可设置 `protein_zero_is_missing: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
 
+## 人类 GWAS 汇总结果概览
+
+在工作台选择「人类 GWAS 汇总结果概览」，上传一个性状、一套检验的人类 GWAS 汇总 CSV 或 TSV，支持 gzip。每份文件最多 16 MiB，解压最多 64 MiB，最多 500,000 行检验记录。表头使用 `chromosome`、`base_pair_location` 和 `p_value` 或 `neg_log_10_p_value`，`variant_id` 可选。也识别 `CHR`、`BP` 或 `POS`、`P`、`SNP` 或 `ID`。位置采用输入的 1 基坐标。染色体使用 1–22、X、Y 或 MT，可带 `chr` 前缀。数字 23、24 表示 X、Y。`chromosome` 列中的 25 采用 GWAS Catalog 约定表示 MT，`CHR` 或 `CHROM` 列中的 26 采用 PLINK 约定表示 MT。 [GWAS Catalog 汇总统计规范](https://www.ebi.ac.uk/gwas/docs/methods/summary-statistics/) · [PLINK 2.0 格式文档](https://www.cog-genomics.org/plink/2.0/formats)
+
+用同一份有效检验绘制 Manhattan 图和 Q–Q 图。Q–Q 参考分位点使用 R `ppoints` 的约定，应提供完整的未按 P 值筛选的检验集合。两种 P 值列都出现时使用负对数列。缺失 P 和原始 P = 0 的行单独计数。原始 P = 0 时可改用负对数列提供对应值，非常小的正 P（如 `1e-420`）可直接保留。默认用 P ≤ 5 × 10⁻⁸ 标出常见变异 GWAS 的参考阈值，可按研究调整。各行独立列入阈值内检验表，同一坐标可有多条记录。 [qqman 方法论文](https://joss.theoj.org/papers/10.21105/joss.00731) · [R ppoints](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/ppoints.html) · [GWAS 参考阈值研究](https://pmc.ncbi.nlm.nih.gov/articles/PMC4970684/)
+
+下载 `gwas-overview.zip` 可取得 PNG 和 SVG 图、逐染色体统计、阈值内位点 TSV、Q–Q 坐标、HTML 报告和运行记录。计算主机使用 `.[plots]`。GitHub Actions 用 qqman 公开模拟数据与 R 对照，并实测网页上传下载和 MCP stdio。
+
+MCP 调用 `prepare_gwas_overview`。省略 `summary_table` 时使用教学数据。默认审阅连接可传入最多 512 KiB 的 CSV 或 TSV 文本以及可选的 `p_threshold`。打开返回的 `review_url` 确认，再用 `get_job` 查询摘要和结果链接。
+
 ## 基因组区间交集与覆盖
 
 在工作台选择「基因组区间交集与覆盖」，上传 A、B 两份同一参考组装的 BED、narrowPeak、broadPeak 或对应的 gzip 文件。每份上传最多 8 MiB，解压最多 32 MiB，最多 200,000 条记录。前三列为染色体、0 基起点和半开终点，坐标最多 9 位。染色体名称精确匹配（例如 `chr1` 和 `1` 分开计），输入可未排序。按前三列所定义的完整区间比较，忽略链和其他列。 [BED 格式规范](https://samtools.github.io/hts-specs/BEDv1.pdf)

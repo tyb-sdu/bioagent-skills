@@ -12,13 +12,15 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .bed_input import bed_records, decoded_lines
+    from .bed_input import bed_records
     from .plots import require_analysis_dependencies
     from .public_source import SourceError, download, write_record
+    from .table_input import decoded_lines
 else:
-    from bed_input import bed_records, decoded_lines
+    from bed_input import bed_records
     from plots import require_analysis_dependencies
     from public_source import SourceError, download, write_record
+    from table_input import decoded_lines
 
 
 WORKFLOW_ID = "human-peak-annotation"

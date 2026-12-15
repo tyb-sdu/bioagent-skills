@@ -1,34 +1,16 @@
 """Bounded reads of genomic BED coordinates and their gzip containers."""
 
-from contextlib import closing, nullcontext
-import gzip
-from io import BytesIO
+from contextlib import closing
 import re
-from zlib import error as ZlibError
+
+if __package__:
+    from .table_input import decoded_lines
+else:
+    from table_input import decoded_lines
 
 
-MAX_LINE_BYTES = 128 * 1024
 CONTIG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 COORDINATE = re.compile(r"[0-9]{1,9}")
-GZIP_MAGIC = b"\x1f\x8b"
-
-
-def decoded_lines(raw, label, limit, *, error):
-    source = BytesIO(raw)
-    stream = gzip.GzipFile(fileobj=source, mode="rb") if raw.startswith(GZIP_MAGIC) else nullcontext(source)
-    try:
-        consumed = 0
-        with source, stream as reader:
-            lineno = 0
-            while line := reader.readline(MAX_LINE_BYTES + 1):
-                lineno += 1
-                consumed += len(line)
-                if consumed > limit or len(line) > MAX_LINE_BYTES:
-                    raise error(f"{label}展开后超过大小限制，或单行超过 128 KiB。")
-                encoding = "utf-8-sig" if lineno == 1 else "utf-8"
-                yield lineno, line.decode(encoding).rstrip("\r\n")
-    except (gzip.BadGzipFile, EOFError, ZlibError, UnicodeError) as exc:
-        raise error(f"{label}须为 UTF-8 文本或有效的 gzip 压缩文件。") from exc
 
 
 def bed_records(raw, label, expanded_limit, *, error):

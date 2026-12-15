@@ -173,6 +173,7 @@
             <option value="human-spatial-expression">空间基因表达与空间变异基因</option>
             <option value="human-spatial-region-comparison">空间转录组组织区域比较</option>
             <option value="human-vcf-overview">人类 VCF 变异概览</option>
+            <option value="human-gwas-overview">人类 GWAS 汇总结果概览</option>
             <option value="human-peak-annotation">人类表观组峰注释</option>
             <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
@@ -421,6 +422,17 @@
               <input class="workflow" id="vcf-min-qual" type="text" maxlength="24" inputmode="decimal" autocomplete="off">
             </label>
           </div>
+          <div class="files" id="gwas-file" hidden>
+            <label for="gwas-upload">GWAS 汇总表 CSV 或 TSV（最多 16 MiB，支持 gzip）
+              <input id="gwas-upload" type="file" accept=".csv,.tsv,.csv.gz,.tsv.gz">
+            </label>
+            <p class="help">提供染色体、1 基位置、P 值或 −log₁₀(P)，位点标识可选。Q–Q 图使用完整的未按 P 值筛选的结果表。</p>
+          </div>
+          <div class="files" id="gwas-options" hidden>
+            <label for="gwas-threshold">P 值参考阈值
+              <input class="workflow" id="gwas-threshold" type="text" value="5e-8" maxlength="32" autocomplete="off">
+            </label>
+          </div>
           <div class="files" id="interval-files" hidden>
             <label for="interval-a">区间文件 A（最多 8 MiB）
               <input id="interval-a" type="file" accept=".bed,.bed.gz,.narrowPeak,.narrowPeak.gz,.broadPeak,.broadPeak.gz">
@@ -661,6 +673,9 @@
       'interval-coverage.tsv': '逐区间覆盖表',
       'chromosome-overlap.csv': '逐染色体覆盖统计',
       'interval-overlap.zip': '区间比较结果包',
+      'gwas-hits.tsv': '阈值内位点',
+      'gwas-chromosomes.csv': '逐染色体统计',
+      'gwas-overview.zip': 'GWAS 结果包',
       'cell-clusters.csv': '逐细胞聚类、注释和坐标',
       'cluster-markers.csv': '逐群标记基因',
     };
@@ -686,6 +701,7 @@
       'human-spatial-expression': {demo: '演示逐切片空间表达和空间变异检验', custom: '绘制基因空间表达并筛查空间变异基因', format: '使用带空间坐标的人类原始计数 H5AD'},
       'human-spatial-region-comparison': {demo: '演示逐切片汇总和供体配对区域比较', custom: '比较两个组织区域的表达', format: '使用带区域标签的 H5AD 和可选供体映射'},
       'human-vcf-overview': {demo: '演示 VCF 变异概览与样本缺失率', custom: '汇总并筛选人类 VCF 变异', format: '使用 VCF 或压缩 VCF'},
+      'human-gwas-overview': {demo: '演示 GWAS Manhattan 图、Q–Q 图和位点筛选', custom: '可视化并汇总人类 GWAS 结果', format: '使用 GWAS 汇总结果 CSV 或 TSV'},
       'human-peak-annotation': {demo: '演示 ATAC-seq 与 ChIP-seq 峰注释', custom: '注释 GRCh38 峰区间', format: '使用 GRCh38 BED 或峰文件'},
       'genomic-interval-overlap': {demo: '演示两组基因组区间的交集与覆盖', custom: '比较两组基因组区间', format: '使用两份 BED 或峰文件'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
@@ -1089,6 +1105,8 @@
       byId('vcf-options').hidden = workflow !== 'human-vcf-overview';
       byId('peak-file').hidden = !custom || workflow !== 'human-peak-annotation';
       byId('interval-files').hidden = !custom || workflow !== 'genomic-interval-overlap';
+      byId('gwas-file').hidden = !custom || workflow !== 'human-gwas-overview';
+      byId('gwas-options').hidden = workflow !== 'human-gwas-overview';
       byId('pathways-options').hidden = workflow !== 'human-pathway-enrichment';
       byId('pathways-file').hidden = !custom;
       const ora = byId('pathways-method').value === 'ora';
@@ -1160,6 +1178,14 @@
           }
           data.vcf_options = {pass_only: byId('vcf-pass').checked, min_qual: minimum ? Number(minimum) : null};
         }
+        if (workflow === 'human-gwas-overview') {
+          const threshold = byId('gwas-threshold').value.trim();
+          if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(threshold)
+              || !(Number(threshold) > 0 && Number(threshold) <= 1)) {
+            throw new Error('P 值阈值须大于 0 且不超过 1。');
+          }
+          data.p_threshold = Number(threshold);
+        }
         if (form.elements.mode.value === 'custom') {
           if (workflow === 'trajectory-geometry') {
             const topology = byId('topology').files[0];
@@ -1219,6 +1245,11 @@
             const suffix = file?.name.toLowerCase().match(/\.vcf(?:\.gz)?$/)?.[0];
             if (!suffix) throw new Error('请选择 .vcf 或 .vcf.gz 文件。');
             data.vcf = await readFile(file, suffix, 8);
+          } else if (workflow === 'human-gwas-overview') {
+            const file = byId('gwas-upload').files[0];
+            const suffix = file?.name.toLowerCase().match(/\.(?:csv|tsv)(?:\.gz)?$/)?.[0];
+            if (!suffix) throw new Error('请选择 CSV、TSV 或其 gzip 文件。');
+            data.table = await readFile(file, suffix, 16);
           } else if (workflow === 'genomic-interval-overlap') {
             for (const side of ['a', 'b']) {
               const file = byId(`interval-${side}`).files[0];

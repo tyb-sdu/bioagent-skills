@@ -11,7 +11,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
+    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -21,6 +21,7 @@ else:
     import gene_annotation
     import geo_import
     import geo_study
+    import gwas
     import interval_overlap
     import metabolomics
     import metabolomics_differential
@@ -164,6 +165,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and max(counts[key] for key in ("selected", "gt_records", "pass_records")) <= counts["variants"]
                     and counts["samples"] <= vcf_overview.MAX_SAMPLES):
                 return {"compute_host": host, **counts}
+        if workflow_id == gwas.WORKFLOW_ID:
+            counts = {key: record["summary"][key] for key in gwas.SUMMARY_FIELDS}
+            threshold = record["p_threshold"]
+            if (all(type(value) is int and 0 <= value <= gwas.MAX_RECORDS for value in counts.values())
+                    and counts["rows"] == counts["tested"] + counts["missing_p"] + counts["zero_p"]
+                    and 1 <= counts["chromosomes"] <= min(counts["tested"], len(gwas.CHROMOSOMES))
+                    and counts["hits"] <= counts["tested"] and type(threshold) in (int, float) and 0 < threshold <= 1):
+                return {"compute_host": host, **counts, "p_threshold": threshold}
         if workflow_id == interval_overlap.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in (*interval_overlap.COUNT_FIELDS, "contigs")}
             if (all(type(value) is int and value >= 0 for value in counts.values())
@@ -308,6 +317,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_multiomics_overview with matched RNA and protein abundance tables. "
                          "Use prepare_survival_analysis with right-censored follow-up and group tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
+                         "Use prepare_gwas_overview to plot uploaded human GWAS summary statistics. "
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
                          "Use prepare_interval_overlap to compare BED intervals from the same reference assembly. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
@@ -653,6 +663,24 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_gwas_overview(summary_table: str | None = None, p_threshold: float | None = None) -> dict[str, Any]:
+        """Plot one human GWAS summary table. Omit it for a demo. The review connector accepts UTF-8 CSV/TSV text up to 512 KiB. The optional P threshold defaults to 5e-8. Confirm the plan in the browser."""
+        if summary_table is not None and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。真实数据请从网页上传，或使用默认审阅连接。")
+        message = "MCP 的 GWAS 汇总表上限为 512 KiB。较大的文件请在网页上传。"
+        if summary_table is not None and len(summary_table) > gwas.MAX_MCP_BYTES:
+            raise ToolError(message)
+        try:
+            raw = summary_table.encode("utf-8") if summary_table is not None else None
+            if raw is not None and len(raw) > gwas.MAX_MCP_BYTES:
+                raise ToolError(message)
+            job = store.create(gwas.DEFAULT_REQUEST if raw is None else gwas.TITLE, workflow_id=gwas.WORKFLOW_ID,
+                               table=raw, gwas_threshold=p_threshold)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_interval_overlap(bed_a: str | None = None, bed_b: str | None = None) -> dict[str, Any]:
         """Compare two interval sets from the same reference assembly. Omit both inputs for a demo. The review connector accepts up to 512 KiB of UTF-8 BED text per file. Run the plan after browser approval."""
         if (bed_a is None) != (bed_b is None):
@@ -737,7 +765,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
-                multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID)):
+                multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

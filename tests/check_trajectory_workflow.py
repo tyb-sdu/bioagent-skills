@@ -151,6 +151,8 @@ async def check_demo(store):
                 ("prepare_splicing_qc_demo", "splicing.zip", {"events": 5, "usable_psi": 17, "low_support_psi": 2}),
                 ("prepare_scatac_qc_demo", "scatac.zip", {"cells": 8, "pass": 3, "fail": 3, "unavailable": 2}),
                 ("prepare_vcf_overview", "vcf-overview.zip", {"records": 9, "variants": 6, "selected": 6, "gt_records": 5}),
+                ("prepare_gwas_overview", "gwas-overview.zip",
+                 {"rows": 9, "tested": 7, "missing_p": 1, "zero_p": 1, "hits": 3, "chromosomes": 4}),
                 ("prepare_peak_annotation", "peak-annotation.zip",
                  {"peaks": 9, "annotated": 8, "promoter": 4, "gene_body": 1, "intergenic": 3, "unannotated": 1}),
                 ("prepare_singlecell_clustering", "cell-clustering.zip", {"cells": 240, "retained": 239}),

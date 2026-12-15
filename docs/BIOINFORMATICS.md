@@ -26,6 +26,7 @@
 | 人类单细胞 ATAC-seq 质控 | 网页生成片段数、FRiP 和可用的 TSS 富集报告，并按用户选定的阈值标记细胞。WorkBuddy 可演示。 | Cell Ranger ATAC singlecell.csv，或标准逐细胞质控 CSV/TSV |
 | 人类 GO（BP、MF、CC）和 Reactome 富集、预排序 GSEA | 独立网页工作流支持上传分析。默认 MCP 连接可以从表格文本创建待确认计划。GEO 原始计数复现继续输出原有 ORA 报告。 | 人类全量差异表达表，或基因排名 CSV、TSV、RNK |
 | 人类 VCF 变异概览 | 网页统计染色体、变异类型和样本基因型缺失率，输出按 PASS 或 QUAL 筛选的变异表。MCP 可演示或准备小型公开 VCF 的分析。 | 人类 `.vcf` 或 `.vcf.gz` |
+| 人类 GWAS 汇总结果概览 | 网页和 MCP 输出 Manhattan 图、Q–Q 图、阈值内位点表与报告。 | 一个性状的 GWAS 汇总 CSV 或 TSV |
 | 人类 ATAC-seq 和 ChIP-seq 峰注释 | 网页输出启动子、基因体及基因间分类、最近 TSS 和基因名。MCP 可准备教学或小型 BED 任务。 | GRCh38 BED、narrowPeak、broadPeak 或相应 gzip 文件 |
 | 基因组区间交集与覆盖 | 网页和 MCP 输出交集 BED、两侧逐区间覆盖率、Jaccard 和对比图。 | 同一参考组装的两份 BED 或峰文件 |
 | 微生物组组成与多样性分析 | 网页和 MCP 输出组成图、α 多样性、Bray–Curtis 距离及 PCoA、组间概览，可选全局 PERMANOVA。 | 同一分类层级的丰度表和样本分组 CSV 或 TSV |

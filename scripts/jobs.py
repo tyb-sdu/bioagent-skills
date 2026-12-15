@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, differential, expression, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -29,6 +29,7 @@ else:
     import gene_annotation
     import geo_import
     import geo_study
+    import gwas
     import interval_overlap
     import metabolomics
     import metabolomics_differential
@@ -57,7 +58,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -158,7 +159,8 @@ class JobStore:
                metabolomics_qc_parent: str | None = None, microbiome_permanova: bool | None = None,
                rna_table: bytes | None = None, protein_table: bytes | None = None,
                multiomics_protein_zero_is_missing: bool | None = None,
-               bed_a: bytes | None = None, bed_b: bytes | None = None) -> dict:
+               bed_a: bytes | None = None, bed_b: bytes | None = None,
+               gwas_threshold: float | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -174,7 +176,8 @@ class JobStore:
                                     metabolomics_differential, microbiome, splicing, pseudobulk, survival) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
         if (workflow not in (plots, gene_annotation, proteomics, proteomics_differential, metabolomics,
-                             metabolomics_differential, methylation, microbiome, splicing, atac, pathways, survival) and table is not None):
+                             metabolomics_differential, methylation, microbiome, splicing, atac, pathways, survival, gwas)
+                and table is not None):
             raise JobError("此流程不接收通用表格。")
         if (workflow is not plots and plot_options is not None
                 or workflow is not geo_import and geo_options is not None
@@ -195,6 +198,7 @@ class JobStore:
                 or workflow is not atac and atac_options is not None
                 or workflow is not peak_annotation and peaks is not None
                 or workflow is not interval_overlap and (bed_a is not None or bed_b is not None)
+                or workflow is not gwas and gwas_threshold is not None
                 or workflow is not vcf_overview and (vcf is not None or vcf_options is not None)
                 or workflow is not pathways and pathway_options is not None
                 or workflow is not singlecell_cluster and (clustering_options is not None or marker_panel is not None
@@ -306,6 +310,10 @@ class JobStore:
                 plan = workflow.prepare_plan(request, upload=vcf, options=vcf_options)
                 if vcf is not None:
                     uploads[workflow.INPUT_NAME] = vcf
+            elif workflow is gwas:
+                plan = workflow.prepare_plan(request, table=table, p_threshold=gwas_threshold)
+                if table is not None:
+                    uploads = {workflow.INPUT_NAME: table}
             elif workflow is interval_overlap:
                 plan = workflow.prepare_plan(request, bed_a=bed_a, bed_b=bed_b)
                 if bed_a is not None:
@@ -675,6 +683,8 @@ class JobStore:
             progress(1, "正在读取分析输入。")
             if workflow is differential:
                 artifacts = workflow.run_analysis(directory, mode, progress, contrast=plan["contrast"])
+            elif workflow is gwas:
+                artifacts = workflow.run_analysis(directory, mode, progress, p_threshold=plan["p_threshold"])
             elif workflow is plots:
                 artifacts = workflow.run_analysis(directory, mode, progress, spec=plan["plot"])
             elif workflow is geo_import:
@@ -733,7 +743,8 @@ class JobStore:
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
                 singlecell.SingleCellError, metabolomics.MetabolomicsError, methylation.MethylationError,
                 splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, peak_annotation.PeakError, microbiome.MicrobiomeError,
-                multiomics.MultiomicsError, survival.SurvivalError, interval_overlap.IntervalError, SourceError, JobError) as error:
+                multiomics.MultiomicsError, survival.SurvivalError, interval_overlap.IntervalError, gwas.GwasError,
+                SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)
