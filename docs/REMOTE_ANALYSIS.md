@@ -272,9 +272,9 @@ MCP 调用 `prepare_gwas_overview`。省略 `summary_table` 时使用教学数�
 
 在工作台选择「人类拷贝数变异分段概览」，上传已有的 log₂ 归一化拷贝数分段 SEG、CSV 或 TSV。也支持同格式的 TXT 和 gzip 文件。每份上传最多 16 MiB，解压最多 64 MiB，最多 1,000 个样本和 200,000 个分段。表头使用 `sample_id,chromosome,start,end,segment_mean`，兼容 cBioPortal 的 `ID,chrom,loc.start,loc.end,seg.mean` 和 GDC 的 `GDC Aliquot,Chromosome,Start,End,Segment_Mean`。样本编号使用字母和数字开头，支持点、下划线、短横线和冒号。 [GDC 拷贝数分段说明](https://docs.gdc.cancer.gov/Data/Bioinformatics_Pipelines/CNV_Pipeline/) · [cBioPortal SEG 格式](https://docs.cbioportal.org/file-formats/#segmented-data)
 
-所有分段使用同一人类参考组装，坐标为 1 基闭区间，包含终点。允许无序输入，同一样本在同一染色体内的分段须互不重叠。染色体支持 1–22、X、Y、MT，可加 `chr` 前缀。采用对称 log₂ 阈值，默认 0.20。达到正阈值的是增益，达到负阈值的是缺失，其余为中性。 [IGV SEG 说明](https://igv.org/doc/desktop/FileFormats/DataTracks/#seg) · [CINmetrics 方法论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC10143595/)
+所有分段使用同一人类参考组装，坐标为 1 基闭区间，包含终点。允许无序输入。同一样本同一染色体的相邻分段共用一个端点时，该碱基计入前段。导出表保留原始和有效起点。超过一个碱基的重叠或全段被覆盖时，系统提示检查相应行。染色体支持 1–22、X、Y、MT，可加 `chr` 前缀。采用对称 log₂ 阈值，默认 0.20。达到正阈值的是增益，达到负阈值的是缺失，其余为中性。 [IGV SEG 说明](https://igv.org/doc/desktop/FileFormats/DataTracks/#seg) · [CINmetrics 方法论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC10143595/)
 
-分段长度按终点减起点加 1。各样本以自己实际覆盖的碱基数为分母，逐染色体统计以该染色体在所有样本中的覆盖碱基数加总为分母。下载 `cnv-overview.zip` 可取得逐分段分类、逐样本与逐染色体统计、PNG 和 SVG 覆盖图、HTML 报告以及运行记录。计算主机使用 `.[plots]`。GitHub Actions 实测网页与 MCP，并用 R 对照公开 TCGA 分段。 [TCGA-ACC 公开研究](https://gdc.cancer.gov/about-data/publications/acc_2016)
+分段长度按终点减有效起点加 1。各样本以自己实际覆盖的碱基数为分母，逐染色体统计以该染色体在所有样本中的覆盖碱基数加总为分母。下载 `cnv-overview.zip` 可取得逐分段分类、逐样本与逐染色体统计、PNG 和 SVG 覆盖图、HTML 报告以及运行记录。计算主机使用 `.[plots]`。GitHub Actions 实测网页与 MCP，并用 R 对照公开 TCGA 分段。 [TCGA-ACC 公开研究](https://gdc.cancer.gov/about-data/publications/acc_2016)
 
 MCP 调用 `prepare_cnv_overview`。省略 `segment_table` 时用教学数据，默认审阅连接支持最多 512 KiB 的 SEG、CSV 或 TSV 文本和可选的 `threshold`。打开 `review_url` 确认后，用 `get_job` 查看摘要及下载链接。
 

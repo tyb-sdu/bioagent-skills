@@ -45,7 +45,8 @@ COLUMN_ALIASES = {
 }
 STATES = ("gain", "neutral", "loss")
 BP_FIELDS = ("covered_bp", "gain_bp", "neutral_bp", "loss_bp")
-SUMMARY_INTS = ("samples", "chromosomes", "segments", *(f"{state}_segments" for state in STATES), *BP_FIELDS)
+SUMMARY_INTS = ("samples", "chromosomes", "segments", "shared_boundaries",
+                *(f"{state}_segments" for state in STATES), *BP_FIELDS)
 SOURCES = {
     "NCI GDC · copy number variation analysis": "https://docs.gdc.cancer.gov/Data/Bioinformatics_Pipelines/CNV_Pipeline/",
     "cBioPortal · segmented data format": "https://docs.cbioportal.org/file-formats/#segmented-data",
@@ -53,7 +54,7 @@ SOURCES = {
     "Oza et al. · CINmetrics": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10143595/",
 }
 METHOD = "按分段的 log₂ 比值划分增益、中性和缺失，按样本与染色体计算覆盖碱基数和各类比例。"
-LIMITS = ("输入使用同一人类参考组装、1 基闭区间和已经归一化的 log₂ 比值。同一样本在同一染色体上的分段须互不重叠。"
+LIMITS = ("输入使用同一人类参考组装、1 基闭区间和已经归一化的 log₂ 比值。相邻分段共用一个端点时，该碱基计入前段。"
           "碱基比例使用实际分段覆盖范围。")
 DEMO = b"""sample_id\tchromosome\tstart\tend\tsegment_mean
 Demo-A\tchr2\t10000001\t18000000\t-0.50
@@ -190,24 +191,29 @@ def _measure(directory, segments, threshold):
     by_sample, by_chr, samples_in_chromosome, counts = defaultdict(Burden), defaultdict(Burden), Counter(), Counter()
     pooled = Burden()
     previous = None
+    shared_boundaries = 0
     with (directory / SEGMENTS).open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(("sample_id", "chromosome", "start_1based", "end_inclusive", "segment_mean",
-                         "length_bp", "state", "source_line"))
+                         "counted_start_1based", "length_bp", "state", "source_line"))
         for row in segments:
-            same_group = previous and (row.sample, row.chromosome) == (previous.sample, previous.chromosome)
+            same_group = previous is not None and (row.sample, row.chromosome) == (previous.sample, previous.chromosome)
+            counted_start = row.start
             if same_group and row.start <= previous.end:
-                raise CnvError(f"分段表第 {previous.line} 行和第 {row.line} 行属于同一样本及染色体，坐标存在重叠。")
+                if row.start < previous.end or row.start == row.end:
+                    raise CnvError(f"分段表第 {previous.line} 行和第 {row.line} 行属于同一样本及染色体，坐标存在重叠。")
+                counted_start += 1
+                shared_boundaries += 1
             if not same_group:
                 samples_in_chromosome[row.chromosome] += 1
             previous = row
             state = "gain" if row.mean >= threshold else "loss" if row.mean <= -threshold else "neutral"
-            length = row.end - row.start + 1
+            length = row.end - counted_start + 1
             counts[state] += 1
             by_sample[row.sample].add(state, length)
             by_chr[row.chromosome].add(state, length)
             pooled.add(state, length)
-            writer.writerow((row.sample, row.chromosome, row.start, row.end, row.mean, length, state, row.line))
+            writer.writerow((row.sample, row.chromosome, row.start, row.end, row.mean, counted_start, length, state, row.line))
 
     samples = sorted(by_sample.items(), key=lambda item: (-item[1].altered_fraction, item[0]))
     chromosomes = [(chrom, by_chr[chrom]) for chrom in CHROMOSOMES if chrom in by_chr]
@@ -220,7 +226,7 @@ def _measure(directory, segments, threshold):
         writer.writerow(("chromosome", "samples_with_coverage", *BURDEN_FIELDS))
         writer.writerows((chrom, samples_in_chromosome[chrom], *burden.values()) for chrom, burden in chromosomes)
     summary = {"samples": len(samples), "chromosomes": len(chromosomes), "segments": len(segments),
-               **{f"{state}_segments": counts[state] for state in STATES},
+               "shared_boundaries": shared_boundaries, **{f"{state}_segments": counts[state] for state in STATES},
                **{field: getattr(pooled, field) for field in BP_FIELDS}, "altered_fraction": pooled.altered_fraction}
     return summary, samples, chromosomes
 
@@ -286,7 +292,8 @@ img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:
 <img alt="逐样本和逐染色体的拷贝数增益与缺失覆盖比例" src="data:image/png;base64,{png}">
 <table><caption>按增益与缺失占比排列的样本（最多 12 个）</caption><thead>
 <tr><th>样本</th><th>覆盖 bp</th><th>增益 bp</th><th>缺失 bp</th><th>增益与缺失占比</th></tr></thead><tbody>{rows}</tbody></table>
-<p>log₂ 比值 ≥ {threshold:g} 为增益，≤ −{threshold:g} 为缺失，其余为中性。每段长度为终点减起点加 1。
+<p>log₂ 比值 ≥ {threshold:g} 为增益，≤ −{threshold:g} 为缺失，其余为中性。每段长度为终点减有效起点加 1。
+发现 {summary["shared_boundaries"]:,} 个相邻分段共用的端点，这些碱基计入前段。
 样本以自己的覆盖碱基数为分母。逐染色体比例汇总该染色体在各样本中的覆盖碱基，各样本的碱基分别计数。</p>
 <p>{references}</p></html>''', encoding="utf-8")
 

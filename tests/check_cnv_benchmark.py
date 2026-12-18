@@ -26,7 +26,7 @@ SOURCE = ("https://media.githubusercontent.com/media/cBioPortal/datahub/"
 DIGEST = "543b0fa30f423a770df8f861fdce086f35c6fc0697e854c4fb2ea1aa75e58ec2"
 STUDY = "https://www.cbioportal.org/study/summary?id=acc_tcga_pan_can_atlas_2018"
 MCP_CSV = """chromosome,start,end,gdc aliquot,log2_ratio
-chr1,9,10,Example-A,0.25
+chr1,8,10,Example-A,0.25
 chr1,1,1,Example-A,0.24
 chr1,2,8,Example-A,-0.25
 1,9,12,Example-B,-0.1
@@ -41,12 +41,23 @@ chromosome <- sub("^chr", "", x$chrom, ignore.case = TRUE)
 chromosome[chromosome == "23"] <- "X"
 chromosome[chromosome == "24"] <- "Y"
 chromosome[chromosome %in% c("M", "26")] <- "MT"
-lengths <- x$loc.end - x$loc.start + 1
+ord <- order(x$ID, chromosome, x$loc.start, x$loc.end, seq_len(nrow(x)))
+left <- ord[-length(ord)]
+right <- ord[-1L]
+same <- x$ID[left] == x$ID[right] & chromosome[left] == chromosome[right]
+overlaps <- same & x$loc.end[left] >= x$loc.start[right]
+boundaries <- overlaps & x$loc.end[left] == x$loc.start[right] & x$loc.end[right] > x$loc.start[right]
+cat("Single-base boundaries:", sum(boundaries), "other overlaps:", sum(overlaps & !boundaries), "\n")
+stopifnot(all(overlaps == boundaries))
+start <- x$loc.start
+start[right[boundaries]] <- start[right[boundaries]] + 1L
+lengths <- x$loc.end - start + 1L
 gain <- x$seg.mean >= 0.30
 loss <- x$seg.mean <= -0.30
 write.csv(data.frame(source_line = seq_len(nrow(x)) + 1L, sample_id = x$ID, chromosome = chromosome,
                      start_1based = x$loc.start, end_inclusive = x$loc.end, segment_mean = x$seg.mean,
-                     length_bp = lengths, state = ifelse(gain, "gain", ifelse(loss, "loss", "neutral"))),
+                     counted_start_1based = start, length_bp = lengths,
+                     state = ifelse(gain, "gain", ifelse(loss, "loss", "neutral"))),
           "segments.csv", row.names = FALSE)
 columns <- data.frame(segments = 1L, covered_bp = lengths, gain_bp = ifelse(gain, lengths, 0),
                       loss_bp = ifelse(loss, lengths, 0), neutral_bp = ifelse(!(loss | gain), lengths, 0))
@@ -92,7 +103,7 @@ def check_entry_points(store, upload, output):
         values = done["summary"]
         assert values["threshold"] == .25 and (values["samples"], values["segments"], values["covered_bp"]) == (2, 5, 15)
         assert (values["gain_bp"], values["loss_bp"], values["neutral_bp"]) == (3, 7, 5)
-        assert isclose(values["altered_fraction"], 10 / 15)
+        assert values["shared_boundaries"] == 1 and isclose(values["altered_fraction"], 10 / 15)
 
 
 def archive_rows(archive, name, delimiter=","):
@@ -112,6 +123,7 @@ def verify_public(path, reference, upload):
         assert record["source_sha256"] == sha256(upload).hexdigest()
         assert record["coordinate_system"] == "1-based inclusive" and record["threshold"] == .3
         rows = archive_rows(archive, cnv.SEGMENTS, "\t")
+        assert record["summary"]["shared_boundaries"] == sum(row["counted_start_1based"] != row["start_1based"] for row in rows)
         expected = from_r(reference / "segments.csv", "source_line")
         assert len(rows) == len(expected)
         for row in rows:
@@ -144,7 +156,7 @@ def verify_edge_cases(store, demo):
         rows = {row["source_line"]: row for row in archive_rows(archive, cnv.SEGMENTS, "\t")}
         assert rows["3"]["length_bp"] == "1" and rows["3"]["state"] == "neutral"
         assert rows["4"]["length_bp"] == "7" and rows["4"]["state"] == "loss"
-        assert rows["2"]["length_bp"] == "2" and rows["2"]["state"] == "gain"
+        assert rows["2"]["counted_start_1based"] == "9" and rows["2"]["length_bp"] == "2" and rows["2"]["state"] == "gain"
     for raw, threshold, message in (
         (b"ID,chrom,loc.start,loc.end\n", None, "segment_mean"),
         (cnv.DEMO, 0, "阈值"),
@@ -158,7 +170,7 @@ def verify_edge_cases(store, demo):
             raise AssertionError(f"Invalid input accepted: {message}")
 
     template = b"ID,chrom,loc.start,loc.end,seg.mean\nA,1,1,10,0.4\n"
-    for raw, error in ((template + b"A,chr1,10,20,-0.4\n", "重叠"), (template + b"B,chr2,0,9,0\n", "1 基闭区间")):
+    for raw, error in ((template + b"A,chr1,9,20,-0.4\n", "重叠"), (template + b"B,chr2,0,9,0\n", "1 基闭区间")):
         planned = store.create(cnv.TITLE, workflow_id=cnv.WORKFLOW_ID, table=raw)
         store.submit(planned["id"])
         assert store.worker_exited[planned["id"]].wait(45)

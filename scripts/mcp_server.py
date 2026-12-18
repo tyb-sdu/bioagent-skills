@@ -173,6 +173,7 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and 1 <= values["segments"] <= cnv.MAX_SEGMENTS
                     and 1 <= values["samples"] <= min(cnv.MAX_SAMPLES, values["segments"])
                     and 1 <= values["chromosomes"] <= min(len(cnv.CHROMOSOMES), values["segments"])
+                    and values["shared_boundaries"] < values["segments"]
                     and 0 < values["covered_bp"] <= cnv.MAX_COORDINATE * values["segments"]
                     and values["segments"] == sum(values[f"{state}_segments"] for state in cnv.STATES)
                     and values["covered_bp"] == sum(values[f"{state}_bp"] for state in cnv.STATES)
