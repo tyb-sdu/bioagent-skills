@@ -2,14 +2,13 @@
 
 import base64
 from collections import defaultdict
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 import csv
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from html import escape
 from importlib.metadata import version
-from itertools import chain
 from math import log10
 import re
 import socket
@@ -18,11 +17,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 if __package__:
     from .plots import require_analysis_dependencies
     from .public_source import write_record
-    from .table_input import decoded_lines
+    from .table_input import streamed_table
 else:
     from plots import require_analysis_dependencies
     from public_source import write_record
-    from table_input import decoded_lines
+    from table_input import streamed_table
 
 
 WORKFLOW_ID = "human-gwas-overview"
@@ -102,28 +101,17 @@ def _column(header, names, label, *, required=True):
 
 @contextmanager
 def _table(raw):
-    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_UPLOAD_BYTES:
-        raise GwasError("GWAS 汇总表须非空且不超过 16 MiB。")
-    with closing(decoded_lines(raw, "GWAS 汇总表", MAX_EXPANDED_BYTES, error=GwasError)) as lines:
-        first = next(((number, line) for number, line in lines if line.strip() and not line.startswith("##")), None)
-        if first is None:
-            raise GwasError("GWAS 汇总表没有表头。")
-        first_line, header_line = first
-        delimiter = "\t" if "\t" in header_line else ","
-        reader = csv.reader(chain((header_line,), (line + "\n" for _, line in lines)), delimiter=delimiter, strict=True)
-        try:
-            header = [cell.strip().lower().removeprefix("#") for cell in next(reader)]
-            chrom = _column(header, ("chromosome", "chrom", "chr"), "染色体")
-            pos = _column(header, ("base_pair_location", "bp", "pos", "position"), "位置")
-            id_fields = ("variant_id", "hm_variant_id", "rs_id", "rsid", "snp", "id")
-            identifier = next((header.index(name) for name in id_fields if name in header), None)
-            score = _column(header, LOG_FIELDS, "负对数 P 值", required=False)
-            is_log = score is not None
-            if not is_log:
-                score = _column(header, P_FIELDS, "P 值")
-            yield reader, first_line, len(header), (chrom, pos, identifier, score), is_log, header[chrom] == "chromosome"
-        except csv.Error as exc:
-            raise GwasError("请使用结构有效的 UTF-8 CSV 或 TSV。") from exc
+    with streamed_table(raw, "GWAS 汇总表", MAX_UPLOAD_BYTES, MAX_EXPANDED_BYTES, error=GwasError) as table:
+        header, reader, first_line = table
+        chrom = _column(header, ("chromosome", "chrom", "chr"), "染色体")
+        pos = _column(header, ("base_pair_location", "bp", "pos", "position"), "位置")
+        id_fields = ("variant_id", "hm_variant_id", "rs_id", "rsid", "snp", "id")
+        identifier = next((header.index(name) for name in id_fields if name in header), None)
+        score = _column(header, LOG_FIELDS, "负对数 P 值", required=False)
+        is_log = score is not None
+        if not is_log:
+            score = _column(header, P_FIELDS, "P 值")
+        yield reader, first_line, len(header), (chrom, pos, identifier, score), is_log, header[chrom] == "chromosome"
 
 
 def _chromosome(value, catalog_column):

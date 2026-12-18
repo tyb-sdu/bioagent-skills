@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, cnv, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -50,6 +50,7 @@ else:
     import multiomics
     import splicing
     import atac
+    import cnv
     import gwas
     import interval_overlap
     import pathways
@@ -112,6 +113,10 @@ ARTIFACT_TYPES = {
     "gwas-hits.tsv": "text/tab-separated-values; charset=utf-8",
     "gwas-chromosomes.csv": "text/csv; charset=utf-8",
     "gwas-overview.zip": "application/zip",
+    "cnv-samples.csv": "text/csv; charset=utf-8",
+    "cnv-chromosomes.csv": "text/csv; charset=utf-8",
+    "cnv-segments.tsv": "text/tab-separated-values; charset=utf-8",
+    "cnv-overview.zip": "application/zip",
     "methylation.zip": "application/zip",
     "splicing.zip": "application/zip",
     "scatac.zip": "application/zip",
@@ -439,6 +444,12 @@ class Handler(BaseHTTPRequestHandler):
                 if "vcf" in payload:
                     job_args["vcf"] = decode_upload(payload["vcf"], vcf_overview.MAX_UPLOAD_BYTES)
                 job_args["vcf_options"] = payload.get("vcf_options")
+            elif workflow == cnv.WORKFLOW_ID:
+                if set(payload) - {"request", "table", "threshold"}:
+                    raise RequestError(400, "请上传拷贝数分段表，可同时设置 log₂ 阈值。")
+                job_args.update(workflow_id=workflow, cnv_threshold=payload.get("threshold"))
+                if "table" in payload:
+                    job_args["table"] = decode_upload(payload["table"], cnv.MAX_UPLOAD_BYTES)
             elif workflow == gwas.WORKFLOW_ID:
                 if set(payload) - {"request", "table", "p_threshold"}:
                     raise RequestError(400, "请上传 GWAS 汇总表，可同时设置 P 值阈值。")

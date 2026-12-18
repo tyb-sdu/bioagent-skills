@@ -11,11 +11,12 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, differential, expression, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
+    from . import atac, bioinstall, cnv, differential, expression, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
     import bioinstall
+    import cnv
     import differential
     import expression
     import gene_annotation
@@ -165,6 +166,19 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and max(counts[key] for key in ("selected", "gt_records", "pass_records")) <= counts["variants"]
                     and counts["samples"] <= vcf_overview.MAX_SAMPLES):
                 return {"compute_host": host, **counts}
+        if workflow_id == cnv.WORKFLOW_ID:
+            values = {key: record["summary"][key] for key in cnv.SUMMARY_INTS}
+            threshold = record["threshold"]
+            if (all(type(value) is int and value >= 0 for value in values.values())
+                    and 1 <= values["segments"] <= cnv.MAX_SEGMENTS
+                    and 1 <= values["samples"] <= min(cnv.MAX_SAMPLES, values["segments"])
+                    and 1 <= values["chromosomes"] <= min(len(cnv.CHROMOSOMES), values["segments"])
+                    and 0 < values["covered_bp"] <= cnv.MAX_COORDINATE * values["segments"]
+                    and values["segments"] == sum(values[f"{state}_segments"] for state in cnv.STATES)
+                    and values["covered_bp"] == sum(values[f"{state}_bp"] for state in cnv.STATES)
+                    and type(threshold) in (int, float) and 0 < threshold <= cnv.MAX_ABS_LOG2):
+                altered = (values["gain_bp"] + values["loss_bp"]) / values["covered_bp"]
+                return {"compute_host": host, **values, "altered_fraction": altered, "threshold": threshold}
         if workflow_id == gwas.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in gwas.SUMMARY_FIELDS}
             threshold = record["p_threshold"]
@@ -318,6 +332,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_survival_analysis with right-censored follow-up and group tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_gwas_overview to plot uploaded human GWAS summary statistics. "
+                         "Use prepare_cnv_overview to summarize human log2 copy-number segments. "
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
                          "Use prepare_interval_overlap to compare BED intervals from the same reference assembly. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
@@ -663,6 +678,24 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_cnv_overview(segment_table: str | None = None, threshold: float | None = None) -> dict[str, Any]:
+        """Summarize human log2 copy-number segments with 1-based inclusive coordinates. Omit the table for a demo. The review connector accepts up to 512 KiB of UTF-8 SEG/CSV/TSV text. The optional symmetric log2 cutoff defaults to 0.2. Approve the plan in the browser."""
+        if segment_table is not None and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。真实数据请从网页上传，或使用默认审阅连接。")
+        message = "MCP 的拷贝数分段表上限为 512 KiB。较大的文件请在网页上传。"
+        if segment_table is not None and len(segment_table) > cnv.MAX_MCP_BYTES:
+            raise ToolError(message)
+        try:
+            raw = segment_table.encode("utf-8") if segment_table is not None else None
+            if raw is not None and len(raw) > cnv.MAX_MCP_BYTES:
+                raise ToolError(message)
+            job = store.create(cnv.DEFAULT_REQUEST if raw is None else cnv.TITLE, workflow_id=cnv.WORKFLOW_ID,
+                               table=raw, cnv_threshold=threshold)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_gwas_overview(summary_table: str | None = None, p_threshold: float | None = None) -> dict[str, Any]:
         """Plot one human GWAS summary table. Omit it for a demo. The review connector accepts UTF-8 CSV/TSV text up to 512 KiB. The optional P threshold defaults to 5e-8. Confirm the plan in the browser."""
         if summary_table is not None and allow_teaching_submit:
@@ -765,7 +798,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
-                multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID)):
+                multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

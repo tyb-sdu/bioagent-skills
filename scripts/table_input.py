@@ -1,9 +1,10 @@
 """Read bounded plain or gzip-compressed text and delimited tables."""
 
-from contextlib import nullcontext
+from contextlib import closing, contextmanager, nullcontext
 import csv
 import gzip
 from io import BytesIO, StringIO
+from itertools import chain
 from zlib import error as ZlibError
 
 
@@ -28,6 +29,25 @@ def decoded_lines(raw, label, limit, *, error):
                 yield lineno, line.decode(encoding).rstrip("\r\n")
     except (gzip.BadGzipFile, EOFError, ZlibError, UnicodeError) as exc:
         raise error(f"{label}须为 UTF-8 文本或有效的 gzip 压缩文件。") from exc
+
+
+@contextmanager
+def streamed_table(raw, label, upload_limit, expanded_limit, *, error):
+    """Read a UTF-8 header and expose a bounded CSV/TSV reader through its lifetime."""
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= upload_limit:
+        raise error(f"{label}须非空且不超过 {upload_limit / (1024 * 1024):g} MiB。")
+    with closing(decoded_lines(raw, label, expanded_limit, error=error)) as lines:
+        first = next(((number, line) for number, line in lines if line.strip() and not line.startswith("##")), None)
+        if first is None:
+            raise error(f"{label}没有表头。")
+        first_line, header_line = first
+        delimiter = "\t" if "\t" in header_line else ","
+        reader = csv.reader(chain((header_line,), (line + "\n" for _, line in lines)), delimiter=delimiter, strict=True)
+        try:
+            header = [cell.strip().lower().removeprefix("#") for cell in next(reader)]
+            yield header, reader, first_line
+        except csv.Error as exc:
+            raise error("请使用结构有效的 UTF-8 CSV 或 TSV。") from exc
 
 
 def delimited_rows(raw, limit, *, error):
