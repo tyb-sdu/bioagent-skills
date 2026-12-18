@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'scripts/trajectory.py'
+      - 'scripts/fastq_qc.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
       - 'scripts/plots.py'
@@ -47,6 +48,7 @@ on:
       - 'scripts/web_ui.html'
       - 'scripts/mcp_server.py'
       - 'tests/check_trajectory_workflow.py'
+      - 'tests/check_fastq_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
@@ -117,6 +119,27 @@ jobs:
         run: |
           bioagent-web --help
           bioagent-mcp --help
+
+  fastq-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install BioAgent, browser and reference parser
+        run: |
+          python -m pip install --only-binary=:all: ".[plots,mcp]" "playwright==1.60.0" "biopython==1.86"
+      - name: Verify FASTQ upload and MCP against Biopython
+        run: python tests/check_fastq_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FASTQ-read-QC-example
+          path: ${{ runner.temp }}/fastq-benchmark
+          if-no-files-found: error
 
   cnv-reference:
     runs-on: ubuntu-24.04

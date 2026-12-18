@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import math
 import re
@@ -11,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, cnv, coexpression, differential, expression, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
+    from . import atac, bioinstall, cnv, coexpression, differential, expression, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -20,6 +22,7 @@ else:
     import coexpression
     import differential
     import expression
+    import fastq_qc
     import gene_annotation
     import geo_import
     import geo_study
@@ -228,6 +231,24 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == fastq_qc.WORKFLOW_ID:
+            summary = record["summary"]
+            counts = {key: summary[key] for key in fastq_qc.SUMMARY_INTS}
+            mean_phred = summary["mean_phred"]
+            if not all(type(value) is int and 0 <= value <= fastq_qc.MAX_EXPANDED_BYTES for value in counts.values()):
+                return None
+            reads, bases, called, gc = (counts[key] for key in ("reads", "bases", "called_acgt_bases", "gc_bases"))
+            shortest, longest = counts["min_length"], counts["max_length"]
+            if (reads > 0 and 1 <= shortest <= longest <= fastq_qc.MAX_READ_LENGTH
+                    and reads * shortest <= bases <= reads * longest
+                    and 0 <= gc <= called <= bases and called + counts["n_bases"] <= bases
+                    and 0 <= counts["q30_bases"] <= counts["q20_bases"] <= bases
+                    and counts["profile_positions"] == min(longest, fastq_qc.MAX_PROFILE_POSITIONS)
+                    and type(mean_phred) in (int, float) and 0 <= mean_phred <= 93):
+                return {"compute_host": host, **counts, "mean_length": bases / reads,
+                        "mean_phred": mean_phred, "gc_fraction": gc / called if called else None,
+                        "n_fraction": counts["n_bases"] / bases, "q20_fraction": counts["q20_bases"] / bases,
+                        "q30_fraction": counts["q30_bases"] / bases}
         if workflow_id == coexpression.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in coexpression.SUMMARY_INTS}
             target = record["target_gene"]
@@ -342,6 +363,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_microbiome_overview with small abundance and group tables. "
                          "Use prepare_multiomics_overview with matched RNA and protein abundance tables. "
                          "Use prepare_coexpression to rank genes correlated with a target in normalized expression. "
+                         "Use prepare_fastq_qc to summarize FASTQ read lengths and Phred+33 quality. "
                          "Use prepare_survival_analysis with right-censored follow-up and group tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_gwas_overview to plot uploaded human GWAS summary statistics. "
@@ -510,6 +532,37 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                                microbiome_permanova=permanova)
             return browser_job(job, port)
         except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_fastq_qc(fastq_text: str | None = None, fastq_gzip_base64: str | None = None) -> dict[str, Any]:
+        """Plan quality control for one Phred+33 FASTQ. Omit both inputs for a demo. The review connector accepts at most 512 KiB of FASTQ text or Base64-encoded gzip (512 KiB decoded). Confirm the plan in the browser."""
+        if fastq_text is not None and fastq_gzip_base64 is not None:
+            raise ToolError("请只提供 FASTQ 文本或 gzip 的 Base64 内容。")
+        custom = fastq_text is not None or fastq_gzip_base64 is not None
+        if custom and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。请在网页上传文件，或使用默认审阅连接。")
+        limit = fastq_qc.MAX_MCP_BYTES
+        message = "MCP 的 FASTQ 输入上限为 512 KiB。较大的文件请在网页上传。"
+        try:
+            raw = None
+            if fastq_text is not None:
+                if len(fastq_text) > limit:
+                    raise ToolError(message)
+                raw = fastq_text.encode("utf-8")
+            elif fastq_gzip_base64 is not None:
+                if len(fastq_gzip_base64) > 4 * ((limit + 2) // 3):
+                    raise ToolError(message)
+                raw = base64.b64decode(fastq_gzip_base64.encode("ascii"), validate=True)
+                if not raw.startswith(fastq_qc.GZIP_MAGIC):
+                    raise ToolError("请提供有效的 FASTQ gzip 文件的 Base64 内容。")
+            if raw is not None and len(raw) > limit:
+                raise ToolError(message)
+            request = fastq_qc.TITLE if custom else fastq_qc.DEFAULT_REQUEST
+            return browser_job(store.create(request, workflow_id=fastq_qc.WORKFLOW_ID, fastq=raw), port)
+        except (UnicodeError, binascii.Error) as error:
+            raise ToolError("FASTQ 文本编码或 gzip Base64 内容无效。") from error
+        except JobError as error:
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
@@ -830,7 +883,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,
-                coexpression.WORKFLOW_ID)):
+                coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

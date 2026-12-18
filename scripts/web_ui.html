@@ -162,6 +162,7 @@
             <option value="metabolomics-peak-qc">非靶向代谢组峰面积质控</option>
             <option value="metabolomics-peak-differential">非靶向代谢组两组差异分析</option>
             <option value="microbiome-community-overview">微生物组组成与多样性分析</option>
+            <option value="fastq-read-qc">FASTQ 读段质控</option>
             <option value="target-gene-coexpression">目标基因共表达分析</option>
             <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="survival-overview">生存分析</option>
@@ -351,6 +352,12 @@
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
             </label>
+          </div>
+          <div class="files" id="fastq-file" hidden>
+            <label for="fastq-upload">FASTQ 或 FASTQ.gz（最多 16 MiB）
+              <input id="fastq-upload" type="file" accept=".fastq,.fq,.fastq.gz,.fq.gz">
+            </label>
+            <p class="help">每次上传一个 Phred+33 文件。双端测序可将 R1 和 R2 分别提交。</p>
           </div>
           <div class="files" id="coexpression-files" hidden>
             <label for="coexpression-table">归一化表达矩阵（CSV 或 TSV，最多 4 MiB）
@@ -674,6 +681,9 @@
       'coexpression-ranking.csv': '完整共表达排名',
       'coexpression-candidates.csv': '正负相关候选基因',
       'coexpression.zip': '共表达结果包',
+      'fastq-lengths.csv': '读长统计表',
+      'fastq-cycles.csv': '逐位置质量表',
+      'fastq-qc.zip': 'FASTQ 质控结果包',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -719,6 +729,7 @@
       'metabolomics-peak-qc': {demo: '演示代谢组混合 QC 与进样漂移', custom: '检查代谢组峰面积与进样漂移', format: '使用峰面积 TSV 和进样表'},
       'metabolomics-peak-differential': {demo: '演示两组代谢组峰面积差异分析', custom: '比较两组代谢组峰面积', format: '使用峰面积 TSV 和样本分组 TSV'},
       'microbiome-community-overview': {demo: '演示微生物组组成、α 和 β 多样性', custom: '汇总微生物组组成和多样性', format: '使用物种丰度及分组表'},
+      'fastq-read-qc': {demo: '演示 FASTQ 读长和碱基质量质控', custom: '查看读长、GC 含量与碱基质量', format: '使用 FASTQ 或 FASTQ.gz'},
       'target-gene-coexpression': {demo: '演示目标基因的正、负共表达', custom: '比较目标基因与其他基因的表达趋势', format: '使用归一化表达矩阵'},
       'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'survival-overview': {demo: '演示 Kaplan–Meier 生存曲线与组间 log-rank 检验', custom: '估计分组生存曲线并比较组间差异', format: '使用随访表和样本分组表'},
@@ -1127,6 +1138,7 @@
       byId('metabolomics-injections').hidden = metabolomicsContrast;
       byId('metabolomics-contrast').hidden = !custom || !metabolomicsContrast;
       byId('microbiome-files').hidden = !custom || workflow !== 'microbiome-community-overview';
+      byId('fastq-file').hidden = !custom || workflow !== 'fastq-read-qc';
       byId('coexpression-files').hidden = !custom || workflow !== 'target-gene-coexpression';
       byId('multiomics-files').hidden = !custom || workflow !== 'transcriptome-proteome-overview';
       byId('survival-files').hidden = !custom || workflow !== 'survival-overview';
@@ -1263,6 +1275,11 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'fastq-read-qc') {
+            const file = byId('fastq-upload').files[0];
+            const suffix = file?.name.toLowerCase().match(/\.(?:fastq|fq)(?:\.gz)?$/)?.[0];
+            if (!suffix) throw new Error('请选择 FASTQ 或 FASTQ.gz 文件。');
+            data.fastq = await readFile(file, suffix, 16);
           } else if (workflow === 'target-gene-coexpression') {
             const file = byId('coexpression-table').files[0];
             const suffix = file?.name.toLowerCase().match(/\.(?:csv|tsv)$/)?.[0];

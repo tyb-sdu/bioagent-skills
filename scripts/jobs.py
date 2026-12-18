@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, cnv, coexpression, differential, expression, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, cnv, coexpression, differential, expression, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -28,6 +28,7 @@ else:
     import coexpression
     import differential
     import expression
+    import fastq_qc
     import gene_annotation
     import geo_import
     import geo_study
@@ -60,7 +61,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -163,7 +164,7 @@ class JobStore:
                multiomics_protein_zero_is_missing: bool | None = None,
                bed_a: bytes | None = None, bed_b: bytes | None = None,
                gwas_threshold: float | None = None, cnv_threshold: float | None = None,
-               coexpression_target: str | None = None) -> dict:
+               coexpression_target: str | None = None, fastq: bytes | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -204,6 +205,7 @@ class JobStore:
                 or workflow is not gwas and gwas_threshold is not None
                 or workflow is not cnv and cnv_threshold is not None
                 or workflow is not coexpression and coexpression_target is not None
+                or workflow is not fastq_qc and fastq is not None
                 or workflow is not vcf_overview and (vcf is not None or vcf_options is not None)
                 or workflow is not pathways and pathway_options is not None
                 or workflow is not singlecell_cluster and (clustering_options is not None or marker_panel is not None
@@ -290,6 +292,10 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, groups=groups)
                 if table is not None:
                     uploads = {workflow.INPUT_NAME: table, workflow.GROUPS_NAME: groups}
+            elif workflow is fastq_qc:
+                plan = workflow.prepare_plan(request, table=fastq)
+                if fastq is not None:
+                    uploads = {workflow.INPUT_NAME: fastq}
             elif workflow is coexpression:
                 plan = workflow.prepare_plan(request, table=table, target_gene=coexpression_target)
                 if table is not None:
@@ -761,7 +767,7 @@ class JobStore:
                 singlecell.SingleCellError, metabolomics.MetabolomicsError, methylation.MethylationError,
                 splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, peak_annotation.PeakError, microbiome.MicrobiomeError,
                 multiomics.MultiomicsError, survival.SurvivalError, interval_overlap.IntervalError, gwas.GwasError,
-                cnv.CnvError, coexpression.CoexpressionError, SourceError, JobError) as error:
+                cnv.CnvError, coexpression.CoexpressionError, fastq_qc.FastqError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

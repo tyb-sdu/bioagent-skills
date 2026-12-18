@@ -153,6 +153,7 @@ async def check_demo(store):
                 ("prepare_vcf_overview", "vcf-overview.zip", {"records": 9, "variants": 6, "selected": 6, "gt_records": 5}),
                 ("prepare_gwas_overview", "gwas-overview.zip",
                  {"rows": 9, "tested": 7, "missing_p": 1, "zero_p": 1, "hits": 3, "chromosomes": 4}),
+                ("prepare_fastq_qc", "fastq-qc.zip", {"reads": 3, "bases": 22, "q20_bases": 19, "q30_bases": 12}),
                 ("prepare_coexpression", "coexpression.zip",
                  {"target_gene": "TARGET", "samples": 8, "compared_genes": 6, "correlated": 4,
                   "positive": 2, "negative": 1, "insufficient_pairs": 1, "constant_input": 1}),

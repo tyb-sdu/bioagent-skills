@@ -248,6 +248,14 @@ MCP 调用 `prepare_peak_annotation`。无参数可创建教学示例。默认�
 
 MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默认审阅连接可通过 `abundance_table` 和 `groups_table` 提供 CSV 或 TSV 文本，分别最多 512 KiB 和 16 KiB。样本相互独立且可交换时，可传 `permanova: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
 
+## FASTQ 读段质控
+
+选择「FASTQ 读段质控」，上传一份 Phred+33 的 `.fastq`、`.fq` 或相应 gzip 文件。上传上限 16 MiB，解压上限 64 MiB，单条读段最多 100,000 个碱基。支持序列或质量换行的 FASTQ。R1 和 R2 分别提交，可分别下载报告。 [FASTQ 格式与质量编码](https://biopython.org/docs/latest/api/Bio.SeqIO.QualityIO.html)
+
+报告包含读段数、总碱基数、读长分布、GC 和 N 比例、平均 Phred 质量及 Q20/Q30。GC 以 A/C/G/T 为分母，N 和 Q20/Q30 以全部碱基为分母。逐位置统计展示前 300 个位置，并列出各位置覆盖的读段数。下载 `fastq-qc.zip` 可取得 HTML 简报、PNG 和 SVG、读长与逐位置 CSV 和运行记录。计算主机使用 `.[plots]`。 [FastQC 逐位置质量说明](https://www.bioinformatics.babraham.ac.uk/projects/fastqc/Help/3%20Analysis%20Modules/2%20Per%20Base%20Sequence%20Quality.html)
+
+MCP 调用 `prepare_fastq_qc`。省略输入可用教学数据，默认审阅连接可传入 `fastq_text` 或 `fastq_gzip_base64`，原始输入或 Base64 解码后的 gzip 文件最多 512 KiB。打开 `review_url` 确认后，用 `get_job` 获取摘要和下载链接。GitHub Actions 实测网页和 MCP，并将统计与 Biopython 解析结果核对。
+
 ## 目标基因共表达分析
 
 选择「目标基因共表达分析」，上传 UTF-8 CSV 或 TSV。首列为 `gene_id`、`gene_symbol` 或 `feature_id`，每个基因一行，其余列为样本。文件最多 4 MiB，支持 5 至 128 个样本、20,000 个基因及 500,000 个数值。填入和表中一致的目标基因编号，区分大小写。表达量须已归一化，可使用线性或对数尺度，缺失用空白或 `NA`，零值照常使用。
