@@ -21,6 +21,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_metabolomics_qc_demo` 演示混合 QC 重复性与进样顺序图。真实数据在工作台上传线性峰面积 TSV 和进样 TSV。仅将同一混合样本的重复进样标为 `pooled_qc`。
 - 用 `prepare_metabolomics_differential` 比较两组代谢组峰面积。默认审阅连接可引用已完成的真实峰面积质控任务，提供分组 TSV 与比较方向，再经网页确认。下载逐特征结果、火山图和热图。
 - 用 `prepare_microbiome_overview` 汇总微生物组组成、α 和 β 多样性。默认审阅连接可提交小型丰度和分组表，经网页确认后执行。样本相互独立且可交换时可选全局 PERMANOVA。
+- 用 `prepare_coexpression` 从已归一化的基因表达矩阵中排序目标基因的正负相关候选。可以先运行教学示例，也可以提交小型表格文本和目标基因，经网页确认后下载结果。
 - 用 `prepare_multiomics_overview` 按编号匹配转录组与蛋白组丰度表。默认审阅连接可提交两张小型基因级表，在网页确认后下载共同变化候选和联合报告。
 - 用 `prepare_cnv_overview` 汇总人类 log₂ 拷贝数分段。默认审阅连接支持 SEG 表格文本和可选阈值，网页确认后下载分段分类及覆盖统计。
 - 用 `prepare_gwas_overview` 读取人类 GWAS 汇总表，生成 Manhattan 图和 Q–Q 图。默认审阅连接支持表格文本和可选 P 值阈值，经网页确认后下载阈值内位点和报告。

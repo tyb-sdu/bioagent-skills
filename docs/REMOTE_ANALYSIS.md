@@ -248,6 +248,14 @@ MCP 调用 `prepare_peak_annotation`。无参数可创建教学示例。默认�
 
 MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默认审阅连接可通过 `abundance_table` 和 `groups_table` 提供 CSV 或 TSV 文本，分别最多 512 KiB 和 16 KiB。样本相互独立且可交换时，可传 `permanova: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
 
+## 目标基因共表达分析
+
+选择「目标基因共表达分析」，上传 UTF-8 CSV 或 TSV。首列为 `gene_id`、`gene_symbol` 或 `feature_id`，每个基因一行，其余列为样本。文件最多 4 MiB，支持 5 至 128 个样本、20,000 个基因及 500,000 个数值。填入和表中一致的目标基因编号，区分大小写。表达量须已归一化，可使用线性或对数尺度，缺失用空白或 `NA`，零值照常使用。
+
+按基因对各自共同观测的样本计算 Spearman ρ，至少需要 5 个有效样本。每个基因对的有效样本量和计算状态均写入排名表。候选表包含 |ρ| ≥ 0.60 的正、负相关基因，按 |ρ| 从高到低排列。这个阈值用于探索性排序，相关结果可能受样本组成和批次影响。 [SciPy Spearman 说明](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [RNA-seq 共表达和归一化](https://doi.org/10.1186/s13059-021-02568-9)
+
+结果包括完整排名与候选 CSV、相关系数分布及排名图和 HTML 简报。结果包另附 SVG 和运行记录。计算主机使用 `.[study]`。调用 MCP 工具 `prepare_coexpression` 可用内置样例，也可传入最多 512 KiB 的 `expression_table` 文本及 `target_gene`，在 `review_url` 确认后用 `get_job` 查询。GitHub Actions 在公开 CPTAC 表达数据上核对相关系数并实测两种入口。 [CPTAC 数据研究](https://pubmed.ncbi.nlm.nih.gov/34534465/)
+
 ## 转录组与蛋白组联合分析
 
 在工作台选择「转录组与蛋白组联合分析」，上传两张已归一化的丰度 CSV 或 TSV。两张表都以基因标识为首列，推荐用 `gene_id`，每个基因一行，其余列为样本。蛋白数据预先汇总到基因级，两张表使用同一套基因编号或基因符号。样本及基因按标识精确匹配，列和行的排列可以不同。每张表最多 4 MiB、128 个样本、20,000 个基因或 500,000 个数值，至少有 5 个共享样本。允许线性或对数丰度。用空白或 `NA` 表示缺失，蛋白组的未检出零可选作缺失处理。

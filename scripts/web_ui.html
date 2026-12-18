@@ -162,6 +162,7 @@
             <option value="metabolomics-peak-qc">非靶向代谢组峰面积质控</option>
             <option value="metabolomics-peak-differential">非靶向代谢组两组差异分析</option>
             <option value="microbiome-community-overview">微生物组组成与多样性分析</option>
+            <option value="target-gene-coexpression">目标基因共表达分析</option>
             <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="survival-overview">生存分析</option>
             <option value="human-methylation-qc">人类 DNA 甲基化芯片质控</option>
@@ -349,6 +350,15 @@
             <p class="help">使用 sample_id 和 group 两列，与丰度表中的样本一一对应。支持 2 至 8 组。</p>
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
+            </label>
+          </div>
+          <div class="files" id="coexpression-files" hidden>
+            <label for="coexpression-table">归一化表达矩阵（CSV 或 TSV，最多 4 MiB）
+              <input id="coexpression-table" type="file" accept=".csv,.tsv">
+            </label>
+            <p class="help">首列为 gene_id、gene_symbol 或 feature_id，每个基因一行，至少 5 个样本列。空白或 NA 表示缺失。</p>
+            <label for="coexpression-target">目标基因编号
+              <input class="workflow" id="coexpression-target" type="text" maxlength="128" autocomplete="off">
             </label>
           </div>
           <div class="files" id="multiomics-files" hidden>
@@ -661,6 +671,9 @@
       'gene-correlations.csv': '全量基因相关性',
       'co-varying-genes.csv': '共同变化候选基因',
       'multiomics.zip': '转录组与蛋白组联合结果包',
+      'coexpression-ranking.csv': '完整共表达排名',
+      'coexpression-candidates.csv': '正负相关候选基因',
+      'coexpression.zip': '共表达结果包',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -706,6 +719,7 @@
       'metabolomics-peak-qc': {demo: '演示代谢组混合 QC 与进样漂移', custom: '检查代谢组峰面积与进样漂移', format: '使用峰面积 TSV 和进样表'},
       'metabolomics-peak-differential': {demo: '演示两组代谢组峰面积差异分析', custom: '比较两组代谢组峰面积', format: '使用峰面积 TSV 和样本分组 TSV'},
       'microbiome-community-overview': {demo: '演示微生物组组成、α 和 β 多样性', custom: '汇总微生物组组成和多样性', format: '使用物种丰度及分组表'},
+      'target-gene-coexpression': {demo: '演示目标基因的正、负共表达', custom: '比较目标基因与其他基因的表达趋势', format: '使用归一化表达矩阵'},
       'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'survival-overview': {demo: '演示 Kaplan–Meier 生存曲线与组间 log-rank 检验', custom: '估计分组生存曲线并比较组间差异', format: '使用随访表和样本分组表'},
       'human-methylation-qc': {demo: '演示 DNA 甲基化芯片质控', custom: '检查 β 值分布、缺失率与检测质量', format: '使用 β 值 TSV 和可选检测 p 值表'},
@@ -1113,6 +1127,7 @@
       byId('metabolomics-injections').hidden = metabolomicsContrast;
       byId('metabolomics-contrast').hidden = !custom || !metabolomicsContrast;
       byId('microbiome-files').hidden = !custom || workflow !== 'microbiome-community-overview';
+      byId('coexpression-files').hidden = !custom || workflow !== 'target-gene-coexpression';
       byId('multiomics-files').hidden = !custom || workflow !== 'transcriptome-proteome-overview';
       byId('survival-files').hidden = !custom || workflow !== 'survival-overview';
       byId('methylation-files').hidden = !custom || workflow !== 'human-methylation-qc';
@@ -1248,6 +1263,13 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'target-gene-coexpression') {
+            const file = byId('coexpression-table').files[0];
+            const suffix = file?.name.toLowerCase().match(/\.(?:csv|tsv)$/)?.[0];
+            if (!suffix) throw new Error('请选择 CSV 或 TSV 表达矩阵。');
+            data.target_gene = byId('coexpression-target').value.trim();
+            if (!data.target_gene) throw new Error('请填写目标基因编号。');
+            data.table = await readFile(file, suffix, 4);
           } else if (workflow === 'transcriptome-proteome-overview') {
             for (const [id, key] of [['multiomics-rna', 'rna_table'], ['multiomics-protein', 'protein_table']]) {
               const file = byId(id).files[0];

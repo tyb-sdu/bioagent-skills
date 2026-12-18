@@ -15,7 +15,7 @@ from zipfile import ZipFile
 from playwright.sync_api import expect, sync_playwright
 from scipy.stats import spearmanr
 
-from bioagent_skills import multiomics
+from bioagent_skills import coexpression, multiomics
 from bioagent_skills.public_source import download
 
 from check_trajectory_workflow import SmokeJobStore
@@ -143,18 +143,98 @@ def verify_archive(path, rna, proteins, samples, source):
     return report["summary"]
 
 
+def check_coexpression(store, raw, samples, source, output):
+    target = next(gene for gene, (values, _) in source.items() if all(values) and len(set(map(float, values))) > 1)
+    with running_workbench(store) as (server, credentials):
+        demo = asyncio.run(call_stdio(store, server.server_port, "prepare_coexpression",
+                                      {"expression_table": coexpression.DEMO.decode().replace("\t", ","),
+                                       "target_gene": coexpression.DEMO_GENE}))
+        assert demo["status"] == "pending" and demo["plan"]["input_mode"] == "expression-table"
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(channel="chrome")
+            page = browser.new_page(http_credentials=credentials)
+            page.goto(server.origin)
+            page.locator("#workflow").select_option(coexpression.WORKFLOW_ID)
+            page.locator('input[name="mode"][value="custom"]').check()
+            page.locator("#coexpression-table").set_input_files(
+                {"name": "cptac-rna.tsv", "mimeType": "text/tab-separated-values", "buffer": raw})
+            page.locator("#coexpression-target").fill(target)
+            page.locator("#preview").click()
+            approve_in_browser(page)
+            expect(page.get_by_role("link", name="正负相关候选基因")).to_be_visible()
+            with page.expect_download() as downloaded:
+                page.get_by_role("link", name="共表达结果包").click()
+            downloaded.value.save_as(output / coexpression.ARCHIVE)
+            page.goto(demo["review_url"])
+            approve_in_browser(page)
+            browser.close()
+
+        finished = asyncio.run(call_stdio(store, server.server_port, "get_job", {"job_id": demo["id"]}))
+        assert finished["status"] == "completed"
+        assert {item["name"] for item in finished["artifacts"]} == set(coexpression.OUTPUTS)
+        observed = finished["summary"]
+        assert (observed["target_gene"], observed["samples"], observed["compared_genes"]) == ("TARGET", 8, 6)
+        assert (observed["correlated"], observed["positive"], observed["negative"],
+                observed["insufficient_pairs"], observed["constant_input"]) == (4, 2, 1, 1, 1)
+        with store.artifact(demo["id"], coexpression.RANKING).open(encoding="utf-8", newline="") as stream:
+            rows = {row["gene_id"]: row for row in csv.DictReader(stream)}
+        assert rows["UP"]["paired_samples"] == "7" and float(rows["UP"]["spearman_rho"]) == 1
+        assert rows["PATCHY"]["paired_samples"] == "5" and float(rows["PATCHY"]["spearman_rho"]) == 1
+        assert float(rows["DOWN"]["spearman_rho"]) == -1
+        assert rows["LOW_N"]["status"] == "insufficient_pairs" and rows["FLAT"]["status"] == "constant_input"
+
+    invalid = store.create(coexpression.TITLE, workflow_id=coexpression.WORKFLOW_ID,
+                           table=coexpression.DEMO, coexpression_target="ABSENT")
+    store.submit(invalid["id"])
+    assert store.worker_exited[invalid["id"]].wait(45)
+    failed = store.get(invalid["id"])
+    assert failed["status"] == "failed" and "找不到目标基因" in failed["message"] and not failed["artifacts"]
+
+    with ZipFile(output / coexpression.ARCHIVE) as archive:
+        assert archive.testzip() is None
+        assert set(archive.namelist()) == (set(coexpression.OUTPUTS) - {coexpression.ARCHIVE}) | {"figure.svg"}
+        record = json.loads(archive.read("run.json"))
+        assert record["source_sha256"] == sha256(raw).hexdigest() and record["target_gene"] == target
+        rows = {row["gene_id"]: row for row in csv.DictReader(archive.read(coexpression.RANKING).decode().splitlines())}
+        assert rows.keys() == source.keys() - {target}
+        calculated = 0
+        for gene, row in rows.items():
+            pair = [(float(a), float(b)) for a, b in zip(source[target][0], source[gene][0]) if a and b]
+            assert int(row["paired_samples"]) == len(pair)
+            if len(pair) < 5 or any(len(set(values)) == 1 for values in zip(*pair)):
+                expected_status = "insufficient_pairs" if len(pair) < 5 else "constant_input"
+                assert row["status"] == expected_status and row["spearman_rho"] == ""
+                continue
+            assert row["status"] == "correlated"
+            assert isclose(float(row["spearman_rho"]), spearmanr(*zip(*pair)).statistic, abs_tol=1e-12)
+            calculated += 1
+        candidates = list(csv.DictReader(archive.read(coexpression.CANDIDATES).decode().splitlines()))
+        assert {row["gene_id"] for row in candidates} == {
+            row["gene_id"] for row in rows.values() if row["direction"] in {"positive", "negative"}
+        }
+        assert all(abs(float(row["spearman_rho"])) >= .60 for row in candidates)
+        summary = record["summary"]
+        assert summary["samples"] == len(samples) and summary["compared_genes"] == len(source) - 1
+        assert summary["correlated"] == calculated and calculated > 200
+        assert len(candidates) == summary["positive"] + summary["negative"]
+        return {"target": target, "browser": "passed", "mcp_stdio": "passed", **summary}
+
+
 def main(output):
     output.mkdir(parents=True, exist_ok=True)
     rna, proteins, samples, source = public_subset()
     with tempfile.TemporaryDirectory() as temporary:
-        check_entry_points(SmokeJobStore(Path(temporary)), rna, proteins, output)
+        store = SmokeJobStore(Path(temporary))
+        check_entry_points(store, rna, proteins, output)
+        coexpression_result = check_coexpression(store, rna, samples, source, output)
     summary = verify_archive(output / multiomics.ARCHIVE, rna, proteins, samples, source)
     (output / "source.json").write_text(json.dumps({"paper": PAPER, "tables": {
         f"{SOURCE}/{filename}": digest for filename, (_, digest) in TABLES.items()},
         "preparation": "Used 24 common sample IDs and 256 non-ambiguous shared gene symbols from public CPTAC tables. Reversed protein sample and gene order to exercise ID matching.",
         "checks": {"browser_upload_and_download": True, "mcp_stdio_to_browser_review": True},
-        "summary": summary}, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"browser": "passed", "mcp_stdio": "passed", "multiomics": summary}, sort_keys=True))
+        "summary": summary, "coexpression": coexpression_result}, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"browser": "passed", "mcp_stdio": "passed", "multiomics": summary,
+                      "coexpression": coexpression_result}, sort_keys=True))
 
 
 if __name__ == "__main__":

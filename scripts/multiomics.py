@@ -6,15 +6,15 @@ import csv
 from hashlib import sha256
 from html import escape
 from importlib.metadata import version
-from math import isfinite
-import re
 import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
+    from expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from public_source import write_record
     from table_input import delimited_rows
 
@@ -25,13 +25,7 @@ DEFAULT_REQUEST = "演示转录组与蛋白组的样本匹配和共同变化"
 RNA_INPUT, PROTEIN_INPUT = "rna.txt", "proteins.txt"
 RESULTS_CSV, JOINT_CSV, ARCHIVE = "gene-correlations.csv", "co-varying-genes.csv", "multiomics.zip"
 OUTPUTS = ("report.html", "plot.png", RESULTS_CSV, JOINT_CSV, ARCHIVE, "run.json")
-MAX_TABLE_BYTES, MAX_MCP_BYTES = 4 * 1024 * 1024, 512 * 1024
-MAX_SAMPLES, MAX_GENES, MAX_VALUES = 128, 20_000, 500_000
-MIN_PAIRED, RHO_THRESHOLD = 5, .60
-GENE_HEADERS = ("gene_id", "gene_symbol", "feature_id", "protein_id")
-SAMPLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
-GENE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
-NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+RHO_THRESHOLD = .60
 FIELDS = ("gene_id", "paired_samples", "spearman_rho", "status", "pattern")
 SUMMARY_FIELDS = ("matched_samples", "shared_genes", "correlated_genes", "co_varying_genes", "opposite_genes",
                   "insufficient_pairs", "constant_input")
@@ -82,15 +76,6 @@ def require_analysis_dependencies():
         raise MultiomicsError('计算主机缺少多组学分析依赖。请安装 ".[expression,study]"。') from error
 
 
-def _samples(rows, label):
-    first = next(rows, [])
-    samples = first[1:]
-    if (not first or first[0] not in GENE_HEADERS or not 1 <= len(samples) <= MAX_SAMPLES
-            or len(set(samples)) != len(samples) or any(not SAMPLE.fullmatch(name) for name in samples)):
-        raise MultiomicsError(f"{label}首列须为基因标识列，随后是 1 至 {MAX_SAMPLES} 个唯一的样本编码。")
-    return samples
-
-
 def _shared_samples(rna, proteins):
     protein_set = set(proteins)
     matched = [sample for sample in rna if sample in protein_set]
@@ -106,8 +91,8 @@ def prepare_plan(request, *, rna=None, proteins=None, protein_zero_is_missing=Fa
         raise MultiomicsError("蛋白组零值设置须为布尔值。")
     demo = rna is None
     raw_rna, raw_proteins = (DEMO_RNA, DEMO_PROTEIN) if demo else (rna, proteins)
-    sample_rna = _samples(delimited_rows(raw_rna, MAX_TABLE_BYTES, error=MultiomicsError), "转录组表")
-    sample_protein = _samples(delimited_rows(raw_proteins, MAX_TABLE_BYTES, error=MultiomicsError), "蛋白组表")
+    sample_rna = read_samples(delimited_rows(raw_rna, MAX_TABLE_BYTES, error=MultiomicsError), "转录组表", error=MultiomicsError)
+    sample_protein = read_samples(delimited_rows(raw_proteins, MAX_TABLE_BYTES, error=MultiomicsError), "蛋白组表", error=MultiomicsError)
     matched = _shared_samples(sample_rna, sample_protein)
     source = "内置教学丰度表" if demo else "上传的转录组与蛋白组丰度表"
     zero = "蛋白组零值按缺失处理。" if protein_zero_is_missing else "两张表的零值均作为观测。"
@@ -118,53 +103,12 @@ def prepare_plan(request, *, rna=None, proteins=None, protein_zero_is_missing=Fa
             "method": METHOD + zero, "limitations": LIMITATIONS, "compute": "计算主机 CPU"}
 
 
-def _value(raw, label, lineno, zero_is_missing):
-    token = raw.strip()
-    if token.upper() in ("", "NA", "NAN"):
-        return float("nan")
-    if len(token) <= 48 and NUMBER.fullmatch(token):
-        value = float(token)
-        if isfinite(value) and abs(value) <= 1e100:
-            if value or not any(char in "123456789" for char in token.lower().split("e")[0]):
-                return float("nan") if zero_is_missing and value == 0 else value
-    raise MultiomicsError(f"{label}第 {lineno} 行含无效丰度。请使用有限数字，缺失值可用空白或 NA。")
-
-
-def _matrix(raw, label, *, zero_is_missing=False):
-    import numpy as np
-
-    rows = delimited_rows(raw, MAX_TABLE_BYTES, error=MultiomicsError)
-    samples = _samples(rows, label)
-    genes, values = {}, []
-    limit = min(MAX_GENES, MAX_VALUES // len(samples))
-    for lineno, row in enumerate(rows, 2):
-        if len(values) >= limit:
-            raise MultiomicsError(f"{label}超过 {MAX_GENES:,} 个基因或 {MAX_VALUES:,} 个数值。")
-        if len(row) != len(samples) + 1 or not GENE.fullmatch(row[0]) or row[0] in genes:
-            raise MultiomicsError(f"{label}第 {lineno} 行列数或基因标识无效。每个基因须有唯一一行。")
-        genes[row[0]] = len(values)
-        values.append([_value(cell, label, lineno, zero_is_missing) for cell in row[1:]])
-    if not values:
-        raise MultiomicsError(f"{label}没有基因丰度数据。")
-    return samples, genes, np.asarray(values)
-
-
 def _correlate(gene, rna, proteins):
-    import numpy as np
-    from scipy.stats import rankdata
-
-    keep = np.isfinite(rna) & np.isfinite(proteins)
-    count = int(keep.sum())
-    if count < MIN_PAIRED:
-        return gene, count, None, "insufficient_pairs", None
-    values = np.vstack((rna[keep], proteins[keep]))
-    if (np.ptp(values, axis=1) == 0).any():
-        return gene, count, None, "constant_input", None
-    ranks = rankdata(values, method="average", axis=1)
-    a, b = ranks - ranks.mean(axis=1, keepdims=True)
-    rho = float(np.clip(np.dot(a, b) / np.sqrt(np.dot(a, a) * np.dot(b, b)), -1, 1))
-    pattern = "co_varying" if rho >= RHO_THRESHOLD else "opposite" if rho <= -RHO_THRESHOLD else "below_threshold"
-    return gene, count, rho, "correlated", pattern
+    count, rho, status = paired_spearman(rna, proteins)
+    pattern = None
+    if rho is not None:
+        pattern = "co_varying" if rho >= RHO_THRESHOLD else "opposite" if rho <= -RHO_THRESHOLD else "below_threshold"
+    return gene, count, rho, status, pattern
 
 
 def _example_points(example, samples, rna, proteins):
@@ -252,8 +196,9 @@ def run_analysis(directory, mode, progress, *, protein_zero_is_missing):
             rna = stream.read(MAX_TABLE_BYTES + 1)
         with (directory / PROTEIN_INPUT).open("rb") as stream:
             proteins = stream.read(MAX_TABLE_BYTES + 1)
-    rna_samples, rna_genes, rna_values = _matrix(rna, "转录组表")
-    protein_samples, protein_genes, protein_values = _matrix(proteins, "蛋白组表", zero_is_missing=protein_zero_is_missing)
+    rna_samples, rna_genes, rna_values = read_matrix(rna, "转录组表", error=MultiomicsError)
+    protein_samples, protein_genes, protein_values = read_matrix(proteins, "蛋白组表", error=MultiomicsError,
+                                                         zero_is_missing=protein_zero_is_missing)
     samples = _shared_samples(rna_samples, protein_samples)
     genes = sorted(rna_genes.keys() & protein_genes.keys())
     if not genes:

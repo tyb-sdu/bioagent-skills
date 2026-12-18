@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, cnv, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, cnv, coexpression, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -51,6 +51,7 @@ else:
     import splicing
     import atac
     import cnv
+    import coexpression
     import gwas
     import interval_overlap
     import pathways
@@ -103,6 +104,9 @@ ARTIFACT_TYPES = {
     "gene-correlations.csv": "text/csv; charset=utf-8",
     "co-varying-genes.csv": "text/csv; charset=utf-8",
     "multiomics.zip": "application/zip",
+    "coexpression-ranking.csv": "text/csv; charset=utf-8",
+    "coexpression-candidates.csv": "text/csv; charset=utf-8",
+    "coexpression.zip": "application/zip",
     "km-estimates.csv": "text/csv; charset=utf-8",
     "log-rank.csv": "text/csv; charset=utf-8",
     "survival.zip": "application/zip",
@@ -374,6 +378,15 @@ class Handler(BaseHTTPRequestHandler):
                 if "table" in payload:
                     job_args.update(table=decode_upload(payload["table"], microbiome.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["groups"], microbiome.MAX_GROUP_BYTES))
+            elif workflow == coexpression.WORKFLOW_ID:
+                if set(payload) not in ({"request"}, {"request", "table", "target_gene"}):
+                    raise RequestError(400, "请同时提供表达矩阵和目标基因编号。")
+                job_args["workflow_id"] = workflow
+                if "table" in payload:
+                    if not isinstance(payload["target_gene"], str):
+                        raise RequestError(400, "请填写目标基因编号。")
+                    job_args.update(table=decode_upload(payload["table"], coexpression.matrix.MAX_TABLE_BYTES),
+                                    coexpression_target=payload["target_gene"])
             elif workflow == multiomics.WORKFLOW_ID:
                 fields = {"request", "rna_table", "protein_table", "protein_zero_is_missing"}
                 if (set(payload) - fields or ("rna_table" in payload) != ("protein_table" in payload)

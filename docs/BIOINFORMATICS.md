@@ -31,6 +31,7 @@
 | 人类 ATAC-seq 和 ChIP-seq 峰注释 | 网页输出启动子、基因体及基因间分类、最近 TSS 和基因名。MCP 可准备教学或小型 BED 任务。 | GRCh38 BED、narrowPeak、broadPeak 或相应 gzip 文件 |
 | 基因组区间交集与覆盖 | 网页和 MCP 输出交集 BED、两侧逐区间覆盖率、Jaccard 和对比图。 | 同一参考组装的两份 BED 或峰文件 |
 | 微生物组组成与多样性分析 | 网页和 MCP 输出组成图、α 多样性、Bray–Curtis 距离及 PCoA、组间概览，可选全局 PERMANOVA。 | 同一分类层级的丰度表和样本分组 CSV 或 TSV |
+| 目标基因共表达分析 | 网页和 MCP 输出目标基因的 Spearman 排名、正负相关候选表、图及简报。 | 归一化基因表达 CSV 或 TSV 和目标基因编号 |
 | 转录组与蛋白组联合分析 | 网页和 MCP 按样本及基因标识匹配，输出共同变化候选、相关性图和联合报告。 | 两张已归一化的基因级丰度 CSV 或 TSV |
 | 生存分析 | 网页和 MCP 按编号匹配样本，输出 Kaplan–Meier 曲线、总体 log-rank 检验和简要报告。 | 随访与样本分组 CSV 或 TSV |
 
