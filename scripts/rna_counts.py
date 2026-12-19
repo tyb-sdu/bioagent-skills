@@ -178,13 +178,13 @@ def _reference(work, directory, demo_ref, plan):
     return prefix, None, record
 
 
-def _align(work, prefix, reads, sam):
+def _align(work, prefix, reads, sam, *, timeout=240):
     command = ["hisat2", "-p", "1", "--seed", "0", "-x", str(prefix), "-S", str(sam)]
     if len(reads) == 1:
         command.extend(("-U", str(reads[0])))
     else:
         command.extend(("-1", str(reads[0]), "-2", str(reads[1])))
-    _execute(work, command)
+    _execute(work, command, seconds=timeout)
 
 
 def _alignment_stats(sam):
@@ -199,13 +199,13 @@ def _alignment_stats(sam):
     return contigs, spliced
 
 
-def _count(work, out, sam, genes, sample_id, strand, paired, expected_units):
+def _count(work, out, sam, genes, sample_id, strand, paired, expected_units, *, timeout=240):
     count_path = work / "counts.tsv"
     command = ["featureCounts", "-T", "1", "-t", "exon", "-g", "gene_id",
                "-a", "exons.gtf", "-s", str(STRANDS[strand]), "--primary", "-o", str(count_path)]
     if paired:
         command.extend(("-p", "--countReadPairs", "-B"))
-    _execute(work, [*command, str(sam)])
+    _execute(work, [*command, str(sam)], seconds=timeout)
     assigned = 0
     statuses = {}
     with (work / "counts.tsv.summary").open(encoding="utf-8", newline="") as stream:
@@ -261,22 +261,26 @@ def _report(directory, stats, paired):
 <p>{METHOD}{LIMITS} 保留零计数基因。</p><p>{links}</p></html>''', encoding="utf-8")
 
 
-def run_analysis(directory, mode, progress, *, plan, source):
+def run_analysis(directory, mode, progress, *, plan, source, staged=None, timeout=240):
     demo_ref, demo_gtf, demo_reads = _demo() if mode == "demo" else (None, None, None)
     paired = plan["layout"] == "paired-end"
     with TemporaryDirectory(prefix="rna-counts-", dir=directory) as scratch:
         work = Path(scratch)
         progress(12, "正在读取清洗后的 RNA-seq。")
-        paths = [work / f"reads-{i}.fastq" for i in range(2 if paired else 1)]
-        inputs = demo_reads if demo_reads is not None else read_alignment.read_cleaned_archive(source, paired)
-        n_reads = read_alignment.stage_reads(inputs, paths, from_archive=source is not None)
-        del inputs
+        if staged is None:
+            paths = [work / f"reads-{i}.fastq" for i in range(2 if paired else 1)]
+            inputs = demo_reads if demo_reads is not None else read_alignment.read_cleaned_archive(source, paired)
+            n_reads = read_alignment.stage_reads(inputs, paths, from_archive=source is not None)
+            del inputs
+            read_hashes = None
+        else:
+            paths, n_reads, read_hashes = staged
         units = n_reads // 2 if paired else n_reads
         progress(28, "正在准备 HISAT2 参考索引。")
         prefix, host_gtf, provenance = _reference(work, directory, demo_ref, plan)
         progress(47, "正在进行剪接感知比对。")
         sam = work / "alignment.sam"
-        _align(work, prefix, paths, sam)
+        _align(work, prefix, paths, sam, timeout=timeout)
         contigs, spliced = _alignment_stats(sam)
         progress(72, "正在按外显子归集基因计数。")
         if host_gtf is None:
@@ -287,7 +291,7 @@ def run_analysis(directory, mode, progress, *, plan, source):
         else:
             with host_gtf.open(encoding="utf-8") as lines:
                 genes = _write_annotation(lines, work / "exons.gtf", contigs)
-        assigned = _count(work, directory, sam, genes, plan["sample_id"], plan["strand"], paired, units)
+        assigned = _count(work, directory, sam, genes, plan["sample_id"], plan["strand"], paired, units, timeout=timeout)
         versions = {"hisat2": _execute(work, ["hisat2", "--version"]).splitlines()[0],
                     "featureCounts": _execute(work, ["featureCounts", "-v"]).splitlines()[0]}
     summary = {"input_units": units, "assigned": assigned, "assigned_fraction": assigned / units,
@@ -296,5 +300,6 @@ def run_analysis(directory, mode, progress, *, plan, source):
     write_record(directory, {"workflow": WORKFLOW_ID, "input_mode": mode, "layout": plan["layout"],
                              "sample_id": plan["sample_id"], "strand": plan["strand"], "summary": summary,
                              "source_job_id": plan.get("source_job_id"), "reference": provenance,
+                             "read_sha256": read_hashes,
                              "compute_host": socket.gethostname(), "versions": versions, "citations": CITATIONS})
     return list(OUTPUTS)

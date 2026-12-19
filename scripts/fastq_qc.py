@@ -103,17 +103,21 @@ def read_records(raw, *, cleaned=False):
     if not isinstance(raw, bytes) or not 0 < len(raw) <= upload_limit:
         raise FastqError(f"FASTQ 文件须非空且不超过 {upload_limit // 1024**2} MiB。")
     with closing(decoded_lines(raw, "FASTQ 文件", expanded_limit, error=FastqError)) as lines:
-        found = False
-        for line_number, value in lines:
-            if not value.startswith("@") or not value[1:].strip():
-                raise FastqError(f"第 {line_number} 行须以 @ 开头并包含读段标识。")
-            header = value[1:].rstrip()
-            sequence, length = _sequence(lines, header, line_number)
-            quality = _qualities(lines, length, line_number)
-            found = True
-            yield header, sequence, quality
-        if not found and not cleaned:
-            raise FastqError("FASTQ 文件没有读段。")
+        yield from records_from_lines(lines, allow_empty=cleaned)
+
+
+def records_from_lines(lines, *, allow_empty=False):
+    found = False
+    for line_number, value in lines:
+        if not value.startswith("@") or not value[1:].strip():
+            raise FastqError(f"第 {line_number} 行须以 @ 开头并包含读段标识。")
+        header = value[1:].rstrip()
+        sequence, length = _sequence(lines, header, line_number)
+        quality = _qualities(lines, length, line_number)
+        found = True
+        yield header, sequence, quality
+    if not found and not allow_empty:
+        raise FastqError("FASTQ 文件没有读段。")
 
 
 def check_input(raw):

@@ -53,6 +53,7 @@ def validate_ids(ids):
 
 def check_sources(plans, records):
     labels, cleaning = set(), set()
+    batch_reads = set()
     reference, layout, strand = None, None, None
     for plan, record in zip(plans, records, strict=True):
         if not isinstance(record, dict) or record.get("workflow") != rna_counts.WORKFLOW_ID:
@@ -62,10 +63,21 @@ def check_sources(plans, records):
                 or record.get("sample_id") != label or record.get("source_job_id") != parent
                 or not isinstance(parent, str) or not JOB_ID.fullmatch(parent)):
             raise MatrixError("RNA 计数任务缺少有效的样本或清洗来源。")
-        if label in labels or parent in cleaning:
+        if label in labels:
             raise MatrixError("样本编号和源 FASTQ 清洗任务均须唯一。")
         labels.add(label)
-        cleaning.add(parent)
+        if plan.get("batch_job_id") is not None:
+            reads = record.get("read_sha256")
+            if (plan["batch_job_id"] != parent or not isinstance(reads, list) or not reads
+                    or any(not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) for digest in reads)):
+                raise MatrixError("批处理计数任务缺少 FASTQ 摘要。")
+            if tuple(reads) in batch_reads:
+                raise MatrixError("同一组 FASTQ 读段不能作为多个样本。")
+            batch_reads.add(tuple(reads))
+        else:
+            if parent in cleaning:
+                raise MatrixError("样本编号和源 FASTQ 清洗任务均须唯一。")
+            cleaning.add(parent)
         provenance = record.get("reference")
         settings = plan.get("layout"), plan.get("strand")
         if not isinstance(provenance, dict) or not provenance or settings != (record.get("layout"), record.get("strand")):

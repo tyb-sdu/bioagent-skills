@@ -14,11 +14,18 @@ GZIP_MAGIC = b"\x1f\x8b"
 
 def decoded_lines(raw, label, limit, *, error):
     """Yield bounded UTF-8 lines from plain text or gzip, with physical line numbers."""
-    source = BytesIO(raw)
-    stream = gzip.GzipFile(fileobj=source, mode="rb") if raw.startswith(GZIP_MAGIC) else nullcontext(source)
+    with BytesIO(raw) as source:
+        yield from decoded_stream_lines(source, label, limit, error=error)
+
+
+def decoded_stream_lines(source, label, limit, *, error):
+    """Yield bounded decoded lines from an open, seekable binary stream."""
+    signature = source.read(2)
+    source.seek(0)
+    stream = gzip.GzipFile(fileobj=source, mode="rb") if signature == GZIP_MAGIC else nullcontext(source)
     try:
         consumed = 0
-        with source, stream as reader:
+        with stream as reader:
             lineno = 0
             while line := reader.readline(MAX_LINE_BYTES + 1):
                 lineno += 1

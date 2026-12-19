@@ -129,7 +129,7 @@ def _staged_reads(raw, path):
             yield header, sequence, quality
 
 
-def _cutadapt(directory, inputs, outputs, settings):
+def trim_adapters(directory, inputs, outputs, settings, *, timeout=180):
     report = directory / "counts.cutadapt.json"
     command = [sys.executable, "-m", "cutadapt", "--cores=1", "--quiet", f"--json={report}",
                "--quality-base=33", "-q", str(settings["quality_cutoff"]), "-m", str(settings["min_length"]),
@@ -140,7 +140,7 @@ def _cutadapt(directory, inputs, outputs, settings):
         command.extend(("-A", settings["adapters"][1], "-p", str(outputs[1]), "--pair-filter=any"))
     command.extend(map(str, inputs))
     try:
-        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=180, check=False)
+        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as error:
         raise CleaningError("Cutadapt 处理超时。可缩小输入后重新创建任务。") from error
     if result.returncode != 0:
@@ -232,7 +232,7 @@ def run_analysis(directory, mode, progress, *, settings):
             raise CleaningError("R1 和 R2 的读段数量不匹配。")
 
         progress(42, "正在运行 Cutadapt 去接头和质量过滤。")
-        counts = _cutadapt(work, inputs, outputs, settings)
+        counts = trim_adapters(work, inputs, outputs, settings)
         progress(72, "正在比较清洗前后的读长和碱基质量。")
         after = []
         for path in outputs:

@@ -193,21 +193,32 @@ def _mate_id(header):
 def stage_reads(raw_files, paths, *, from_archive):
     with ExitStack() as stack:
         records = [stack.enter_context(closing(fastq_qc.read_records(raw, cleaned=from_archive))) for raw in raw_files]
+        total, _ = stage_records(records, paths)
+    return total
+
+
+def stage_records(records, paths, *, checkpoint=None):
+    with ExitStack() as stack:
         streams = [stack.enter_context(path.open("wb")) for path in paths]
+        hashes = [sha256() for _ in paths]
         total = 0
         batches = zip(*records) if len(records) == 1 else _paired_records(*records)
         for batch in batches:
-            for stream, (header, sequence, quality) in zip(streams, batch):
+            for stream, digest, (header, sequence, quality) in zip(streams, hashes, batch, strict=True):
                 identifier = header.split()[0]
                 try:
                     prefix = f"@{identifier}\n{sequence}\n+\n".encode("ascii")
                 except UnicodeEncodeError as error:
                     raise AlignmentError("比对使用 ASCII 读段编号。") from error
-                stream.write(prefix + quality + b"\n")
+                row = prefix + quality + b"\n"
+                stream.write(row)
+                digest.update(row)
             total += len(batch)
+            if checkpoint is not None and total % 100_000 == 0:
+                checkpoint()
     if not total:
-        raise AlignmentError("清洗结果没有保留读段。")
-    return total
+        raise AlignmentError("FASTQ 中没有可用于比对的读段。")
+    return total, [digest.hexdigest() for digest in hashes]
 
 
 def _paired_records(forward, reverse):
@@ -217,9 +228,9 @@ def _paired_records(forward, reverse):
         yield r1, r2
 
 
-def _command(args, failure):
+def _command(args, failure, *, timeout=240):
     try:
-        result = subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=240, check=False)
+        result = subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as error:
         raise AlignmentError("比对或参考索引构建超时。对于较大的参考请使用预建索引。") from error
     except OSError as error:
@@ -228,13 +239,13 @@ def _command(args, failure):
         raise AlignmentError(failure)
 
 
-def _align(prefix, paths, sam):
+def _align(prefix, paths, sam, *, timeout=240):
     args = ["bowtie2", "--threads", "1", "--seed", "0", "--very-sensitive", "-x", str(prefix), "-S", str(sam)]
     if len(paths) == 2:
         args.extend(("--fr", "-X", "1000", "-1", str(paths[0]), "-2", str(paths[1])))
     else:
         args.extend(("-U", str(paths[0])))
-    _command(args, "Bowtie 2 未完成。请检查参考索引、输入 FASTQ 和计算主机。")
+    _command(args, "Bowtie 2 未完成。请检查参考索引、输入 FASTQ 和计算主机。", timeout=timeout)
 
 
 def _sort_and_measure(directory, work, sam, expected):
@@ -286,17 +297,20 @@ img{{width:100%;height:auto}}</style>
 <p>{METHOD}{LIMITS} 双端最大插入片段 1,000 bp。</p><p>{citations}</p></html>''', encoding="utf-8")
 
 
-def run_analysis(directory, mode, progress, *, plan, source):
+def run_analysis(directory, mode, progress, *, plan, source, staged=None, timeout=240):
     demo_ref, demo_reads = _synthetic() if mode == "demo" else (None, None)
     layout = plan["layout"]
     with TemporaryDirectory(prefix="bowtie2-", dir=directory) as temporary:
         work = Path(temporary)
-        reads = [work / f"reads-{index}.fastq" for index in range(2 if layout == "paired-end" else 1)]
         progress(12, "正在检查清洗后的读段。")
-        raw_reads = _read_inputs(directory, reads, source, demo_reads)
-        expected = stage_reads(raw_reads, reads, from_archive=source is not None)
-        read_hashes = [sha256(raw).hexdigest() for raw in raw_reads]
-        del raw_reads
+        if staged is None:
+            reads = [work / f"reads-{index}.fastq" for index in range(2 if layout == "paired-end" else 1)]
+            raw_reads = _read_inputs(directory, reads, source, demo_reads)
+            expected = stage_reads(raw_reads, reads, from_archive=source is not None)
+            read_hashes = [sha256(raw).hexdigest() for raw in raw_reads]
+            del raw_reads
+        else:
+            reads, expected, read_hashes = staged
 
         progress(28, "正在准备参考基因组索引。")
         alias = plan.get("reference_alias")
@@ -313,7 +327,7 @@ def run_analysis(directory, mode, progress, *, plan, source):
 
         progress(55, "正在运行 Bowtie 2 短读段比对。")
         sam = work / "alignments.sam"
-        _align(prefix, reads, sam)
+        _align(prefix, reads, sam, timeout=timeout)
         progress(78, "正在按坐标排序 BAM 并生成索引。")
         summary = _sort_and_measure(directory, work, sam, expected)
     _report(directory, summary, layout)

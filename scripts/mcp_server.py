@@ -13,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -55,6 +55,7 @@ else:
     import spatial_regions
     import splicing
     import small_variants
+    import sequencing_batch
     import survival
     import trajectory
     import vcf_overview
@@ -1114,6 +1115,34 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
 
+    @server.tool(annotations=planning)
+    def prepare_sequencing_batch(manifest_tsv: str, pipeline: str, reference_alias: str,
+                                 strand: str = "unstranded", adapter_r1: str | None = None,
+                                 adapter_r2: str | None = None) -> dict[str, Any]:
+        """Plan a batch from a TSV with sample_id, r1 and optional r2. Paths are relative to the compute host input directory. Choose rna-seq or atac-seq and a host reference alias. Omit adapters for previously cleaned reads. Confirm the plan in the browser."""
+        if allow_teaching_submit:
+            raise ToolError("批处理需要默认审阅连接。")
+        if len(manifest_tsv) > sequencing_batch.MAX_MANIFEST:
+            raise ToolError("样本清单最多 64 KiB。")
+        try:
+            options = {"pipeline": pipeline, "reference_alias": reference_alias, "strand": strand,
+                       "adapter_r1": adapter_r1, "adapter_r2": adapter_r2}
+            job = store.create(sequencing_batch.TITLE, workflow_id=sequencing_batch.WORKFLOW_ID,
+                               batch_manifest=manifest_tsv.encode("utf-8"), batch_options=options)
+            return browser_job(job, port)
+        except (UnicodeError, JobError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_failed_batch_retry(job_id: str) -> dict[str, Any]:
+        """Prepare a linked retry containing only failed samples. Completed samples keep their results. Confirm the retry in the browser."""
+        if allow_teaching_submit:
+            raise ToolError("批处理需要默认审阅连接。")
+        try:
+            return browser_job(store.retry_failed_batch(job_id), port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
     def job_visible(record: dict) -> bool:
         return not allow_teaching_submit or record["plan"]["input_mode"] == "demo"
 
@@ -1156,6 +1185,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         except JobError as error:
             raise ToolError(str(error)) from error
         result = browser_job(record, port)
+        if "batch_samples" in record:
+            result["samples"] = record["batch_samples"]
         workflow, mode = record["plan"]["id"], record["plan"]["input_mode"]
         if record["status"] == "completed" and (mode == "demo" or workflow in (
                 pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,

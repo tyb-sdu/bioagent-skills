@@ -159,10 +159,10 @@ def write_demo_bam(path, *, treatment, paired=True, human_header=False, signal_o
             bam.write(read)
 
 
-def run_macs(command, work):
+def run_macs(command, work, *, timeout=240):
     try:
         result = subprocess.run(command, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=240, check=False)
+                                timeout=timeout, check=False)
     except subprocess.TimeoutExpired as error:
         raise ChipPeakError("MACS3 峰检测超时。") from error
     except OSError as error:

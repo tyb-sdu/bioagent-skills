@@ -145,7 +145,7 @@ def _report(directory, lengths, summary, qvalue):
 <p><a href="{chip_peaks.CITATION}">MACS3 callpeak 文档</a></p></html>''', encoding="utf-8")
 
 
-def run_analysis(directory, mode, progress, *, plan, source):
+def run_analysis(directory, mode, progress, *, plan, source, timeout=240):
     demo = mode == "demo"
     with TemporaryDirectory(prefix="atac-peaks-", dir=directory) as scratch:
         work = Path(scratch)
@@ -160,7 +160,7 @@ def run_analysis(directory, mode, progress, *, plan, source):
         total = sum(lengths.values())
         progress(45, "正在用 MACS3 检测开放染色质候选峰。")
         chip_peaks.run_macs(["macs3", "callpeak", "-t", "unique.bed", "-n", "atac", "-f", "BEDPE",
-                             "-g", "80000" if demo else "hs", "-q", str(plan["qvalue"]), "--keep-dup", "all"], work)
+                             "-g", "80000" if demo else "hs", "-q", str(plan["qvalue"]), "--keep-dup", "all"], work, timeout=timeout)
         narrowpeak = directory / PEAKS
         counts = chip_peaks.write_narrowpeak(work / "atac_peaks.narrowPeak", narrowpeak, contigs)
         progress(75, "正在计算 FRiP 和片段长度分布。")

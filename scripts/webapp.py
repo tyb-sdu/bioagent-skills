@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -71,6 +71,7 @@ else:
     import spatial_expression
     import spatial_regions
     import small_variants
+    import sequencing_batch
     import survival
     import vcf_overview
     from public_source import SourceError
@@ -82,7 +83,7 @@ DEFAULT_PORT = 8765
 MAX_REQUEST_BYTES = 4 * ((MAX_TOPOLOGY_BYTES + 2) // 3 + (MAX_TRAJECTORY_BYTES + 2) // 3) + 4096
 MAX_CREATE_BYTES = 4 * max((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3 + (spatial_regions.MAX_DONOR_BYTES + 2) // 3,
                            2 * ((fastq_qc.MAX_UPLOAD_BYTES + 2) // 3) + (read_alignment.MAX_REFERENCE_BYTES + 2) // 3) + 4096
-JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|study|artifacts/([a-z.-]+)))?")
+JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|retry|study|artifacts/([a-z.-]+)))?")
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
     "metrics.csv": "text/csv; charset=utf-8",
@@ -136,6 +137,7 @@ ARTIFACT_TYPES = {
     atac_consensus.MATRIX: "text/tab-separated-values; charset=utf-8",
     atac_consensus.SAMPLES: "text/tab-separated-values; charset=utf-8",
     atac_differential.TABLE: "text/tab-separated-values; charset=utf-8",
+    sequencing_batch.RESULTS: "text/tab-separated-values; charset=utf-8",
     rna_counts.COUNTS: "text/tab-separated-values; charset=utf-8",
     rna_counts.ASSIGNMENT: "text/tab-separated-values; charset=utf-8",
     rna_count_matrix.MATRIX: "text/tab-separated-values; charset=utf-8",
@@ -565,6 +567,11 @@ class Handler(BaseHTTPRequestHandler):
                 if "bed_a" in payload:
                     job_args.update(bed_a=decode_upload(payload["bed_a"], interval_overlap.MAX_UPLOAD_BYTES),
                                     bed_b=decode_upload(payload["bed_b"], interval_overlap.MAX_UPLOAD_BYTES))
+            elif workflow == sequencing_batch.WORKFLOW_ID:
+                if set(payload) != {"request", "manifest", "batch_options"}:
+                    raise RequestError(400, "请上传测序样本清单，并填写批处理参数。")
+                job_args.update(workflow_id=workflow, batch_manifest=decode_upload(payload["manifest"], sequencing_batch.MAX_MANIFEST),
+                                batch_options=payload["batch_options"])
             elif workflow == atac_differential.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if set(payload) != {"request"}:
@@ -663,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(201, created)
             return
         match = JOB_ROUTE.fullmatch(self.path)
-        if match is None or match[2] not in ("submit", "cancel", "study"):
+        if match is None or match[2] not in ("submit", "cancel", "retry", "study"):
             raise RequestError(404, "操作不存在。")
         payload = self._read_json()
         if match[2] == "study":
@@ -685,11 +692,13 @@ class Handler(BaseHTTPRequestHandler):
         if payload:
             raise RequestError(400, "此操作只需要任务编号。")
         job_id, action, _ = match.groups()
-        if action == "submit" and not self.server.compute_host:
+        if action in ("submit", "retry") and not self.server.compute_host:
             raise RequestError(403, "此工作台处于预览模式。请前往已配置的计算主机工作台确认执行。")
         try:
             if action == "submit":
                 job = self.server.store.submit(job_id)
+            elif action == "retry":
+                job = self.server.store.retry_failed_batch(job_id)
             else:
                 job = self.server.store.cancel(job_id)
         except JobError as error:

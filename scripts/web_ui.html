@@ -187,10 +187,11 @@
             <option value="bulk-atac-narrow-peaks">bulk ATAC-seq 开放染色质峰检测</option>
             <option value="bulk-atac-consensus">多样本 ATAC-seq 共识峰与计数矩阵</option>
             <option value="bulk-atac-differential">两组 ATAC-seq 差异可及性</option>
+            <option value="sequencing-manifest-batch">测序样本清单批处理</option>
             <option value="human-peak-annotation">人类表观组峰注释</option>
             <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
-          <fieldset class="fieldset">
+          <fieldset class="fieldset" id="data-source">
             <legend>数据来源</legend>
             <div class="choices">
               <label class="choice"><input type="radio" name="mode" value="demo" checked><span><strong>教学示例</strong><small>使用内置数据</small></span></label>
@@ -564,6 +565,34 @@
             </label>
             <p class="help">上传 BED、narrowPeak、broadPeak 或对应的 gzip。输入使用同一参考组装和染色体命名，前三列为染色体、起点和终点。</p>
           </div>
+          <div class="files" id="sequencing-batch-input" hidden>
+            <label for="batch-pipeline">测序类型
+              <select id="batch-pipeline" class="workflow">
+                <option value="rna-seq">bulk RNA-seq 基因计数</option>
+                <option value="atac-seq">bulk ATAC-seq 比对和峰检测</option>
+              </select>
+            </label>
+            <label for="batch-manifest">样本清单 TSV（最多 64 KiB）
+              <input id="batch-manifest" type="file" accept=".tsv,text/tab-separated-values">
+            </label>
+            <p class="help">表头为 sample_id、r1，双端增加 r2。每个文件填写相对于计算主机输入目录的路径。每批最多 32 个同布局样本。</p>
+            <label for="batch-reference">预建参考编号
+              <input id="batch-reference" class="workflow" type="text" maxlength="60" autocomplete="off">
+            </label>
+            <label id="batch-strand-field" for="batch-strand">RNA-seq 文库链特异性
+              <select id="batch-strand" class="workflow">
+                <option value="unstranded">非链特异</option>
+                <option value="forward">正向链特异</option>
+                <option value="reverse">反向链特异</option>
+              </select>
+            </label>
+            <label for="batch-adapter-r1">R1 接头（已清洗的文件可留空）
+              <input id="batch-adapter-r1" class="workflow" type="text" maxlength="100" spellcheck="false">
+            </label>
+            <label for="batch-adapter-r2">R2 接头（双端去接头时填写）
+              <input id="batch-adapter-r2" class="workflow" type="text" maxlength="100" spellcheck="false">
+            </label>
+          </div>
           <div class="files" id="atac-differential-source" hidden>
             <label for="atac-differential-parent">已完成的 ATAC-seq 共识峰矩阵任务编号
               <input class="workflow" id="atac-differential-parent" type="text" maxlength="32" autocomplete="off">
@@ -763,7 +792,13 @@
             <div id="job-actions" class="actions" hidden>
               <button id="approve" type="button" class="button primary">确认并开始分析</button>
               <button id="cancel" type="button" class="button secondary">取消任务</button>
+              <button id="batch-retry" type="button" class="button secondary" hidden>仅重试失败样本</button>
             </div>
+            <section id="batch-sample-section" hidden aria-labelledby="batch-sample-heading">
+              <h3 id="batch-sample-heading">样本进度</h3>
+              <ul id="batch-sample-list"></ul>
+              <a id="batch-original" hidden>查看原批次和已完成结果</a>
+            </section>
             <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
             <button id="alignment-followup" class="button secondary" type="button" hidden>用清洗结果做参考基因组比对</button>
             <button id="rna-counts-followup" class="button secondary" type="button" hidden>用清洗结果做 RNA-seq 基因计数</button>
@@ -864,6 +899,7 @@
       'atac-counts.tsv': '共识峰片段计数矩阵 TSV',
       'atac-consensus-samples.tsv': '共识峰样本统计 TSV',
       'atac-differential-peaks.tsv': '差异可及性峰表 TSV',
+      'batch-samples.tsv': '批次样本汇总 TSV',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -934,6 +970,7 @@
       'bulk-atac-narrow-peaks': {demo: '演示 bulk ATAC-seq 峰检测与片段质控', custom: '检测开放染色质峰与计算 FRiP', format: '引用已完成的 GRCh38 双端 ATAC-seq 比对任务'},
       'bulk-atac-consensus': {demo: '演示多样本 ATAC-seq 共识峰与原始片段计数', custom: '计算多样本共识峰和片段计数', format: '引用 2 至 16 个已完成的 ATAC-seq 峰任务'},
       'bulk-atac-differential': {demo: '演示两组 ATAC-seq 差异可及性', custom: '比较两组的峰可及性', format: '引用共识峰矩阵并上传样本分组 TSV'},
+      'sequencing-manifest-batch': {demo: '运行测序样本批处理', custom: '运行测序样本批处理', format: '上传清单并引用计算主机的 FASTQ'},
       'human-peak-annotation': {demo: '演示 ATAC-seq 与 ChIP-seq 峰注释', custom: '注释 GRCh38 峰区间', format: '引用窄峰检测结果或使用 GRCh38 BED 峰文件'},
       'genomic-interval-overlap': {demo: '演示两组基因组区间的交集与覆盖', custom: '比较两组基因组区间', format: '使用两份 BED 或峰文件'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
@@ -1056,6 +1093,7 @@
       pendingAction = isBusy;
       approve.disabled = isBusy;
       cancel.disabled = isBusy;
+      byId('batch-retry').disabled = isBusy;
     }
 
     function hashId() {
@@ -1175,6 +1213,35 @@
       }
     });
 
+    function showBatchSamples(job) {
+      const rows = job.batch_samples;
+      byId('batch-sample-section').hidden = !rows;
+      byId('batch-retry').hidden = !computeHost || !rows || !['completed', 'failed', 'cancelled'].includes(job.status)
+        || !rows.some((sample) => sample.status === 'failed');
+      if (!rows) return;
+      const list = byId('batch-sample-list');
+      const signature = JSON.stringify(rows);
+      if (list.dataset.samples !== signature) {
+        list.dataset.samples = signature;
+        list.replaceChildren();
+        for (const row of rows) {
+          const item = document.createElement('li');
+          const progress = row.status === 'running' ? ` · ${row.progress}%` : '';
+          item.textContent = [row.sample_id, (statusLabels[row.status] || row.status) + progress, row.message].filter(Boolean).join(' · ');
+          for (const [index, key] of row.result_ids.entries()) {
+            const link = document.createElement('a');
+            link.href = `#job=${key}`;
+            link.textContent = job.plan.pipeline === 'rna-seq' ? '基因计数' : index === 0 ? '比对结果' : '峰检测';
+            item.append(' · ', link);
+          }
+          list.append(item);
+        }
+      }
+      const original = byId('batch-original');
+      original.hidden = !jobId.test(job.plan.retry_of || '');
+      if (!original.hidden) original.href = `#job=${job.plan.retry_of}`;
+    }
+
     function showJob(job) {
       current = job;
       showStudy(job);
@@ -1202,7 +1269,8 @@
       byId('preview-only').hidden = state !== 'pending' || computeHost;
       approve.hidden = state !== 'pending' || !computeHost;
       cancel.hidden = !['pending', 'queued', 'running'].includes(state);
-      byId('job-actions').hidden = approve.hidden && cancel.hidden;
+      showBatchSamples(job);
+      byId('job-actions').hidden = approve.hidden && cancel.hidden && byId('batch-retry').hidden;
       byId('alignment-followup').hidden = state !== 'completed' || plan.id !== 'fastq-read-cleaning';
       byId('rna-counts-followup').hidden = byId('alignment-followup').hidden;
       byId('rna-matrix-add').hidden = state !== 'completed' || plan.id !== 'bulk-rnaseq-gene-counts' || plan.input_mode === 'demo';
@@ -1319,8 +1387,12 @@
     }
 
     function updateInput() {
-      const mode = form.elements.mode.value;
       const workflow = byId('workflow').value;
+      const batch = workflow === 'sequencing-manifest-batch';
+      byId('data-source').hidden = batch;
+      byId('sequencing-batch-input').hidden = !batch;
+      byId('batch-strand-field').hidden = byId('batch-pipeline').value !== 'rna-seq';
+      const mode = batch ? 'custom' : form.elements.mode.value;
       const custom = mode === 'custom';
       const chart = byId('plot-chart').value;
       const plotting = workflow === 'scientific-table-plot';
@@ -1409,14 +1481,14 @@
       byId('plot-ylabel-field').hidden = chart === 'histogram';
       byId('plot-group-field').hidden = !['scatter', 'line'].includes(chart);
       byId('plot-missing-field').hidden = chart === 'line';
-      byId('file-note').hidden = !custom || !computeHost || geo || alignmentChild || workflow === 'bulk-rnaseq-count-matrix' || atacConsensus;
+      byId('file-note').hidden = !custom || !computeHost || geo || alignmentChild || workflow === 'bulk-rnaseq-count-matrix' || atacConsensus || batch;
       byId('custom-format').textContent = workflows[workflow].format;
       if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
       showMessage('form-error', '');
     }
 
     form.addEventListener('change', (event) => {
-      if (['mode', 'workflow'].includes(event.target.name) || ['plot-chart', 'pathways-method', 'singlecell-panel', 'fastq-clean-r2'].includes(event.target.id)) updateInput();
+      if (['mode', 'workflow'].includes(event.target.name) || ['plot-chart', 'pathways-method', 'singlecell-panel', 'fastq-clean-r2', 'batch-pipeline'].includes(event.target.id)) updateInput();
     });
 
     form.addEventListener('submit', async (event) => {
@@ -1427,6 +1499,17 @@
       try {
         const workflow = byId('workflow').value;
         const data = {request: field.value.trim(), workflow};
+        if (workflow === 'sequencing-manifest-batch') {
+          const pipeline = byId('batch-pipeline').value;
+          const reference_alias = byId('batch-reference').value.trim();
+          if (!reference_alias) throw new Error('请填写预建参考编号。');
+          data.manifest = await readFile(byId('batch-manifest').files[0], '.tsv', 64 / 1024);
+          data.batch_options = {pipeline, reference_alias, strand: pipeline === 'rna-seq' ? byId('batch-strand').value : 'unstranded'};
+          for (const mate of ['r1', 'r2']) {
+            const adapter = byId('batch-adapter-' + mate).value.trim().toUpperCase();
+            if (adapter) data.batch_options['adapter_' + mate] = adapter;
+          }
+        }
         if (workflow === 'scientific-table-plot') {
           data.plot = {chart: byId('plot-chart').value, theme: byId('plot-theme').value};
         }
@@ -1478,7 +1561,7 @@
           }
           data.p_threshold = Number(threshold);
         }
-        if (form.elements.mode.value === 'custom') {
+        if (form.elements.mode.value === 'custom' && workflow !== 'sequencing-manifest-batch') {
           if (workflow === 'trajectory-geometry') {
             const topology = byId('topology').files[0];
             const trajectory = byId('trajectory').files[0];
@@ -1831,8 +1914,11 @@
       showMessage('job-error', '');
       try {
         const job = await api(`/api/jobs/${id}/${action}`, {});
-        if (selected === id) showJob(job);
-        refresh();
+        if (action === 'retry' && selected === id) select(job.id, job);
+        else {
+          if (selected === id) showJob(job);
+          refresh();
+        }
       } catch (error) {
         if (selected === id) showMessage('job-error', error.message);
       } finally {
@@ -1933,6 +2019,7 @@
     });
     approve.addEventListener('click', () => applyAction('submit'));
     cancel.addEventListener('click', () => applyAction('cancel'));
+    byId('batch-retry').addEventListener('click', () => applyAction('retry'));
     window.addEventListener('hashchange', () => {
       if (hashId()) select(hashId());
     });

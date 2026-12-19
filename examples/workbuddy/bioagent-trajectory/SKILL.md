@@ -26,6 +26,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_read_alignment` 引用已完成的 FASTQ 清洗任务并指定参考 FASTA 或计算主机索引编号。网页确认后，用 `get_job` 读取比对率和排序 BAM、BAI 链接。
 - 用 `prepare_bam_coverage` 引用已完成的短读段比对任务。确认运行后，通过 `get_job` 查看平均深度、覆盖比例和逐参考序列统计表链接。
 - 用 `prepare_germline_variants` 引用已完成的人类 DNA 比对任务，生成常染色体 SNP 和短 INDEL 的 VCF、索引及报告。
+- 用 `prepare_sequencing_batch` 提交计算主机样本清单。用 `get_job` 查看逐样本状态，通过 `prepare_failed_batch_retry` 仅重试失败样本。
 - 用 `prepare_rna_gene_counts` 引用已完成的 bulk RNA-seq FASTQ 清洗任务，指定对应参考和文库链方向，确认后用 `get_job` 下载单样本原始基因计数。
 - 用 `prepare_rna_count_matrix` 合并已完成的单样本计数任务。通过 `prepare_bulk_differential_expression` 提交合并任务编号、样本分组和比较方向，可接续两组差异表达。
 - 用 `prepare_coexpression` 从已归一化的基因表达矩阵中排序目标基因的正负相关候选。可以先运行教学示例，也可以提交小型表格文本和目标基因，经网页确认后下载结果。

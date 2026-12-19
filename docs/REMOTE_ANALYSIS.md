@@ -280,6 +280,22 @@ MCP 调用 `prepare_peak_annotation`。无参数可创建教学示例。默认�
 
 MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默认审阅连接可通过 `abundance_table` 和 `groups_table` 提供 CSV 或 TSV 文本，分别最多 512 KiB 和 16 KiB。样本相互独立且可交换时，可传 `permanova: true`。打开返回的 `review_url` 确认运行，通过 `get_job` 获取摘要和下载链接。
 
+## 测序样本清单批处理
+
+在 Linux 计算主机上配置 `BIOAGENT_BATCH_INPUT_DIR` 为绝对路径。建议由主机管理员将允许分析的文件放入专用只读目录。网页服务和 MCP 使用同一个输入目录、参考设置和作业目录。清单路径以输入目录为起点，仅允许普通 FASTQ/FASTQ.gz 文件。路径不会出现在公开计划、结果摘要或下载清单中。批次每次串行运行 1 至 32 个同布局样本，单文件最多 2 GiB，展开最多 8 GiB。
+
+在网页选择「测序样本清单批处理」，选择 RNA-seq 或 bulk ATAC-seq，上传 UTF-8 TSV 并填写预建参考编号。RNA-seq 使用 `BIOAGENT_HISAT2_REFERENCE_DIR` 中的 HISAT2 索引和配套 GTF。ATAC-seq 使用 `BIOAGENT_BOWTIE2_REFERENCE_DIR` 中的 GRCh38 Bowtie 2 索引，并要求双端数据。计算主机安装 `.[read-alignment]` 和对应工具。需要去接头时，额外安装 `.[fastq-clean]` 并填写每端的接头。留空表示文件已清洗。
+
+```tsv
+sample_id	r1	r2
+S01	project/S01_R1.fastq.gz	project/S01_R2.fastq.gz
+S02	project/S02_R1.fastq.gz	project/S02_R2.fastq.gz
+```
+
+单端 RNA-seq 的清单只保留 `sample_id` 和 `r1` 两列。批次页面逐样本显示状态、进度和结果。RNA-seq 输出可用于多样本计数矩阵，ATAC-seq 的峰任务可用于共识峰。失败项不会阻止后续样本。修复失败文件或主机环境后，点击「仅重试失败样本」，再确认新任务。重试用原参数与文件路径，包含原批次中失败的样本，并提供返回原批次的入口。提交同一批次的重试会打开已经建立的重试任务。
+
+MCP 使用 `prepare_sequencing_batch` 提交 `manifest_tsv`、`pipeline`（`rna-seq` 或 `atac-seq`）和 `reference_alias`，可选填 `strand`、`adapter_r1`、`adapter_r2`。打开 `review_url` 确认后，调用 `get_job` 查看逐样本状态。用 `prepare_failed_batch_retry` 创建只包含失败样本的重试计划。
+
 ## FASTQ 读段质控
 
 选择「FASTQ 读段质控」，上传一份 Phred+33 的 `.fastq`、`.fq` 或相应 gzip 文件。上传上限 16 MiB，解压上限 64 MiB，单条读段最多 100,000 个碱基。支持序列或质量换行的 FASTQ。R1 和 R2 分别提交，可分别下载报告。 [FASTQ 格式与质量编码](https://biopython.org/docs/latest/api/Bio.SeqIO.QualityIO.html)

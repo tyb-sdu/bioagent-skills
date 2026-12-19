@@ -13,6 +13,7 @@ on:
       - 'scripts/atac_peaks.py'
       - 'scripts/atac_consensus.py'
       - 'scripts/atac_differential.py'
+      - 'scripts/sequencing_batch.py'
       - 'scripts/rna_counts.py'
       - 'scripts/rna_count_matrix.py'
       - 'scripts/expression.py'
@@ -67,6 +68,7 @@ on:
       - 'tests/check_atac_peaks_benchmark.py'
       - 'tests/check_atac_consensus_benchmark.py'
       - 'tests/check_atac_differential_benchmark.py'
+      - 'tests/check_sequencing_batch_benchmark.py'
       - 'tests/check_rna_counts_benchmark.py'
       - 'tests/check_rna_count_matrix_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
@@ -404,16 +406,18 @@ jobs:
           miniforge-version: latest
           activate-environment: ""
           auto-activate: false
-      - name: Install MACS3, BEDTools and BioAgent
+      - name: Install MACS3, BEDTools, HISAT2, Subread and BioAgent
         run: |
-          conda create -y -n chip-ci --override-channels -c conda-forge -c bioconda python=3.12 macs3=3.0.4 bedtools=2.31.1 pip
-          conda run --no-capture-output -n chip-ci python -m pip install --only-binary=:all: ".[read-alignment,mcp]" "playwright==1.60.0"
+          conda create -y -n chip-ci --override-channels -c conda-forge -c bioconda python=3.12 macs3=3.0.4 bedtools=2.31.1 hisat2 subread pip
+          conda run --no-capture-output -n chip-ci python -m pip install --only-binary=:all: ".[read-alignment,fastq-clean,mcp]" "playwright==1.60.0"
       - name: Verify single-end and paired-end ChIP peaks and annotation handoff
         run: conda run --no-capture-output -n chip-ci python tests/check_chip_peaks_benchmark.py
       - name: Verify bulk ATAC peaks, FRiP and web/MCP handoff
         run: conda run --no-capture-output -n chip-ci python tests/check_atac_peaks_benchmark.py
       - name: Check ATAC consensus against BEDTools and validate fragment counts
         run: conda run --no-capture-output -n chip-ci python tests/check_atac_consensus_benchmark.py
+      - name: Verify sequencing batches and failure-only retry on browser and MCP
+        run: conda run --no-capture-output -n chip-ci python tests/check_sequencing_batch_benchmark.py
       - uses: actions/upload-artifact@v4
         with:
           name: chipseq-narrow-peaks-example
@@ -428,6 +432,11 @@ jobs:
         with:
           name: atac-consensus-example
           path: ${{ runner.temp }}/atac-consensus-benchmark
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sequencing-batch-example
+          path: ${{ runner.temp }}/sequencing-batch-benchmark
           if-no-files-found: error
 
   peak-annotation-public:

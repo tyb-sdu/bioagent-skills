@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -61,6 +61,7 @@ else:
     import spatial_regions
     import splicing
     import small_variants
+    import sequencing_batch
     import survival
     import vcf_overview
     from public_source import SourceError
@@ -71,7 +72,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential, sequencing_batch)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -121,6 +122,16 @@ class JobStore:
                     artifacts TEXT NOT NULL, created_at REAL NOT NULL,
                     updated_at REAL NOT NULL, heartbeat_at REAL NOT NULL
                 )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS batch_samples (
+                    job_id TEXT NOT NULL, sample_id TEXT NOT NULL, position INTEGER NOT NULL,
+                    status TEXT NOT NULL, progress INTEGER NOT NULL, message TEXT NOT NULL, result_ids TEXT NOT NULL,
+                    PRIMARY KEY (job_id, sample_id)
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS batch_retries (source_id TEXT PRIMARY KEY, retry_id TEXT NOT NULL)
             """)
 
     @contextmanager
@@ -184,11 +195,16 @@ class JobStore:
                chip_treatment: str | None = None, chip_control: str | None = None, chip_options: dict | None = None,
                peak_annotation_parent: str | None = None, atac_peaks_parent: str | None = None,
                atac_peaks_options: dict | None = None, atac_consensus_parents: list[str] | None = None,
-               atac_consensus_options: dict | None = None, atac_differential_parent: str | None = None) -> dict:
+               atac_consensus_options: dict | None = None, atac_differential_parent: str | None = None,
+               batch_manifest: bytes | None = None, batch_options: dict | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
         workflow = workflow_for(workflow_id)
+        if workflow is sequencing_batch:
+            return self.create_batch(request, batch_manifest, batch_options)
+        if batch_manifest is not None or batch_options is not None:
+            raise JobError("样本清单只能用于批处理。")
         uploads = {}
         if workflow not in (expression, differential) and matrix is not None:
             raise JobError("表达计数矩阵应用于质控或差异表达流程。")
@@ -613,6 +629,152 @@ class JobStore:
             raise
         return record
 
+    def create_batch(self, request, manifest, options, *, retry_of=None):
+        try:
+            plan = sequencing_batch.prepare_plan(request, manifest=manifest, options=options)
+        except ValueError as error:
+            raise JobError(str(error)) from error
+        if retry_of is not None:
+            plan["retry_of"] = retry_of
+        job_id = uuid4().hex
+        directory = self._directory(job_id)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if retry_of is not None:
+                existing = db.execute("SELECT retry_id FROM batch_retries WHERE source_id = ?", (retry_of,)).fetchone()
+                if existing is not None:
+                    return self._record(db, self._row(db, existing["retry_id"]))
+            directory.mkdir(mode=0o700)
+            manifest_path = directory / sequencing_batch.MANIFEST
+            try:
+                manifest_path.write_bytes(manifest)
+                self._insert_job(db, job_id, plan, "pending", "请确认批处理方案。", [])
+                db.executemany("INSERT INTO batch_samples VALUES (?, ?, ?, 'pending', 0, '', '[]')",
+                               ((job_id, sample, i) for i, sample in enumerate(plan["samples"])))
+                if retry_of is not None:
+                    db.execute("INSERT INTO batch_retries VALUES (?, ?)", (retry_of, job_id))
+                return self._record(db, self._row(db, job_id))
+            except BaseException:
+                manifest_path.unlink(missing_ok=True)
+                directory.rmdir()
+                raise
+
+    @staticmethod
+    def _insert_job(db, job_id, plan, status, message, artifacts):
+        now = time.time()
+        db.execute("""
+            INSERT INTO jobs (id, status, request, plan, progress, message, artifacts, created_at, updated_at, heartbeat_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (job_id, status, plan["request"], json.dumps(plan, ensure_ascii=False),
+              100 if status == "completed" else 0, message, json.dumps(artifacts), now, now, now))
+
+    @staticmethod
+    def _record(db, row):
+        record = _public_record(row)
+        if record["plan"]["id"] == sequencing_batch.WORKFLOW_ID:
+            samples = db.execute("""
+                SELECT sample_id, status, progress, message, result_ids
+                FROM batch_samples WHERE job_id = ? ORDER BY position
+            """, (row["id"],))
+            result = []
+            for item in samples:
+                sample = dict(item)
+                sample["result_ids"] = json.loads(sample["result_ids"])
+                if sample["status"] in ("pending", "running") and row["status"] in ("failed", "cancelled"):
+                    sample.update(status=row["status"], message="批处理已中断，样本未完成。")
+                result.append(sample)
+            record["batch_samples"] = result
+        return record
+
+    def retry_failed_batch(self, job_id):
+        job = self.get(job_id)
+        if job["plan"]["id"] != sequencing_batch.WORKFLOW_ID or job["status"] not in ("completed", "failed", "cancelled"):
+            raise JobError("只能重试已经结束的测序批次。")
+        failed = [sample["sample_id"] for sample in job["batch_samples"] if sample["status"] == "failed"]
+        if not failed:
+            raise JobError("这个批次没有失败样本。")
+        original = self._directory(job_id) / sequencing_batch.MANIFEST
+        with original.open("rb") as stream:
+            manifest, options = sequencing_batch.retry_inputs(stream.read(sequencing_batch.MAX_MANIFEST + 1),
+                                                              job["plan"], failed)
+        return self.create_batch(f"重试 {len(failed)} 个失败的测序样本", manifest, options, retry_of=job_id)
+
+    def _batch_sample_progress(self, job_id, sample, percent, message):
+        with self._connect() as db:
+            updated = db.execute("""
+                UPDATE batch_samples SET status = 'running', progress = ?, message = ?
+                WHERE job_id = ? AND sample_id = ? AND
+                    EXISTS (SELECT 1 FROM jobs WHERE id = ? AND status = 'running')
+            """, (percent, message, job_id, sample, job_id))
+            if updated.rowcount != 1:
+                raise _JobCancelled
+
+    def _publish_batch_sample(self, db, job_id, sample, children):
+        moved = []
+        try:
+            for child_id, source, plan, artifacts in children:
+                if set(artifacts) != set(workflow_for(plan["id"]).OUTPUTS):
+                    raise RuntimeError("Unexpected batch sample outputs")
+                for name in artifacts:
+                    self._artifact_path(source, name)
+                target = self._directory(child_id)
+                source.rename(target)
+                moved.append((target, source))
+                self._insert_job(db, child_id, plan, "completed", "分析完成。", artifacts)
+            db.execute("""
+                UPDATE batch_samples SET status = 'completed', progress = 100, message = '分析完成。', result_ids = ?
+                WHERE job_id = ? AND sample_id = ?
+            """, (json.dumps([child[0] for child in children]), job_id, sample))
+            db.commit()
+        except BaseException:
+            for target, source in reversed(moved):
+                with suppress(OSError):
+                    target.rename(source)
+            raise
+
+    def _run_batch(self, directory, job_id, plan, progress):
+        with (directory / sequencing_batch.MANIFEST).open("rb") as stream:
+            mates, _ = sequencing_batch.parse_manifest(stream.read(sequencing_batch.MAX_MANIFEST + 1))
+
+        def allocate(work):
+            key = uuid4().hex
+            child = (work / key).resolve()
+            child.mkdir()
+            return key, child
+
+        samples = plan["samples"]
+        for i, sample in enumerate(samples):
+            def sample_progress(percent, message):
+                progress(max(1, (i * 100 + percent) // len(samples)), f"{sample} · {message}")
+                self._batch_sample_progress(job_id, sample, percent, message)
+            try:
+                with sequencing_batch.run_sample(directory, job_id, sample, mates[sample], plan,
+                                                  sample_progress, allocate) as children:
+                    with self._connect() as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        if self._row(db, job_id)["status"] != "running":
+                            raise _JobCancelled
+                        self._publish_batch_sample(db, job_id, sample, children)
+            except _JobCancelled:
+                raise
+            except (sequencing_batch.BatchError, fastq_qc.FastqError, fastq_clean.CleaningError,
+                    read_alignment.AlignmentError, rna_counts.RnaCountsError,
+                    atac_peaks.AtacPeakError, chip_peaks.ChipPeakError) as error:
+                self._fail_batch_sample(job_id, sample, str(error))
+            except (OSError, ValueError) as error:
+                logger.warning("Batch sample %s failed with %s", sample, type(error).__name__)
+                self._fail_batch_sample(job_id, sample, "样本处理失败。请检查文件格式和计算主机环境。")
+        job = self.get(job_id)
+        failed = sum(item["status"] == "failed" for item in job["batch_samples"])
+        return sequencing_batch.write_summary(directory, job), f"{len(samples) - failed} 个样本完成，{failed} 个失败。"
+
+    def _fail_batch_sample(self, job_id, sample, message):
+        with self._connect() as db:
+            db.execute("""
+                UPDATE batch_samples SET status = 'failed', message = ?
+                WHERE job_id = ? AND sample_id = ?
+            """, (message[:500], job_id, sample))
+
     def _singlecell_input(self, job_id: str) -> tuple[bytes, dict]:
         job = self.get(job_id)
         plan = job["plan"]
@@ -730,13 +892,13 @@ class JobStore:
     def get(self, job_id: str) -> dict:
         with self._connect() as db:
             self._expire_workers(db)
-            return _public_record(self._row(db, job_id))
+            return self._record(db, self._row(db, job_id))
 
     def list(self) -> list[dict]:
         with self._connect() as db:
             self._expire_workers(db)
             rows = db.execute("SELECT * FROM jobs ORDER BY created_at DESC, id LIMIT 50")
-            return [_public_record(row) for row in rows]
+            return [self._record(db, row) for row in rows]
 
     def submit(self, job_id: str) -> dict:
         plan = self.get(job_id)
@@ -744,7 +906,10 @@ class JobStore:
             raise JobError("只有待确认的任务可以运行。")
         try:
             registered = workflow_for(plan["plan"]["id"])
-            registered.require_analysis_dependencies()
+            if registered is sequencing_batch:
+                registered.require_pipeline(plan["plan"])
+            else:
+                registered.require_analysis_dependencies()
             if registered is geo_study and (plan["plan"]["study"] or {}).get("mode") == "raw-counts":
                 differential.require_analysis_dependencies()
         except ValueError as error:
@@ -887,7 +1052,10 @@ class JobStore:
                 self._progress(job_id, percent, message)
 
             progress(1, "正在读取分析输入。")
-            if workflow is differential:
+            completion = "分析完成。"
+            if workflow is sequencing_batch:
+                artifacts, completion = self._run_batch(directory, job_id, plan, progress)
+            elif workflow is differential:
                 artifacts = workflow.run_analysis(directory, mode, progress, contrast=plan["contrast"])
             elif workflow is cnv:
                 artifacts = workflow.run_analysis(directory, mode, progress, threshold=plan["threshold"])
@@ -991,7 +1159,7 @@ class JobStore:
                 raise RuntimeError("Analysis returned an unexpected result set")
             for name in artifacts:
                 self._artifact_path(directory, name)
-            self._finish(job_id, "completed", "分析完成。", artifacts)
+            self._finish(job_id, "completed", completion, artifacts)
         except _JobCancelled:
             self._finish(job_id, "cancelled", "任务已取消。")
         except (analysis.TrajectoryError, expression.ExpressionError, differential.DifferentialError, plots.PlotError,
@@ -1002,7 +1170,7 @@ class JobStore:
                 read_alignment.AlignmentError, bam_coverage.CoverageError, small_variants.VariantError,
                 rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError,
                 atac_peaks.AtacPeakError, atac_consensus.ConsensusError,
-                atac_differential.AccessibilityError, SourceError, JobError) as error:
+                atac_differential.AccessibilityError, sequencing_batch.BatchError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)
