@@ -13,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bam_coverage, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
+    from . import atac, bam_coverage, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -42,6 +42,7 @@ else:
     import proteomics_differential
     import pseudobulk
     import read_alignment
+    import rna_count_matrix
     import rna_counts
     import singlecell
     import singlecell_cluster
@@ -236,6 +237,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == rna_count_matrix.WORKFLOW_ID:
+            summary = record["summary"]
+            counts = {key: summary[key] for key in ("samples", "genes", "zero_count_samples")}
+            if (all(type(value) is int for value in counts.values())
+                    and 2 <= counts["samples"] <= rna_count_matrix.MAX_SAMPLES
+                    and 1 <= counts["genes"] <= rna_counts.MAX_GENES
+                    and 0 <= counts["zero_count_samples"] <= counts["samples"]):
+                return {"compute_host": host, **counts}
         if workflow_id == rna_counts.WORKFLOW_ID:
             stats = record["summary"]
             counts = {key: stats[key] for key in ("input_units", "assigned", "genes", "spliced_reads")}
@@ -468,11 +477,26 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
-    def prepare_bulk_differential_expression(request: str = differential.DEFAULT_REQUEST) -> dict[str, Any]:
-        """Prepare the built-in two-group bulk RNA-seq example. User-supplied files require the browser workbench."""
+    def prepare_bulk_differential_expression(request: str | None = None, source_job_id: str | None = None,
+                                             groups_tsv: str | None = None, comparison: str | None = None,
+                                             reference: str | None = None) -> dict[str, Any]:
+        """Prepare the built-in example or two-group differential expression from a completed RNA count matrix. For a custom job supply its ID, sample grouping TSV, comparison and reference, then confirm in the browser."""
+        if source_job_id is None:
+            if any(value is not None for value in (groups_tsv, comparison, reference)):
+                raise ToolError("请同时提供已合并的 RNA-seq 计数矩阵任务编号。")
+            request = differential.DEFAULT_REQUEST if request is None else request
+        else:
+            if allow_teaching_submit:
+                raise ToolError("真实任务请使用默认审阅连接。")
+            if groups_tsv is None or len(groups_tsv) > differential.MAX_GROUP_BYTES:
+                raise ToolError("请提供最多 16 KiB 的样本分组 TSV。")
+            request = "进行差异表达分析" if request is None else request
         try:
-            return browser_job(store.create(request, workflow_id=differential.WORKFLOW_ID), port)
-        except JobError as error:
+            job = store.create(request, workflow_id=differential.WORKFLOW_ID,
+                               rna_matrix_parent=source_job_id, groups=groups_tsv.encode("utf-8") if groups_tsv is not None else None,
+                               comparison=comparison, reference=reference)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
@@ -704,6 +728,18 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             job = store.create(rna_counts.TITLE if custom else rna_counts.DEFAULT_REQUEST,
                                workflow_id=rna_counts.WORKFLOW_ID, rna_parent=source_job_id, rna_options=options,
                                rna_reference=assets[0], rna_annotation=assets[1])
+            return browser_job(job, port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_rna_count_matrix(source_job_ids: list[str] | None = None) -> dict[str, Any]:
+        """Combine 2 to 32 completed bulk RNA-seq gene-count jobs with matching references, genes and library settings. Omit IDs for the demo. Approve in the browser and use get_job to download the matrix."""
+        if source_job_ids is not None and allow_teaching_submit:
+            raise ToolError("真实任务请使用默认审阅连接。")
+        try:
+            job = store.create(rna_count_matrix.DEFAULT_REQUEST if source_job_ids is None else rna_count_matrix.TITLE,
+                               workflow_id=rna_count_matrix.WORKFLOW_ID, rna_count_job_ids=source_job_ids)
             return browser_job(job, port)
         except JobError as error:
             raise ToolError(str(error)) from error
@@ -1027,7 +1063,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
-                bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID)):
+                bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID,
+                rna_count_matrix.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

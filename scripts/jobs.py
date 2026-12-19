@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, bam_coverage, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, bam_coverage, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -48,6 +48,7 @@ else:
     import proteomics_differential
     import pseudobulk
     import read_alignment
+    import rna_count_matrix
     import rna_counts
     import singlecell
     import singlecell_cluster
@@ -66,7 +67,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -174,7 +175,8 @@ class JobStore:
                alignment_parent: str | None = None, alignment_reference: bytes | None = None,
                alignment_reference_alias: str | None = None, bam_coverage_parent: str | None = None,
                variant_parent: str | None = None, rna_parent: str | None = None, rna_options: dict | None = None,
-               rna_reference: bytes | None = None, rna_annotation: bytes | None = None) -> dict:
+               rna_reference: bytes | None = None, rna_annotation: bytes | None = None,
+               rna_count_job_ids: list[str] | None = None, rna_matrix_parent: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -220,6 +222,8 @@ class JobStore:
                 or workflow is not fastq_clean and fastq_clean_options is not None
                 or workflow is not bam_coverage and bam_coverage_parent is not None
                 or workflow is not small_variants and variant_parent is not None
+                or workflow is not rna_count_matrix and rna_count_job_ids is not None
+                or workflow is not differential and rna_matrix_parent is not None
                 or workflow is not rna_counts and any(value is not None for value in
                                                        (rna_parent, rna_options, rna_reference, rna_annotation))
                 or workflow is not read_alignment and any(value is not None for value in
@@ -245,12 +249,24 @@ class JobStore:
             uploads = {"input.tsv": matrix}
         try:
             if workflow is differential:
+                if rna_matrix_parent is not None:
+                    if matrix is not None:
+                        raise JobError("请引用已合并的计数矩阵，或上传计数 TSV。")
+                    parent = self.get(rna_matrix_parent)
+                    if parent["status"] != "completed" or parent["plan"]["id"] != rna_count_matrix.WORKFLOW_ID:
+                        raise JobError("请选择已完成的 RNA-seq 计数矩阵任务。")
+                    with self.artifact(rna_matrix_parent, rna_count_matrix.MATRIX).open("rb") as stream:
+                        matrix = stream.read(expression.MAX_MATRIX_BYTES + 1)
+                    uploads["input.tsv"] = matrix
                 if matrix is not None or groups is not None:
                     if matrix is None or not isinstance(groups, bytes) or not 0 < len(groups) <= differential.MAX_GROUP_BYTES:
                         raise JobError("请同时提供计数 TSV 和分组 TSV（分组表不超过 16 KiB）。")
                     uploads["groups.tsv"] = groups
                 files = (matrix, groups) if uploads else None
                 plan = workflow.prepare_plan(request, files=files, comparison=comparison, reference=reference)
+                if rna_matrix_parent is not None:
+                    plan["source_job_id"] = rna_matrix_parent
+                    plan["input_summary"] = plan["input_summary"].replace("上传的计数", "引用的计数矩阵")
             elif workflow is plots:
                 plan = workflow.prepare_plan(request, table=table, options=plot_options)
                 if table is not None:
@@ -310,6 +326,20 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, groups=groups)
                 if table is not None:
                     uploads = {workflow.INPUT_NAME: table, workflow.GROUPS_NAME: groups}
+            elif workflow is rna_count_matrix:
+                plans, records = [], []
+                if rna_count_job_ids is not None:
+                    rna_count_matrix.validate_ids(rna_count_job_ids)
+                    for source_id in rna_count_job_ids:
+                        parent = self.get(source_id)
+                        if (parent["status"] != "completed" or parent["plan"]["id"] != rna_counts.WORKFLOW_ID
+                                or parent["plan"]["input_mode"] == "demo"):
+                            raise JobError("请选择已完成的实样本 RNA-seq 基因计数任务。")
+                        self.artifact(source_id, rna_counts.COUNTS)
+                        with self.artifact(source_id, "run.json").open("rb") as metadata:
+                            records.append(json.loads(metadata.read(16385)))
+                        plans.append(parent["plan"])
+                plan = workflow.prepare_plan(request, ids=rna_count_job_ids, plans=plans, records=records)
             elif workflow is rna_counts:
                 layout = None
                 if rna_parent is not None:
@@ -798,6 +828,9 @@ class JobStore:
                                                   parent=plan.get("source_job_id"))
             elif workflow is microbiome:
                 artifacts = workflow.run_analysis(directory, mode, progress, permanova=plan["permanova"])
+            elif workflow is rna_count_matrix:
+                paths = [self.artifact(source_id, rna_counts.COUNTS) for source_id in plan.get("source_job_ids", [])]
+                artifacts = workflow.run_analysis(directory, mode, progress, plan=plan, paths=paths)
             elif workflow is rna_counts:
                 parent = plan.get("source_job_id")
                 source = self.artifact(parent, fastq_clean.ARCHIVE) if parent is not None else None
@@ -860,7 +893,7 @@ class JobStore:
                 multiomics.MultiomicsError, survival.SurvivalError, interval_overlap.IntervalError, gwas.GwasError,
                 cnv.CnvError, coexpression.CoexpressionError, fastq_qc.FastqError, fastq_clean.CleaningError,
                 read_alignment.AlignmentError, bam_coverage.CoverageError, small_variants.VariantError,
-                rna_counts.RnaCountsError, SourceError, JobError) as error:
+                rna_counts.RnaCountsError, rna_count_matrix.MatrixError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

@@ -27,6 +27,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_bam_coverage` 引用已完成的短读段比对任务。确认运行后，通过 `get_job` 查看平均深度、覆盖比例和逐参考序列统计表链接。
 - 用 `prepare_germline_variants` 引用已完成的人类 DNA 比对任务，生成常染色体 SNP 和短 INDEL 的 VCF、索引及报告。
 - 用 `prepare_rna_gene_counts` 引用已完成的 bulk RNA-seq FASTQ 清洗任务，指定对应参考和文库链方向，确认后用 `get_job` 下载单样本原始基因计数。
+- 用 `prepare_rna_count_matrix` 合并已完成的单样本计数任务。通过 `prepare_bulk_differential_expression` 提交合并任务编号、样本分组和比较方向，可接续两组差异表达。
 - 用 `prepare_coexpression` 从已归一化的基因表达矩阵中排序目标基因的正负相关候选。可以先运行教学示例，也可以提交小型表格文本和目标基因，经网页确认后下载结果。
 - 用 `prepare_multiomics_overview` 按编号匹配转录组与蛋白组丰度表。默认审阅连接可提交两张小型基因级表，在网页确认后下载共同变化候选和联合报告。
 - 用 `prepare_cnv_overview` 汇总人类 log₂ 拷贝数分段。默认审阅连接支持 SEG 表格文本和可选阈值，网页确认后下载分段分类及覆盖统计。

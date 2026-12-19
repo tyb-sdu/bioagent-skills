@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, bam_coverage, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, bam_coverage, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -61,6 +61,7 @@ else:
     import peak_annotation
     import pseudobulk
     import read_alignment
+    import rna_count_matrix
     import rna_counts
     import singlecell_cluster
     import spatial_expression
@@ -126,6 +127,8 @@ ARTIFACT_TYPES = {
     small_variants.INDEX: "application/octet-stream",
     rna_counts.COUNTS: "text/tab-separated-values; charset=utf-8",
     rna_counts.ASSIGNMENT: "text/tab-separated-values; charset=utf-8",
+    rna_count_matrix.MATRIX: "text/tab-separated-values; charset=utf-8",
+    rna_count_matrix.SAMPLE_STATS: "text/tab-separated-values; charset=utf-8",
     "km-estimates.csv": "text/csv; charset=utf-8",
     "log-rank.csv": "text/csv; charset=utf-8",
     "survival.zip": "application/zip",
@@ -342,12 +345,18 @@ class Handler(BaseHTTPRequestHandler):
             elif workflow == DE_ID:
                 job_args["workflow_id"] = DE_ID
                 if set(payload) != {"request"}:
-                    if (set(payload) != {"request", "matrix", "groups", "comparison", "reference"}
+                    required = {"request", "groups", "comparison", "reference"}
+                    if (set(payload) not in (required | {"matrix"}, required | {"source_job_id"})
                             or not all(isinstance(payload[key], str) and len(payload[key]) <= 32
                                        for key in ("comparison", "reference"))):
-                        raise RequestError(400, "自带数据须提供计数矩阵、分组表、比较组和参考组。")
-                    job_args.update(matrix=decode_upload(payload["matrix"], MAX_MATRIX_BYTES),
-                                    groups=decode_upload(payload["groups"], MAX_GROUP_BYTES),
+                        raise RequestError(400, "请上传或引用计数矩阵，并提供分组表、比较组和参考组。")
+                    if "matrix" in payload:
+                        job_args["matrix"] = decode_upload(payload["matrix"], MAX_MATRIX_BYTES)
+                    elif isinstance(payload["source_job_id"], str):
+                        job_args["rna_matrix_parent"] = payload["source_job_id"]
+                    else:
+                        raise RequestError(400, "计数矩阵任务编号无效。")
+                    job_args.update(groups=decode_upload(payload["groups"], MAX_GROUP_BYTES),
                                     comparison=payload["comparison"], reference=payload["reference"])
             elif workflow == PLOT_ID:
                 if set(payload) not in ({"request"}, {"request", "plot"}, {"request", "table", "plot"}):
@@ -397,6 +406,11 @@ class Handler(BaseHTTPRequestHandler):
                 if "table" in payload:
                     job_args.update(table=decode_upload(payload["table"], microbiome.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["groups"], microbiome.MAX_GROUP_BYTES))
+            elif workflow == rna_count_matrix.WORKFLOW_ID:
+                if (set(payload) - {"request", "source_job_ids"}
+                        or ("source_job_ids" in payload and not isinstance(payload["source_job_ids"], list))):
+                    raise RequestError(400, "请选择 RNA 计数任务，或使用教学示例。")
+                job_args.update(workflow_id=workflow, rna_count_job_ids=payload.get("source_job_ids"))
             elif workflow == rna_counts.WORKFLOW_ID:
                 if (set(payload) - {"request", "source_job_id", "rna_options", "reference_fasta", "annotation_gtf"}
                         or ("source_job_id" in payload and not isinstance(payload["source_job_id"], str))):

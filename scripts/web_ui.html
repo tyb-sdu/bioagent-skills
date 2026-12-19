@@ -168,6 +168,7 @@
             <option value="bam-coverage-qc">BAM 深度与覆盖质控</option>
             <option value="germline-small-variants">单样本胚系小变异检测</option>
             <option value="bulk-rnaseq-gene-counts">bulk RNA-seq 基因计数</option>
+            <option value="bulk-rnaseq-count-matrix">多样本 RNA-seq 计数矩阵</option>
             <option value="target-gene-coexpression">目标基因共表达分析</option>
             <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="survival-overview">生存分析</option>
@@ -356,6 +357,14 @@
             <p class="help">使用 sample_id 和 group 两列，与丰度表中的样本一一对应。支持 2 至 8 组。</p>
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
+            </label>
+          </div>
+          <div class="files" id="rna-matrix-sources" hidden>
+            <label for="rna-matrix-recent">从最近的已完成计数任务添加样本
+              <select id="rna-matrix-recent" class="workflow"><option value="">选择样本</option></select>
+            </label>
+            <label for="rna-matrix-ids">计数任务编号（每行一个，至少 2 个，最多 32 个）
+              <textarea id="rna-matrix-ids" rows="4" maxlength="1300" spellcheck="false"></textarea>
             </label>
           </div>
           <div class="files" id="rna-counts-source" hidden>
@@ -588,6 +597,9 @@
             </div>
           </div>
           <div class="files" id="groups-file" hidden>
+            <label for="de-rna-matrix-parent">或引用已完成的 RNA-seq 计数矩阵任务
+              <input class="workflow" id="de-rna-matrix-parent" type="text" maxlength="32" autocomplete="off">
+            </label>
             <label for="groups">样本分组 TSV <span class="help">（最多 16 KiB）</span><input id="groups" type="file" accept=".tsv"></label>
             <p class="help">分组表包含 <code>sample_id</code> 和 <code>group</code>，可添加 <code>pair_id</code> 或 <code>batch</code>。
               独立比较每组至少 3 个生物学重复。配对比较至少 3 对，每对在两个条件下各有 1 个样本。</p>
@@ -696,6 +708,8 @@
             <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
             <button id="alignment-followup" class="button secondary" type="button" hidden>用清洗结果做参考基因组比对</button>
             <button id="rna-counts-followup" class="button secondary" type="button" hidden>用清洗结果做 RNA-seq 基因计数</button>
+            <button id="rna-matrix-add" class="button secondary" type="button" hidden>加入多样本计数矩阵</button>
+            <button id="rna-matrix-de" class="button secondary" type="button" hidden>用此矩阵做差异表达</button>
             <button id="bam-coverage-followup" class="button secondary" type="button" hidden>用比对结果做覆盖质控</button>
             <button id="germline-followup" class="button secondary" type="button" hidden>用比对结果检测小变异</button>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
@@ -777,6 +791,8 @@
       'small-variants.vcf.gz.tbi': 'VCF 索引',
       'rna-gene-counts.tsv': '基因原始计数 TSV',
       'rna-assignment.tsv': '计数分配统计 TSV',
+      'rna-count-matrix.tsv': '多样本原始计数矩阵 TSV',
+      'rna-matrix-samples.tsv': '样本计数统计 TSV',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -828,6 +844,7 @@
       'bam-coverage-qc': {demo: '演示 BAM 深度与覆盖质控', custom: '统计 BAM 的读段深度和覆盖程度', format: '引用已完成的短读段比对任务'},
       'germline-small-variants': {demo: '演示从 BAM 检测 SNP 和短 INDEL', custom: '检测单样本胚系 SNP 与短 INDEL', format: '引用已完成的人类 DNA 比对任务'},
       'bulk-rnaseq-gene-counts': {demo: '演示从清洗后的 RNA-seq 读段生成基因计数', custom: '将 RNA-seq 读段比对并汇总为基因计数', format: '引用已完成的 FASTQ 清洗任务与匹配的参考或索引'},
+      'bulk-rnaseq-count-matrix': {demo: '演示合并多份 RNA-seq 原始计数', custom: '把各样本原始计数按基因编号合成矩阵', format: '选择 2 至 32 个已完成的单样本计数任务'},
       'target-gene-coexpression': {demo: '演示目标基因的正、负共表达', custom: '比较目标基因与其他基因的表达趋势', format: '使用归一化表达矩阵'},
       'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'survival-overview': {demo: '演示 Kaplan–Meier 生存曲线与组间 log-rank 检验', custom: '估计分组生存曲线并比较组间差异', format: '使用随访表和样本分组表'},
@@ -1113,6 +1130,8 @@
       byId('job-actions').hidden = approve.hidden && cancel.hidden;
       byId('alignment-followup').hidden = state !== 'completed' || plan.id !== 'fastq-read-cleaning';
       byId('rna-counts-followup').hidden = byId('alignment-followup').hidden;
+      byId('rna-matrix-add').hidden = state !== 'completed' || plan.id !== 'bulk-rnaseq-gene-counts' || plan.input_mode === 'demo';
+      byId('rna-matrix-de').hidden = state !== 'completed' || plan.id !== 'bulk-rnaseq-count-matrix';
       byId('bam-coverage-followup').hidden = state !== 'completed' || plan.id !== 'short-read-alignment';
       byId('germline-followup').hidden = byId('bam-coverage-followup').hidden;
       showResults(job);
@@ -1122,6 +1141,14 @@
       const signature = JSON.stringify([selected, ...jobs.map((job) => [job.id, job.status, job.updated_at])]);
       if (signature === historySignature) return;
       historySignature = signature;
+      const rnaJobs = jobs.filter((job) => job.status === 'completed' && job.plan.id === 'bulk-rnaseq-gene-counts'
+        && job.plan.input_mode !== 'demo');
+      const picker = byId('rna-matrix-recent');
+      if (picker.dataset.jobs !== rnaJobs.map((job) => job.id).join(',')) {
+        picker.dataset.jobs = rnaJobs.map((job) => job.id).join(',');
+        picker.replaceChildren(new Option('选择样本', ''));
+        for (const job of rnaJobs) picker.add(new Option(`${job.plan.sample_id} · ${job.id.slice(0, 8)}`, job.id));
+      }
       const list = byId('job-list');
       const focusedJob = list.contains(document.activeElement) ? document.activeElement.dataset.job : null;
       let restoreFocus = null;
@@ -1218,7 +1245,8 @@
       byId('annotation-input').hidden = !custom || workflow !== 'human-gene-annotation';
       const alignmentChild = ['bam-coverage-qc', 'germline-small-variants'].includes(workflow);
       byId('custom-label').textContent = geo ? '公开数据库' : alignmentChild ? '已有比对任务'
-        : workflow === 'bulk-rnaseq-gene-counts' ? '已有清洗任务' : '本机文件';
+        : workflow === 'bulk-rnaseq-gene-counts' ? '已有清洗任务'
+        : workflow === 'bulk-rnaseq-count-matrix' ? '已有计数任务' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
@@ -1248,6 +1276,7 @@
       byId('bam-coverage-source').hidden = !custom || workflow !== 'bam-coverage-qc';
       byId('germline-source').hidden = !custom || workflow !== 'germline-small-variants';
       byId('rna-counts-source').hidden = !custom || workflow !== 'bulk-rnaseq-gene-counts';
+      byId('rna-matrix-sources').hidden = !custom || workflow !== 'bulk-rnaseq-count-matrix';
       byId('fastq-clean-r2-options').hidden = !byId('fastq-clean-r2').files.length;
       byId('fastq-clean-quality').disabled = byId('fastq-clean-length').disabled =
         !custom || workflow !== 'fastq-read-cleaning';
@@ -1283,7 +1312,7 @@
       byId('plot-ylabel-field').hidden = chart === 'histogram';
       byId('plot-group-field').hidden = !['scatter', 'line'].includes(chart);
       byId('plot-missing-field').hidden = chart === 'line';
-      byId('file-note').hidden = !custom || !computeHost || geo || alignmentChild;
+      byId('file-note').hidden = !custom || !computeHost || geo || alignmentChild || workflow === 'bulk-rnaseq-count-matrix';
       byId('custom-format').textContent = workflows[workflow].format;
       if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
       showMessage('form-error', '');
@@ -1387,6 +1416,12 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'bulk-rnaseq-count-matrix') {
+            const ids = byId('rna-matrix-ids').value.trim().split(/[\s,，]+/).filter(Boolean);
+            if (ids.length < 2 || ids.length > 32 || new Set(ids).size !== ids.length || ids.some((id) => !jobId.test(id))) {
+              throw new Error('请选择 2 至 32 个不同的计数任务。');
+            }
+            data.source_job_ids = ids;
           } else if (workflow === 'bulk-rnaseq-gene-counts') {
             const parent = byId('rna-counts-parent').value.trim();
             const alias = byId('rna-counts-alias').value.trim();
@@ -1626,8 +1661,13 @@
                 throw new Error('请选择两个不同的组，分别填入比较组和参考组。');
               }
               data.groups = await readFile(groups, '.tsv', 16 / 1024);
+              const parent = byId('de-rna-matrix-parent').value.trim();
+              if (parent) {
+                if (!jobId.test(parent) || matrix) throw new Error('请引用一个计数矩阵任务，或上传计数 TSV。');
+                data.source_job_id = parent;
+              }
             }
-            data.matrix = await readFile(matrix, '.tsv', 4);
+            if (!data.source_job_id) data.matrix = await readFile(matrix, '.tsv', 4);
           }
         }
         const job = await api('/api/jobs', data);
@@ -1664,6 +1704,33 @@
       byId('alignment-r2').value = '';
       updateInput();
       byId('alignment-reference').focus();
+    });
+    function addRnaCount(id) {
+      if (!jobId.test(id)) return;
+      const field = byId('rna-matrix-ids');
+      const ids = field.value.trim().split(/[\s,，]+/).filter(Boolean);
+      if (!ids.includes(id)) field.value = [...ids, id].join('\n');
+    }
+    byId('rna-matrix-recent').addEventListener('change', (event) => {
+      addRnaCount(event.target.value);
+      event.target.value = '';
+    });
+    byId('rna-matrix-add').addEventListener('click', () => {
+      if (current?.status !== 'completed' || current.plan.id !== 'bulk-rnaseq-gene-counts') return;
+      byId('workflow').value = 'bulk-rnaseq-count-matrix';
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      addRnaCount(current.id);
+      updateInput();
+      byId('rna-matrix-recent').focus();
+    });
+    byId('rna-matrix-de').addEventListener('click', () => {
+      if (current?.status !== 'completed' || current.plan.id !== 'bulk-rnaseq-count-matrix') return;
+      byId('workflow').value = 'bulk-rnaseq-de';
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      byId('de-rna-matrix-parent').value = current.id;
+      byId('matrix').value = '';
+      updateInput();
+      byId('groups').focus();
     });
     byId('rna-counts-followup').addEventListener('click', () => {
       if (current?.status !== 'completed' || current.plan.id !== 'fastq-read-cleaning') return;

@@ -10,6 +10,7 @@ on:
       - 'scripts/bam_coverage.py'
       - 'scripts/small_variants.py'
       - 'scripts/rna_counts.py'
+      - 'scripts/rna_count_matrix.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
       - 'scripts/plots.py'
@@ -59,6 +60,7 @@ on:
       - 'tests/check_bam_coverage_benchmark.py'
       - 'tests/check_small_variants_benchmark.py'
       - 'tests/check_rna_counts_benchmark.py'
+      - 'tests/check_rna_count_matrix_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
@@ -209,13 +211,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends hisat2 subread
-          python -m pip install --only-binary=:all: ".[fastq-clean,read-alignment,mcp]" "playwright==1.60.0"
+          python -m pip install --only-binary=:all: ".[fastq-clean,read-alignment,bulk,mcp]" "playwright==1.60.0"
       - name: Verify RNA gene counting across splice junctions through browser and MCP
         run: python tests/check_rna_counts_benchmark.py
+      - name: Verify multisample matrix assembly and differential expression handoff
+        run: python tests/check_rna_count_matrix_benchmark.py
       - uses: actions/upload-artifact@v4
         with:
           name: bulk-rnaseq-gene-counts-example
           path: ${{ runner.temp }}/rna-counts-benchmark
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bulk-rnaseq-count-matrix-example
+          path: ${{ runner.temp }}/rna-count-matrix-benchmark
           if-no-files-found: error
 
   cnv-reference:

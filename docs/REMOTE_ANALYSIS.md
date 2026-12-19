@@ -298,9 +298,17 @@ MCP 调用 `prepare_germline_variants(source_job_id)`。省略编号可准备教
 
 计算主机安装 `.[read-alignment]`，在 PATH 提供 `hisat2`、`hisat2-build` 和 Subread 的 `featureCounts`。完整基因组可配置 `BIOAGENT_HISAT2_REFERENCE_DIR`，在目录中放置同前缀的 HISAT2 索引（八个 `.ht2` 或 `.ht2l` 文件）与未压缩的 `.gtf`。前缀即索引编号。经 MCP 引用预建参考时，MCP 和网页服务需要使用同一参考目录。 [HISAT2 手册](https://daehwankimlab.github.io/hisat2/manual/) · [featureCounts 计数说明](https://subread.sourceforge.net/featureCounts.html)
 
-结果包含 `rna-gene-counts.tsv`（`feature_id` 加一个样本列，保留零计数基因）、`rna-assignment.tsv`、图和报告。单端按读段计数，双端要求两端均比对并按片段计数。每次处理一个样本。做两组差异分析时，从相同参考和参数生成各样本计数，再按 `feature_id` 合并为多样本矩阵，并配上分组表。
+结果包含 `rna-gene-counts.tsv`（`feature_id` 加一个样本列，保留零计数基因）、`rna-assignment.tsv`、图和报告。单端按读段计数，双端要求两端均比对并按片段计数。每次处理一个样本。做两组差异分析时，从相同参考和参数生成各样本计数，再用「多样本 RNA-seq 计数矩阵」按基因编号合并，准备分组表后可接续差异分析。
 
 MCP 调用 `prepare_rna_gene_counts`，传入清洗任务的 `source_job_id`，以及 `reference_alias` 或 `reference_fasta` 和 `annotation_gtf`。文本每项最多 512 KiB。用 `sample_id` 指定输出列名，`strand` 可填 `unstranded`、`forward` 或 `reverse`。省略任务和参考可运行教学案例。使用 `review_url` 确认任务，并通过 `get_job` 获取摘要与结果。
+
+## 多样本 RNA-seq 计数矩阵
+
+在网页选择「多样本 RNA-seq 计数矩阵」，从最近的计数任务添加样本，或填写任务编号。也可在某个已完成的计数任务里点击「加入多样本计数矩阵」。支持 2 至 32 个不同样本，须使用相同参考、注释、链特异性和同一种单端或双端布局。使用上传参考时，各批次须复用相同的 FASTA 和 GTF 文件。预建索引升级时请使用新的索引编号。全体样本的基因编号集合必须相同。矩阵按基因编号匹配、按选择顺序排列样本列，保留全零基因。
+
+任务输出 `rna-count-matrix.tsv`、`rna-matrix-samples.tsv`、图和简报。矩阵文件最多 32 MiB。由任务结果点击「用此矩阵做差异表达」，上传匹配样本的分组 TSV 并填写比较方向。现有差异表达支持 4 MiB 以内的计数矩阵、6 至 32 个样本以及 20 至 20,000 个人类 Ensembl 基因。独立组每组须至少有 3 个生物学重复。较大的矩阵可下载后按实验设计整理，再从差异表达入口上传。
+
+MCP 用 `prepare_rna_count_matrix(source_job_ids)` 准备合并，确认运行后调用 `get_job` 获取汇总和文件。用 `prepare_bulk_differential_expression` 提供合并任务的 `source_job_id`、`groups_tsv`、`comparison` 和 `reference`，可继续准备差异表达。
 
 ## 目标基因共表达分析
 
