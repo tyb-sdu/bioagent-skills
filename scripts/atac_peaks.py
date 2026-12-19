@@ -64,7 +64,7 @@ def fragments(path):
             yield chrom, int(start), int(end)
 
 
-def _unique_fragments(source, target):
+def write_unique_fragments(source, target):
     lengths = Counter()
     last_start = None
     observed_ends = set()
@@ -156,7 +156,7 @@ def run_analysis(directory, mode, progress, *, plan, source):
         staged = work / "fragments.bed"
         _, contigs, candidates = chip_peaks.stage_bed(source, staged, paired=True, demo=demo)
         deduplicated = work / "unique.bed"
-        lengths = _unique_fragments(staged, deduplicated)
+        lengths = write_unique_fragments(staged, deduplicated)
         total = sum(lengths.values())
         progress(45, "正在用 MACS3 检测开放染色质候选峰。")
         chip_peaks.run_macs(["macs3", "callpeak", "-t", "unique.bed", "-n", "atac", "-f", "BEDPE",

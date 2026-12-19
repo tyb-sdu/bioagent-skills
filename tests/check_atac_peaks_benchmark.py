@@ -24,7 +24,7 @@ def check_boundaries(root):
     raw.write_text("chr1\t0\t5\nchr1\t0\t5\nchr1\t4\t8\nchr1\t5\t9\nchr1\t12\t15\nchr2\t5\t9\n",
                    encoding="ascii")
     narrow.write_text("chr1\t5\t10\nchr1\t7\t10\nchr1\t10\t12\n", encoding="ascii")
-    assert atac_peaks._unique_fragments(raw, unique) == {5: 1, 4: 3, 3: 1}
+    assert atac_peaks.write_unique_fragments(raw, unique) == {5: 1, 4: 3, 3: 1}
     assert atac_peaks._fragments_in_peaks(unique, narrow) == 2
 
 

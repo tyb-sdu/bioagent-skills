@@ -13,10 +13,11 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
+    from . import atac, atac_consensus, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
+    import atac_consensus
     import atac_peaks
     import bam_coverage
     import chip_peaks
@@ -239,6 +240,15 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == atac_consensus.WORKFLOW_ID:
+            summary = record["summary"]
+            counts = {key: summary[key] for key in ("samples", "peaks", "consensus_bp", "min_samples")}
+            if (all(type(value) is int for value in counts.values())
+                    and 2 <= counts["samples"] <= atac_consensus.MAX_SAMPLES
+                    and 1 <= counts["min_samples"] <= counts["samples"]
+                    and 1 <= counts["peaks"] <= min(atac_consensus.MAX_PEAKS, counts["consensus_bp"])
+                    and counts["consensus_bp"] <= sum(chip_peaks.AUTOSOMES.values())):
+                return {"compute_host": host, **counts}
         if workflow_id == atac_peaks.WORKFLOW_ID:
             summary = record["summary"]
             fields = ("peaks", "fragments", "fragments_in_peaks", "coordinate_duplicates")
@@ -1043,6 +1053,20 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_atac_consensus(source_job_ids: list[str] | None = None, min_samples: int = 2,
+                               sample_ids: list[str] | None = None) -> dict[str, Any]:
+        """Prepare a shared ATAC peak BED and a raw peak-by-sample fragment-count matrix from 2–16 completed bulk ATAC peak jobs. Provide matching unique sample IDs or use defaults. Omit jobs for a two-sample demo and approve in the browser."""
+        if source_job_ids is not None and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。请使用默认审阅连接。")
+        try:
+            job = store.create(atac_consensus.TITLE if source_job_ids is not None else atac_consensus.DEFAULT_REQUEST,
+                               workflow_id=atac_consensus.WORKFLOW_ID, atac_consensus_parents=source_job_ids,
+                               atac_consensus_options={"min_samples": min_samples, "sample_ids": sample_ids})
+            return browser_job(job, port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_peak_annotation(bed_text: str | None = None, source_job_id: str | None = None) -> dict[str, Any]:
         """Prepare annotation of human GRCh38 peaks from a completed ChIP-seq or bulk ATAC-seq peak call, up to 512 KiB of BED text, or an uploaded file. Omit both inputs for the demo. Confirm in the browser."""
         if (bed_text is not None or source_job_id is not None) and allow_teaching_submit:
@@ -1109,7 +1133,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
                 bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID,
-                rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID, atac_peaks.WORKFLOW_ID)):
+                rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID, atac_peaks.WORKFLOW_ID,
+                atac_consensus.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

@@ -128,13 +128,13 @@ def stage_bed(source, target, paired, demo):
     return reference, {_canonical(name): size for name, size in contigs.items()}, units
 
 
-def write_demo_bam(path, *, treatment, paired=True, human_header=False):
+def write_demo_bam(path, *, treatment, paired=True, human_header=False, signal_offset=0):
     import pysam
 
     lengths = AUTOSOMES if human_header else {"chr1": 80_000}
     header = {"HD": {"SO": "coordinate"}, "SQ": [{"SN": name, "LN": size} for name, size in lengths.items()]}
     background = list(range(400, 78_000, 160 if treatment else 105))
-    signal = list(range(19_920, 20_121)) if treatment else []
+    signal = list(range(19_920 + signal_offset, 20_121 + signal_offset)) if treatment else []
     segments = []
     for i, start in enumerate(sorted(background + signal)):
         if paired:

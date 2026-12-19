@@ -40,6 +40,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_vcf_overview` 汇总人类 VCF 的染色体分布、变异类型和样本基因型缺失率。默认审阅连接支持小型公开 `vcf_text`，自有或压缩文件从工作台上传。按需设置 `pass_only` 与 `min_qual`，网页确认后执行。
 - 用 `prepare_chipseq_peaks` 引用 GRCh38 的 ChIP 和 Input 比对任务，经网页确认后下载 narrowPeak。
 - 用 `prepare_bulk_atac_peaks` 引用已完成的 GRCh38 双端 ATAC-seq 比对任务，输出开放染色质候选峰和片段质控。
+- 用 `prepare_atac_consensus` 合并多个已完成的 bulk ATAC-seq 峰任务。输出共识峰、峰 × 样本原始计数矩阵与样本统计。
 - 用 `prepare_peak_annotation` 注释 GRCh38（hg38）的 ATAC-seq 或 ChIP-seq 峰。可引用已完成的窄峰任务，提交小型 `bed_text`，或在工作台上传峰文件。网页确认后取得位置分类、最近 TSS 和基因名。
 - 用 `prepare_pathway_enrichment` 选择 `ora` 或 `prerank`，以及 GO 分支和 Reactome。省略表格为教学计划。对于默认审阅连接，先由用户明确指定完整差异表或完整排序，再传入表格文本创建待确认的富集任务并提供网页确认链接。大表可在网页上传。
 - 用户尚无 GSE 编号时，打开工作台「GEO 人类表达矩阵导入」中的主题检索，按主题、测定类型和样本数筛选候选研究。

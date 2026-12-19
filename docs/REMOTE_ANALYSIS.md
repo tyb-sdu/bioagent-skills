@@ -244,6 +244,14 @@ MACS3 默认 q 值阈值为 0.05，使用 `hs` 有效基因组大小。纳入 MA
 
 输出包含 `atac-peaks.narrowpeak`、片段长度 TSV、对比图和简报。FRiP 在这里指去重后与任意峰至少相交 1 bp 的片段比例。分母为实际用于调用峰的片段，峰之间的重叠不会重复计数。结果可接续 GRCh38 峰注释。MCP 调用 `prepare_bulk_atac_peaks(source_job_id)`，通过 `review_url` 确认后用 `get_job` 获取结果。省略任务编号可准备合成教学示例。
 
+## 多样本 ATAC-seq 共识峰与计数矩阵
+
+在网页选择「多样本 ATAC-seq 共识峰与计数矩阵」，添加 2 至 16 个使用同一 GRCh38 参考的 ATAC-seq 峰检测任务。也可从某个峰任务点击「加入 ATAC-seq 共识峰分析」。按任务顺序填写样本编号，或接受默认的 S01、S02 等。计算主机复用 `.[read-alignment]`。
+
+每个参考位置由覆盖该位置的样本数决定是否保留。同一样本内重叠的峰只贡献一次支持。默认要求至少 2 个样本支持，并合并保留下来的相邻区间。对每个样本重用其比对结果，采用单样本 ATAC 流程相同的片段过滤与去重方式。一个片段相交多个共识峰时会分别进入各峰的计数，样本 FRiP 只计一次。 [BEDTools 多样本区间交集定义](https://bedtools.readthedocs.io/en/latest/content/tools/multiinter.html)
+
+下载 `atac-consensus.bed`、`atac-counts.tsv` 和 `atac-consensus-samples.tsv` 查看共识峰、原始计数及样本统计。也可直接从结果页创建峰注释。MCP 使用 `prepare_atac_consensus`，传入 `source_job_ids`，可选 `min_samples` 和同顺序的 `sample_ids`。在 `review_url` 确认后，用 `get_job` 获取下载链接。省略来源可准备双样本合成示例。
+
 ## 人类表观组峰注释
 
 在工作台选择「人类表观组峰注释」。上传 **GRCh38（hg38）** 的 ATAC-seq 或 ChIP-seq 峰文件。支持 BED、narrowPeak、broadPeak 和相应 gzip 文件，上传最多 8 MiB，解压最多 32 MiB，最多 200,000 个峰。输入前三列为染色体、起点和终点，第四列可提供峰名称。区间使用 BED 的 0 基半开坐标，分类使用整个峰区间。 [BED 格式规范](https://samtools.github.io/hts-specs/BEDv1.pdf) · [UCSC 的 narrowPeak 与 broadPeak 格式](https://genome.ucsc.edu/FAQ/FAQformat.html)

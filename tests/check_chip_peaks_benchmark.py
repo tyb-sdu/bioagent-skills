@@ -16,7 +16,7 @@ from check_trajectory_workflow import SmokeJobStore
 from workbench_browser import approve_in_browser, call_stdio, running_workbench
 
 
-def completed_alignment(store, *, treatment, paired, reference="GRCh38-fixture"):
+def completed_alignment(store, *, treatment, paired, reference="GRCh38-fixture", signal_offset=0):
     """Register coordinate-sorted synthetic BAM with the same metadata as an alignment job."""
     job_id = uuid4().hex
     folder = store.root / job_id
@@ -24,11 +24,13 @@ def completed_alignment(store, *, treatment, paired, reference="GRCh38-fixture")
     layout = "paired-end" if paired else "single-end"
     plan = {"id": read_alignment.WORKFLOW_ID, "title": read_alignment.TITLE, "input_mode": layout,
             "layout": layout, "outputs": list(read_alignment.OUTPUTS)}
-    chip_peaks.write_demo_bam(folder / read_alignment.BAM, treatment=treatment, paired=paired, human_header=True)
+    chip_peaks.write_demo_bam(folder / read_alignment.BAM, treatment=treatment, paired=paired,
+                             human_header=True, signal_offset=signal_offset)
+    labels = [f"fixture-{treatment}-{signal_offset}-{mate}" for mate in range(2 if paired else 1)]
     (folder / "run.json").write_text(json.dumps({
         "workflow": read_alignment.WORKFLOW_ID, "layout": layout,
         "reference": {"source": "host-index", "alias": reference},
-        "read_sha256": ["chip" if treatment else "input"]}), encoding="utf-8")
+        "read_sha256": labels}), encoding="utf-8")
     with store._connect() as db:
         db.execute("""
             INSERT INTO jobs (id, status, request, plan, progress, message, artifacts, created_at, updated_at, heartbeat_at)

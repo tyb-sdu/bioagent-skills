@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, atac_consensus, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -50,6 +50,7 @@ else:
     import multiomics
     import splicing
     import atac
+    import atac_consensus
     import atac_peaks
     import bam_coverage
     import chip_peaks
@@ -130,6 +131,9 @@ ARTIFACT_TYPES = {
     chip_peaks.PEAKS: "text/tab-separated-values; charset=utf-8",
     atac_peaks.PEAKS: "text/tab-separated-values; charset=utf-8",
     atac_peaks.LENGTHS: "text/tab-separated-values; charset=utf-8",
+    atac_consensus.BED: "text/tab-separated-values; charset=utf-8",
+    atac_consensus.MATRIX: "text/tab-separated-values; charset=utf-8",
+    atac_consensus.SAMPLES: "text/tab-separated-values; charset=utf-8",
     rna_counts.COUNTS: "text/tab-separated-values; charset=utf-8",
     rna_counts.ASSIGNMENT: "text/tab-separated-values; charset=utf-8",
     rna_count_matrix.MATRIX: "text/tab-separated-values; charset=utf-8",
@@ -559,6 +563,12 @@ class Handler(BaseHTTPRequestHandler):
                 if "bed_a" in payload:
                     job_args.update(bed_a=decode_upload(payload["bed_a"], interval_overlap.MAX_UPLOAD_BYTES),
                                     bed_b=decode_upload(payload["bed_b"], interval_overlap.MAX_UPLOAD_BYTES))
+            elif workflow == atac_consensus.WORKFLOW_ID:
+                if (set(payload) - {"request", "source_job_ids", "consensus_options"}
+                        or ("source_job_ids" in payload and not isinstance(payload["source_job_ids"], list))):
+                    raise RequestError(400, "请选择 bulk ATAC-seq 峰检测任务，或使用教学示例。")
+                job_args.update(workflow_id=workflow, atac_consensus_parents=payload.get("source_job_ids"),
+                                atac_consensus_options=payload.get("consensus_options"))
             elif workflow == atac_peaks.WORKFLOW_ID:
                 if (set(payload) - {"request", "source_job_id", "atac_peak_options"}
                         or ("source_job_id" in payload and not isinstance(payload["source_job_id"], str))):

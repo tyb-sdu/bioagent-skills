@@ -185,6 +185,7 @@
             <option value="human-cnv-overview">人类拷贝数变异分段概览</option>
             <option value="chipseq-narrow-peaks">ChIP-seq 窄峰检测</option>
             <option value="bulk-atac-narrow-peaks">bulk ATAC-seq 开放染色质峰检测</option>
+            <option value="bulk-atac-consensus">多样本 ATAC-seq 共识峰与计数矩阵</option>
             <option value="human-peak-annotation">人类表观组峰注释</option>
             <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
@@ -562,6 +563,20 @@
             </label>
             <p class="help">上传 BED、narrowPeak、broadPeak 或对应的 gzip。输入使用同一参考组装和染色体命名，前三列为染色体、起点和终点。</p>
           </div>
+          <div class="files" id="atac-consensus-source" hidden>
+            <label for="atac-consensus-recent">从近期已完成的 ATAC-seq 峰任务添加样本
+              <select id="atac-consensus-recent" class="workflow"><option value="">选择任务</option></select>
+            </label>
+            <label for="atac-consensus-ids">ATAC-seq 峰任务编号（每行一个，2 至 16 个）
+              <textarea id="atac-consensus-ids" rows="3" maxlength="650" spellcheck="false"></textarea>
+            </label>
+            <label for="atac-consensus-samples">样本编号（可选，按任务顺序填写，每行一个）
+              <textarea id="atac-consensus-samples" rows="2" maxlength="1050" spellcheck="false"></textarea>
+            </label>
+            <label for="atac-consensus-minimum">形成共识峰所需的最低样本数
+              <input class="workflow" id="atac-consensus-minimum" type="number" value="2" min="1" max="16" step="1" disabled>
+            </label>
+          </div>
           <div class="files" id="atac-peak-source" hidden>
             <label for="atac-peaks-parent">已完成的 GRCh38 双端 ATAC-seq 比对任务编号
               <input class="workflow" id="atac-peaks-parent" type="text" maxlength="32" autocomplete="off">
@@ -586,7 +601,7 @@
             <p class="help">两个任务须使用同一 GRCh38 参考和相同读段布局。</p>
           </div>
           <div class="files" id="peak-file" hidden>
-            <label for="peak-annotation-parent">引用已完成的 ChIP-seq 或 bulk ATAC-seq 窄峰检测任务
+            <label for="peak-annotation-parent">引用已完成的 GRCh38 窄峰或共识峰任务
               <input class="workflow" id="peak-annotation-parent" type="text" maxlength="32" autocomplete="off">
             </label>
             <label for="peak-upload">GRCh38（hg38）峰文件（最多 8 MiB）
@@ -742,7 +757,8 @@
             <button id="germline-followup" class="button secondary" type="button" hidden>用比对结果检测小变异</button>
             <button id="chip-peak-followup" class="button secondary" type="button" hidden>用比对结果做 ChIP-seq 峰检测</button>
             <button id="atac-peak-followup" class="button secondary" type="button" hidden>用比对结果做 bulk ATAC-seq 峰检测</button>
-            <button id="called-peaks-annotate" class="button secondary" type="button" hidden>注释这些窄峰</button>
+            <button id="atac-consensus-add" class="button secondary" type="button" hidden>加入 ATAC-seq 共识峰分析</button>
+            <button id="called-peaks-annotate" class="button secondary" type="button" hidden>注释这些峰区间</button>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
             <img id="result-heatmap" class="plot" alt="代谢组差异特征热图" hidden>
             <form id="study-form" class="files" hidden>
@@ -827,6 +843,9 @@
       'chip-peaks.narrowpeak': '候选峰 narrowPeak',
       'atac-peaks.narrowpeak': '开放染色质峰 narrowPeak',
       'atac-fragment-lengths.tsv': '片段长度统计 TSV',
+      'atac-consensus.bed': '共识峰 BED',
+      'atac-counts.tsv': '共识峰片段计数矩阵 TSV',
+      'atac-consensus-samples.tsv': '共识峰样本统计 TSV',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -895,6 +914,7 @@
       'human-cnv-overview': {demo: '演示已有拷贝数分段的增益、缺失和覆盖比例', custom: '汇总拷贝数分段的增益与缺失', format: '使用 log₂ 拷贝数分段表'},
       'chipseq-narrow-peaks': {demo: '演示 ChIP-seq 窄峰检测', custom: '从 ChIP 与 Input 比对结果检测窄峰', format: '引用两个使用同一 GRCh38 参考的已完成比对任务'},
       'bulk-atac-narrow-peaks': {demo: '演示 bulk ATAC-seq 峰检测与片段质控', custom: '检测开放染色质峰与计算 FRiP', format: '引用已完成的 GRCh38 双端 ATAC-seq 比对任务'},
+      'bulk-atac-consensus': {demo: '演示多样本 ATAC-seq 共识峰与原始片段计数', custom: '计算多样本共识峰和片段计数', format: '引用 2 至 16 个已完成的 ATAC-seq 峰任务'},
       'human-peak-annotation': {demo: '演示 ATAC-seq 与 ChIP-seq 峰注释', custom: '注释 GRCh38 峰区间', format: '引用窄峰检测结果或使用 GRCh38 BED 峰文件'},
       'genomic-interval-overlap': {demo: '演示两组基因组区间的交集与覆盖', custom: '比较两组基因组区间', format: '使用两份 BED 或峰文件'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
@@ -1173,22 +1193,28 @@
       byId('chip-peak-followup').hidden = byId('bam-coverage-followup').hidden || plan.input_mode === 'demo';
       byId('atac-peak-followup').hidden = byId('chip-peak-followup').hidden || plan.layout !== 'paired-end';
       byId('called-peaks-annotate').hidden = state !== 'completed' || plan.input_mode === 'demo' ||
-        !['chipseq-narrow-peaks', 'bulk-atac-narrow-peaks'].includes(plan.id);
+        !['chipseq-narrow-peaks', 'bulk-atac-narrow-peaks', 'bulk-atac-consensus'].includes(plan.id);
+      byId('atac-consensus-add').hidden = state !== 'completed' || plan.id !== 'bulk-atac-narrow-peaks' || plan.input_mode === 'demo';
       showResults(job);
+    }
+
+    function updateSourcePicker(id, jobs, workflow, placeholder, label) {
+      const candidates = jobs.filter((job) => job.status === 'completed' && job.plan.id === workflow
+        && job.plan.input_mode !== 'demo');
+      const picker = byId(id);
+      const key = candidates.map((job) => job.id).join(',');
+      if (picker.dataset.jobs === key) return;
+      picker.dataset.jobs = key;
+      picker.replaceChildren(new Option(placeholder, ''));
+      for (const job of candidates) picker.add(new Option(`${label(job)} · ${job.id.slice(0, 8)}`, job.id));
     }
 
     function showHistory(jobs) {
       const signature = JSON.stringify([selected, ...jobs.map((job) => [job.id, job.status, job.updated_at])]);
       if (signature === historySignature) return;
       historySignature = signature;
-      const rnaJobs = jobs.filter((job) => job.status === 'completed' && job.plan.id === 'bulk-rnaseq-gene-counts'
-        && job.plan.input_mode !== 'demo');
-      const picker = byId('rna-matrix-recent');
-      if (picker.dataset.jobs !== rnaJobs.map((job) => job.id).join(',')) {
-        picker.dataset.jobs = rnaJobs.map((job) => job.id).join(',');
-        picker.replaceChildren(new Option('选择样本', ''));
-        for (const job of rnaJobs) picker.add(new Option(`${job.plan.sample_id} · ${job.id.slice(0, 8)}`, job.id));
-      }
+      updateSourcePicker('rna-matrix-recent', jobs, 'bulk-rnaseq-gene-counts', '选择样本', (job) => job.plan.sample_id);
+      updateSourcePicker('atac-consensus-recent', jobs, 'bulk-atac-narrow-peaks', '选择任务', (job) => job.request);
       const list = byId('job-list');
       const focusedJob = list.contains(document.activeElement) ? document.activeElement.dataset.job : null;
       let restoreFocus = null;
@@ -1286,7 +1312,8 @@
       const alignmentChild = ['bam-coverage-qc', 'germline-small-variants', 'chipseq-narrow-peaks', 'bulk-atac-narrow-peaks'].includes(workflow);
       byId('custom-label').textContent = geo ? '公开数据库' : alignmentChild ? '已有比对任务'
         : workflow === 'bulk-rnaseq-gene-counts' ? '已有清洗任务'
-        : workflow === 'bulk-rnaseq-count-matrix' ? '已有计数任务' : '本机文件';
+        : workflow === 'bulk-rnaseq-count-matrix' ? '已有计数任务'
+        : workflow === 'bulk-atac-consensus' ? '已有峰检测任务' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
@@ -1329,6 +1356,8 @@
       byId('vcf-file').hidden = !custom || workflow !== 'human-vcf-overview';
       byId('vcf-options').hidden = workflow !== 'human-vcf-overview';
       byId('peak-file').hidden = !custom || workflow !== 'human-peak-annotation';
+      const atacConsensus = custom && workflow === 'bulk-atac-consensus';
+      byId('atac-consensus-source').hidden = byId('atac-consensus-minimum').disabled = !atacConsensus;
       const atacPeaks = custom && workflow === 'bulk-atac-narrow-peaks';
       byId('atac-peak-source').hidden = byId('atac-peaks-qvalue').disabled = !atacPeaks;
       const chip = custom && workflow === 'chipseq-narrow-peaks';
@@ -1357,7 +1386,7 @@
       byId('plot-ylabel-field').hidden = chart === 'histogram';
       byId('plot-group-field').hidden = !['scatter', 'line'].includes(chart);
       byId('plot-missing-field').hidden = chart === 'line';
-      byId('file-note').hidden = !custom || !computeHost || geo || alignmentChild || workflow === 'bulk-rnaseq-count-matrix';
+      byId('file-note').hidden = !custom || !computeHost || geo || alignmentChild || workflow === 'bulk-rnaseq-count-matrix' || atacConsensus;
       byId('custom-format').textContent = workflows[workflow].format;
       if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
       showMessage('form-error', '');
@@ -1583,6 +1612,19 @@
               if (!suffix) throw new Error('请选择两份 BED、narrowPeak、broadPeak 或对应的 gzip 文件。');
               data[`bed_${side}`] = await readFile(file, suffix, 8);
             }
+          } else if (workflow === 'bulk-atac-consensus') {
+            const ids = byId('atac-consensus-ids').value.trim().split(/[\s,，]+/).filter(Boolean);
+            const samples = byId('atac-consensus-samples').value.trim().split(/[\s,，]+/).filter(Boolean);
+            const minimum = byId('atac-consensus-minimum').valueAsNumber;
+            if (ids.length < 2 || ids.length > 16 || new Set(ids).size !== ids.length || ids.some((id) => !jobId.test(id))) {
+              throw new Error('请选择 2 至 16 个不同的 ATAC-seq 峰任务。');
+            }
+            if (!Number.isInteger(minimum) || minimum < 1 || minimum > ids.length) {
+              throw new Error('最低样本数须介于 1 与所选任务数之间。');
+            }
+            data.source_job_ids = ids;
+            data.consensus_options = {min_samples: minimum};
+            if (samples.length) data.consensus_options.sample_ids = samples;
           } else if (workflow === 'bulk-atac-narrow-peaks') {
             const parent = byId('atac-peaks-parent').value.trim();
             const qvalue = byId('atac-peaks-qvalue').valueAsNumber;
@@ -1774,21 +1816,21 @@
       updateInput();
       byId('alignment-reference').focus();
     });
-    function addRnaCount(id) {
+    function addSourceJob(fieldId, id) {
       if (!jobId.test(id)) return;
-      const field = byId('rna-matrix-ids');
+      const field = byId(fieldId);
       const ids = field.value.trim().split(/[\s,，]+/).filter(Boolean);
       if (!ids.includes(id)) field.value = [...ids, id].join('\n');
     }
     byId('rna-matrix-recent').addEventListener('change', (event) => {
-      addRnaCount(event.target.value);
+      addSourceJob('rna-matrix-ids', event.target.value);
       event.target.value = '';
     });
     byId('rna-matrix-add').addEventListener('click', () => {
       if (current?.status !== 'completed' || current.plan.id !== 'bulk-rnaseq-gene-counts') return;
       byId('workflow').value = 'bulk-rnaseq-count-matrix';
       form.querySelector('input[name="mode"][value="custom"]').checked = true;
-      addRnaCount(current.id);
+      addSourceJob('rna-matrix-ids', current.id);
       updateInput();
       byId('rna-matrix-recent').focus();
     });
@@ -1824,8 +1866,21 @@
         byId(input).focus();
       });
     }
+    byId('atac-consensus-recent').addEventListener('change', (event) => {
+      addSourceJob('atac-consensus-ids', event.target.value);
+      event.target.value = '';
+    });
+    byId('atac-consensus-add').addEventListener('click', () => {
+      if (current?.status !== 'completed' || current.plan.id !== 'bulk-atac-narrow-peaks') return;
+      byId('workflow').value = 'bulk-atac-consensus';
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      addSourceJob('atac-consensus-ids', current.id);
+      updateInput();
+      byId('atac-consensus-recent').focus();
+    });
     byId('called-peaks-annotate').addEventListener('click', () => {
-      if (current?.status !== 'completed' || !['chipseq-narrow-peaks', 'bulk-atac-narrow-peaks'].includes(current.plan.id)) return;
+      if (current?.status !== 'completed' ||
+          !['chipseq-narrow-peaks', 'bulk-atac-narrow-peaks', 'bulk-atac-consensus'].includes(current.plan.id)) return;
       byId('workflow').value = 'human-peak-annotation';
       form.querySelector('input[name="mode"][value="custom"]').checked = true;
       byId('peak-annotation-parent').value = current.id;
