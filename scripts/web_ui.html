@@ -167,6 +167,7 @@
             <option value="short-read-alignment">短读段参考基因组比对</option>
             <option value="bam-coverage-qc">BAM 深度与覆盖质控</option>
             <option value="germline-small-variants">单样本胚系小变异检测</option>
+            <option value="bulk-rnaseq-gene-counts">bulk RNA-seq 基因计数</option>
             <option value="target-gene-coexpression">目标基因共表达分析</option>
             <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="survival-overview">生存分析</option>
@@ -355,6 +356,31 @@
             <p class="help">使用 sample_id 和 group 两列，与丰度表中的样本一一对应。支持 2 至 8 组。</p>
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
+            </label>
+          </div>
+          <div class="files" id="rna-counts-source" hidden>
+            <label for="rna-counts-parent">已完成的 RNA-seq FASTQ 清洗任务编号
+              <input class="workflow" id="rna-counts-parent" type="text" maxlength="32" autocomplete="off">
+            </label>
+            <label for="rna-counts-sample">样本编号
+              <input class="workflow" id="rna-counts-sample" type="text" maxlength="64" value="sample" autocomplete="off">
+            </label>
+            <label for="rna-counts-strand">文库链特异性
+              <select id="rna-counts-strand" class="workflow">
+                <option value="unstranded">非链特异</option>
+                <option value="forward">正向链特异</option>
+                <option value="reverse">反向链特异</option>
+              </select>
+            </label>
+            <label for="rna-counts-alias">计算主机的参考索引编号
+              <input class="workflow" id="rna-counts-alias" type="text" maxlength="60" autocomplete="off">
+            </label>
+            <p class="help">也可上传同一参考组装的 FASTA 和 GTF，每份最多 8 MiB。</p>
+            <label for="rna-counts-fasta">参考 FASTA
+              <input id="rna-counts-fasta" type="file" accept=".fa,.fna,.fasta,.fa.gz,.fna.gz,.fasta.gz">
+            </label>
+            <label for="rna-counts-gtf">基因注释 GTF
+              <input id="rna-counts-gtf" type="file" accept=".gtf,.gtf.gz">
             </label>
           </div>
           <div class="files" id="germline-source" hidden>
@@ -669,6 +695,7 @@
             </div>
             <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
             <button id="alignment-followup" class="button secondary" type="button" hidden>用清洗结果做参考基因组比对</button>
+            <button id="rna-counts-followup" class="button secondary" type="button" hidden>用清洗结果做 RNA-seq 基因计数</button>
             <button id="bam-coverage-followup" class="button secondary" type="button" hidden>用比对结果做覆盖质控</button>
             <button id="germline-followup" class="button secondary" type="button" hidden>用比对结果检测小变异</button>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
@@ -748,6 +775,8 @@
       'bam-coverage.csv': '逐参考序列深度与覆盖表',
       'small-variants.vcf.gz': 'SNP 与短 INDEL VCF',
       'small-variants.vcf.gz.tbi': 'VCF 索引',
+      'rna-gene-counts.tsv': '基因原始计数 TSV',
+      'rna-assignment.tsv': '计数分配统计 TSV',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -798,6 +827,7 @@
       'short-read-alignment': {demo: '演示清洗后的双端 DNA 读段比对与 BAM 排序', custom: '把清洗后的 DNA 短读段比对到参考基因组', format: '使用清洗任务或单端、双端 FASTQ，并指定参考基因组'},
       'bam-coverage-qc': {demo: '演示 BAM 深度与覆盖质控', custom: '统计 BAM 的读段深度和覆盖程度', format: '引用已完成的短读段比对任务'},
       'germline-small-variants': {demo: '演示从 BAM 检测 SNP 和短 INDEL', custom: '检测单样本胚系 SNP 与短 INDEL', format: '引用已完成的人类 DNA 比对任务'},
+      'bulk-rnaseq-gene-counts': {demo: '演示从清洗后的 RNA-seq 读段生成基因计数', custom: '将 RNA-seq 读段比对并汇总为基因计数', format: '引用已完成的 FASTQ 清洗任务与匹配的参考或索引'},
       'target-gene-coexpression': {demo: '演示目标基因的正、负共表达', custom: '比较目标基因与其他基因的表达趋势', format: '使用归一化表达矩阵'},
       'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'survival-overview': {demo: '演示 Kaplan–Meier 生存曲线与组间 log-rank 检验', custom: '估计分组生存曲线并比较组间差异', format: '使用随访表和样本分组表'},
@@ -1082,6 +1112,7 @@
       cancel.hidden = !['pending', 'queued', 'running'].includes(state);
       byId('job-actions').hidden = approve.hidden && cancel.hidden;
       byId('alignment-followup').hidden = state !== 'completed' || plan.id !== 'fastq-read-cleaning';
+      byId('rna-counts-followup').hidden = byId('alignment-followup').hidden;
       byId('bam-coverage-followup').hidden = state !== 'completed' || plan.id !== 'short-read-alignment';
       byId('germline-followup').hidden = byId('bam-coverage-followup').hidden;
       showResults(job);
@@ -1186,7 +1217,8 @@
       byId('geo-options').hidden = !custom || !geo;
       byId('annotation-input').hidden = !custom || workflow !== 'human-gene-annotation';
       const alignmentChild = ['bam-coverage-qc', 'germline-small-variants'].includes(workflow);
-      byId('custom-label').textContent = geo ? '公开数据库' : alignmentChild ? '已有比对任务' : '本机文件';
+      byId('custom-label').textContent = geo ? '公开数据库' : alignmentChild ? '已有比对任务'
+        : workflow === 'bulk-rnaseq-gene-counts' ? '已有清洗任务' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
@@ -1215,6 +1247,7 @@
       byId('read-alignment-files').hidden = !custom || workflow !== 'short-read-alignment';
       byId('bam-coverage-source').hidden = !custom || workflow !== 'bam-coverage-qc';
       byId('germline-source').hidden = !custom || workflow !== 'germline-small-variants';
+      byId('rna-counts-source').hidden = !custom || workflow !== 'bulk-rnaseq-gene-counts';
       byId('fastq-clean-r2-options').hidden = !byId('fastq-clean-r2').files.length;
       byId('fastq-clean-quality').disabled = byId('fastq-clean-length').disabled =
         !custom || workflow !== 'fastq-read-cleaning';
@@ -1354,6 +1387,23 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'bulk-rnaseq-gene-counts') {
+            const parent = byId('rna-counts-parent').value.trim();
+            const alias = byId('rna-counts-alias').value.trim();
+            const fasta = byId('rna-counts-fasta').files[0];
+            const gtf = byId('rna-counts-gtf').files[0];
+            if (!jobId.test(parent)) throw new Error('请填写已完成的 FASTQ 清洗任务编号。');
+            if (alias ? fasta || gtf : !fasta || !gtf) throw new Error('请选择一个索引编号，或同时上传 FASTA 和 GTF。');
+            data.source_job_id = parent;
+            data.rna_options = {sample_id: byId('rna-counts-sample').value.trim(), strand: byId('rna-counts-strand').value};
+            if (alias) data.rna_options.reference_alias = alias;
+            else {
+              const faSuffix = fasta.name.toLowerCase().match(/\.(?:fa|fasta|fna)(?:\.gz)?$/)?.[0];
+              const gtfSuffix = gtf.name.toLowerCase().match(/\.gtf(?:\.gz)?$/)?.[0];
+              if (!faSuffix || !gtfSuffix) throw new Error('请选择 FASTA 和 GTF 文件，可使用 gzip 压缩。');
+              data.reference_fasta = await readFile(fasta, faSuffix, 8);
+              data.annotation_gtf = await readFile(gtf, gtfSuffix, 8);
+            }
           } else if (['bam-coverage-qc', 'germline-small-variants'].includes(workflow)) {
             const parent = byId(workflow === 'bam-coverage-qc' ? 'bam-coverage-parent' : 'germline-parent').value.trim();
             if (!jobId.test(parent)) throw new Error('请填写已完成的比对任务编号。');
@@ -1614,6 +1664,14 @@
       byId('alignment-r2').value = '';
       updateInput();
       byId('alignment-reference').focus();
+    });
+    byId('rna-counts-followup').addEventListener('click', () => {
+      if (current?.status !== 'completed' || current.plan.id !== 'fastq-read-cleaning') return;
+      byId('workflow').value = 'bulk-rnaseq-gene-counts';
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      byId('rna-counts-parent').value = current.id;
+      updateInput();
+      byId('rna-counts-sample').focus();
     });
     for (const [button, workflow, input] of [
       ['bam-coverage-followup', 'bam-coverage-qc', 'bam-coverage-parent'],

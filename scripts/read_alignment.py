@@ -168,13 +168,17 @@ def _read_inputs(directory, paths, source, demo):
     if demo is not None:
         return demo[:len(paths)]
     if source is not None:
-        filenames = ("cleaned-r1.fastq.gz", "cleaned-r2.fastq.gz") if len(paths) == 2 else ("cleaned.fastq.gz",)
-        try:
-            with ZipFile(source) as archive:
-                return tuple(_read_bounded_file(archive, name) for name in filenames)
-        except (OSError, KeyError, BadZipFile, ZlibError) as error:
-            raise AlignmentError("清洗任务的 FASTQ 结果无法读取。") from error
+        return read_cleaned_archive(source, len(paths) == 2)
     return tuple((directory / name).read_bytes() for name in (INPUT_R1, INPUT_R2)[:len(paths)])
+
+
+def read_cleaned_archive(source, paired):
+    filenames = ("cleaned-r1.fastq.gz", "cleaned-r2.fastq.gz") if paired else ("cleaned.fastq.gz",)
+    try:
+        with ZipFile(source) as archive:
+            return tuple(_read_bounded_file(archive, name) for name in filenames)
+    except (OSError, KeyError, BadZipFile, ZlibError) as error:
+        raise AlignmentError("清洗任务的 FASTQ 结果无法读取。") from error
 
 
 def _read_bounded_file(archive, name):
@@ -186,7 +190,7 @@ def _mate_id(header):
     return re.sub(r"/[12]$", "", header.split()[0])
 
 
-def _stage_reads(raw_files, paths, *, from_archive):
+def stage_reads(raw_files, paths, *, from_archive):
     with ExitStack() as stack:
         records = [stack.enter_context(closing(fastq_qc.read_records(raw, cleaned=from_archive))) for raw in raw_files]
         streams = [stack.enter_context(path.open("wb")) for path in paths]
@@ -290,7 +294,7 @@ def run_analysis(directory, mode, progress, *, plan, source):
         reads = [work / f"reads-{index}.fastq" for index in range(2 if layout == "paired-end" else 1)]
         progress(12, "正在检查清洗后的读段。")
         raw_reads = _read_inputs(directory, reads, source, demo_reads)
-        expected = _stage_reads(raw_reads, reads, from_archive=source is not None)
+        expected = stage_reads(raw_reads, reads, from_archive=source is not None)
         read_hashes = [sha256(raw).hexdigest() for raw in raw_reads]
         del raw_reads
 

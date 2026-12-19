@@ -9,6 +9,7 @@ on:
       - 'scripts/read_alignment.py'
       - 'scripts/bam_coverage.py'
       - 'scripts/small_variants.py'
+      - 'scripts/rna_counts.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
       - 'scripts/plots.py'
@@ -57,6 +58,7 @@ on:
       - 'tests/check_read_alignment_benchmark.py'
       - 'tests/check_bam_coverage_benchmark.py'
       - 'tests/check_small_variants_benchmark.py'
+      - 'tests/check_rna_counts_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
@@ -191,6 +193,29 @@ jobs:
         with:
           name: germline-small-variants-example
           path: ${{ runner.temp }}/small-variants-benchmark
+          if-no-files-found: error
+
+  rna-counts-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install HISAT2, Subread and BioAgent
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends hisat2 subread
+          python -m pip install --only-binary=:all: ".[fastq-clean,read-alignment,mcp]" "playwright==1.60.0"
+      - name: Verify RNA gene counting across splice junctions through browser and MCP
+        run: python tests/check_rna_counts_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bulk-rnaseq-gene-counts-example
+          path: ${{ runner.temp }}/rna-counts-benchmark
           if-no-files-found: error
 
   cnv-reference:

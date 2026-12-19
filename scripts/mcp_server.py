@@ -13,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bam_coverage, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
+    from . import atac, bam_coverage, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -42,6 +42,7 @@ else:
     import proteomics_differential
     import pseudobulk
     import read_alignment
+    import rna_counts
     import singlecell
     import singlecell_cluster
     import spatial
@@ -235,6 +236,16 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == rna_counts.WORKFLOW_ID:
+            stats = record["summary"]
+            counts = {key: stats[key] for key in ("input_units", "assigned", "genes", "spliced_reads")}
+            layout = record["layout"]
+            if (layout in read_alignment.MODES and all(type(n) is int and 0 <= n < 2**32 for n in counts.values())
+                    and 0 < counts["input_units"] and counts["assigned"] <= counts["input_units"]
+                    and 0 < counts["genes"] <= rna_counts.MAX_GENES
+                    and counts["spliced_reads"] <= (2 if layout == "paired-end" else 1) * counts["input_units"]):
+                return {"compute_host": host, "layout": layout, **counts,
+                        "assigned_fraction": counts["assigned"] / counts["input_units"]}
         if workflow_id == small_variants.WORKFLOW_ID:
             stats = record["summary"]
             variants = {key: stats[key] for key in ("records", "snps", "indels")}
@@ -676,6 +687,28 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_rna_gene_counts(source_job_id: str | None = None, reference_alias: str | None = None,
+                                reference_fasta: str | None = None, annotation_gtf: str | None = None,
+                                sample_id: str = "sample", strand: str = "unstranded") -> dict[str, Any]:
+        """Plan HISAT2/featureCounts for one cleaned bulk RNA-seq sample. Provide a completed FASTQ cleaning job and a host reference alias or small FASTA/GTF text. Set strand to unstranded, forward, or reverse. Omit input assets for a paired demo. Approve in the browser."""
+        custom = any(item is not None for item in (source_job_id, reference_alias, reference_fasta, annotation_gtf))
+        if custom and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。请使用默认审阅连接。")
+        assets = []
+        for raw in (reference_fasta, annotation_gtf):
+            if raw is not None and (len(raw) > fastq_qc.MAX_MCP_BYTES or not raw.isascii()):
+                raise ToolError("MCP 的参考 FASTA 和 GTF 文本须为 ASCII，各自最多 512 KiB。")
+            assets.append(raw.encode("ascii") if raw is not None else None)
+        options = {"sample_id": sample_id, "strand": strand, "reference_alias": reference_alias}
+        try:
+            job = store.create(rna_counts.TITLE if custom else rna_counts.DEFAULT_REQUEST,
+                               workflow_id=rna_counts.WORKFLOW_ID, rna_parent=source_job_id, rna_options=options,
+                               rna_reference=assets[0], rna_annotation=assets[1])
+            return browser_job(job, port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_coexpression(expression_table: str | None = None, target_gene: str | None = None) -> dict[str, Any]:
         """Compare one target gene with other genes in a normalized gene-by-sample expression table. Omit both fields for a demo. The review connector accepts CSV/TSV text up to 512 KiB. Confirm the plan in the browser."""
         message = "MCP 的表达矩阵上限为 512 KiB。较大的文件请在网页上传。"
@@ -994,7 +1027,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
-                bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID)):
+                bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary
