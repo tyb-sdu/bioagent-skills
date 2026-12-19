@@ -165,6 +165,7 @@
             <option value="fastq-read-qc">FASTQ 读段质控</option>
             <option value="fastq-read-cleaning">FASTQ 清洗</option>
             <option value="short-read-alignment">短读段参考基因组比对</option>
+            <option value="bam-coverage-qc">BAM 深度与覆盖质控</option>
             <option value="target-gene-coexpression">目标基因共表达分析</option>
             <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="survival-overview">生存分析</option>
@@ -353,6 +354,11 @@
             <p class="help">使用 sample_id 和 group 两列，与丰度表中的样本一一对应。支持 2 至 8 组。</p>
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
+            </label>
+          </div>
+          <div class="files" id="bam-coverage-source" hidden>
+            <label for="bam-coverage-parent">已完成的参考基因组比对任务编号
+              <input class="workflow" id="bam-coverage-parent" type="text" maxlength="32" autocomplete="off" spellcheck="false">
             </label>
           </div>
           <div class="files" id="read-alignment-files" hidden>
@@ -656,6 +662,7 @@
             </div>
             <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
             <button id="alignment-followup" class="button secondary" type="button" hidden>用清洗结果做参考基因组比对</button>
+            <button id="bam-coverage-followup" class="button secondary" type="button" hidden>用比对结果做覆盖质控</button>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
             <img id="result-heatmap" class="plot" alt="代谢组差异特征热图" hidden>
             <form id="study-form" class="files" hidden>
@@ -730,6 +737,7 @@
       'fastq-cleaning.zip': 'FASTQ 清洗结果包',
       'alignment.bam': '排序后的 BAM',
       'alignment.bam.bai': 'BAM 索引',
+      'bam-coverage.csv': '逐参考序列深度与覆盖表',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -778,6 +786,7 @@
       'fastq-read-qc': {demo: '演示 FASTQ 读长和碱基质量质控', custom: '查看读长、GC 含量与碱基质量', format: '使用 FASTQ 或 FASTQ.gz'},
       'fastq-read-cleaning': {demo: '演示双端 FASTQ 去接头和质量过滤', custom: '去接头、过滤低质量读段并比较清洗前后质控', format: '使用单端或双端 FASTQ 或 FASTQ.gz'},
       'short-read-alignment': {demo: '演示清洗后的双端 DNA 读段比对与 BAM 排序', custom: '把清洗后的 DNA 短读段比对到参考基因组', format: '使用清洗任务或单端、双端 FASTQ，并指定参考基因组'},
+      'bam-coverage-qc': {demo: '演示 BAM 深度与覆盖质控', custom: '统计 BAM 的读段深度和覆盖程度', format: '引用已完成的短读段比对任务'},
       'target-gene-coexpression': {demo: '演示目标基因的正、负共表达', custom: '比较目标基因与其他基因的表达趋势', format: '使用归一化表达矩阵'},
       'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'survival-overview': {demo: '演示 Kaplan–Meier 生存曲线与组间 log-rank 检验', custom: '估计分组生存曲线并比较组间差异', format: '使用随访表和样本分组表'},
@@ -1062,6 +1071,7 @@
       cancel.hidden = !['pending', 'queued', 'running'].includes(state);
       byId('job-actions').hidden = approve.hidden && cancel.hidden;
       byId('alignment-followup').hidden = state !== 'completed' || plan.id !== 'fastq-read-cleaning';
+      byId('bam-coverage-followup').hidden = state !== 'completed' || plan.id !== 'short-read-alignment';
       showResults(job);
     }
 
@@ -1163,7 +1173,7 @@
       const pseudobulk = workflow === 'human-singlecell-pseudobulk';
       byId('geo-options').hidden = !custom || !geo;
       byId('annotation-input').hidden = !custom || workflow !== 'human-gene-annotation';
-      byId('custom-label').textContent = geo ? '公开数据库' : '本机文件';
+      byId('custom-label').textContent = geo ? '公开数据库' : workflow === 'bam-coverage-qc' ? '已有比对任务' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
@@ -1190,6 +1200,7 @@
       byId('fastq-file').hidden = !custom || workflow !== 'fastq-read-qc';
       byId('fastq-clean-files').hidden = !custom || workflow !== 'fastq-read-cleaning';
       byId('read-alignment-files').hidden = !custom || workflow !== 'short-read-alignment';
+      byId('bam-coverage-source').hidden = !custom || workflow !== 'bam-coverage-qc';
       byId('fastq-clean-r2-options').hidden = !byId('fastq-clean-r2').files.length;
       byId('fastq-clean-quality').disabled = byId('fastq-clean-length').disabled =
         !custom || workflow !== 'fastq-read-cleaning';
@@ -1225,7 +1236,7 @@
       byId('plot-ylabel-field').hidden = chart === 'histogram';
       byId('plot-group-field').hidden = !['scatter', 'line'].includes(chart);
       byId('plot-missing-field').hidden = chart === 'line';
-      byId('file-note').hidden = !custom || !computeHost || geo;
+      byId('file-note').hidden = !custom || !computeHost || geo || workflow === 'bam-coverage-qc';
       byId('custom-format').textContent = workflows[workflow].format;
       if (!field.value.trim() || suggestedRequests.includes(field.value.trim())) field.value = workflows[workflow][mode];
       showMessage('form-error', '');
@@ -1329,6 +1340,10 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'bam-coverage-qc') {
+            const parent = byId('bam-coverage-parent').value.trim();
+            if (!jobId.test(parent)) throw new Error('请填写已完成的比对任务编号。');
+            data.source_job_id = parent;
           } else if (workflow === 'short-read-alignment') {
             const parent = byId('alignment-parent').value.trim();
             const r1 = byId('alignment-r1').files[0];
@@ -1585,6 +1600,14 @@
       byId('alignment-r2').value = '';
       updateInput();
       byId('alignment-reference').focus();
+    });
+    byId('bam-coverage-followup').addEventListener('click', () => {
+      if (current?.status !== 'completed' || current.plan.id !== 'short-read-alignment') return;
+      byId('workflow').value = 'bam-coverage-qc';
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      byId('bam-coverage-parent').value = current.id;
+      updateInput();
+      byId('bam-coverage-parent').focus();
     });
     approve.addEventListener('click', () => applyAction('submit'));
     cancel.addEventListener('click', () => applyAction('cancel'));

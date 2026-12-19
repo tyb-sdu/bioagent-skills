@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, bam_coverage, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -50,6 +50,7 @@ else:
     import multiomics
     import splicing
     import atac
+    import bam_coverage
     import cnv
     import coexpression
     import fastq_clean
@@ -118,6 +119,7 @@ ARTIFACT_TYPES = {
     "fastq-cleaning.zip": "application/zip",
     read_alignment.BAM: "application/octet-stream",
     read_alignment.BAI: "application/octet-stream",
+    bam_coverage.TABLE: "text/csv; charset=utf-8",
     "km-estimates.csv": "text/csv; charset=utf-8",
     "log-rank.csv": "text/csv; charset=utf-8",
     "survival.zip": "application/zip",
@@ -389,6 +391,11 @@ class Handler(BaseHTTPRequestHandler):
                 if "table" in payload:
                     job_args.update(table=decode_upload(payload["table"], microbiome.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["groups"], microbiome.MAX_GROUP_BYTES))
+            elif workflow == bam_coverage.WORKFLOW_ID:
+                if (set(payload) - {"request", "source_job_id"} or
+                        ("source_job_id" in payload and not isinstance(payload["source_job_id"], str))):
+                    raise RequestError(400, "请填写比对任务编号，或选择教学示例。")
+                job_args.update(workflow_id=workflow, bam_coverage_parent=payload.get("source_job_id"))
             elif workflow == read_alignment.WORKFLOW_ID:
                 if set(payload) - {"request", "source_job_id", "fastq", "fastq_r2", "reference_fasta", "reference_alias"}:
                     raise RequestError(400, "比对任务参数无效。")

@@ -76,7 +76,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                 "prepare_spatial_region_comparison", "prepare_proteomics_differential", "prepare_vcf_overview",
                 "prepare_peak_annotation", "prepare_metabolomics_differential", "prepare_microbiome_overview",
                 "prepare_multiomics_overview", "prepare_survival_analysis", "prepare_interval_overlap", "prepare_gwas_overview",
-                "prepare_cnv_overview", "prepare_coexpression", "prepare_fastq_qc", "prepare_fastq_cleaning", "prepare_read_alignment",
+                "prepare_cnv_overview", "prepare_coexpression", "prepare_fastq_qc", "prepare_fastq_cleaning", "prepare_read_alignment", "prepare_bam_coverage",
             })
             workflow = await client.call_tool("list_workflows")
             self.assertEqual(workflow.structured_content["workflows"][0]["id"], "trajectory-geometry")
@@ -92,7 +92,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                               "metabolomics-peak-differential", "microbiome-community-overview",
                               "transcriptome-proteome-overview", "survival-overview", "genomic-interval-overlap",
                               "human-gwas-overview", "human-cnv-overview", "target-gene-coexpression", "fastq-read-qc", "fastq-read-cleaning",
-                              "short-read-alignment"])
+                              "short-read-alignment", "bam-coverage-qc"])
             guidance = await client.call_tool("find_transcriptomics_tools", {"software_id": "DESeq2"})
             self.assertFalse(guidance.structured_content["software"][0]["recipe"]["automatic"])
             self.assertTrue((await client.call_tool("find_transcriptomics_tools", {"software_id": "not-a-reviewed-entry"})).is_error)

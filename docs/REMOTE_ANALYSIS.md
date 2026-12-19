@@ -276,6 +276,14 @@ MCP 调用 `prepare_fastq_cleaning`。单端提供 `r1_text` 或 `r1_gzip_base64
 
 MCP 调用 `prepare_read_alignment`。用 `source_job_id` 引用清洗结果，或提供各端的 `r1_text`、`r2_text` 或 `r1_gzip_base64`、`r2_gzip_base64`，每端上限 512 KiB。参考用 `reference_fasta`（ASCII 文本，最多 512 KiB）或 `reference_alias`。不带参数可生成教学示例。打开 `review_url` 确认，再用 `get_job` 获取比对摘要与 BAM、BAI 下载链接。
 
+## BAM 深度与覆盖质控
+
+打开已完成的短读段比对任务，点击「用比对结果做覆盖质控」。也可选择「BAM 深度与覆盖质控」并填写已完成的比对任务编号。工作流直接读取原任务的坐标排序 BAM。也可试用教学示例。计算主机复用 `.[read-alignment]` 中的 pysam 与 Matplotlib。
+
+下载 `bam-coverage.csv` 可查看每条参考序列的长度、平均深度、达到 1×、10×、30× 的碱基数与比例。简报按所有参考序列合计，包含深度为零的参考碱基。图展示长度最大的 15 条参考序列。统计排除未比对、次要、补充、重复和质控失败的记录，计入有碱基对齐的 CIGAR 区间。双端重叠计为两次。 [SAMtools depth 统计规则](https://www.htslib.org/doc/samtools-depth.html)
+
+默认 MCP 审阅连接可调用 `prepare_bam_coverage(source_job_id)`。省略编号可准备教学示例。在 `review_url` 确认后，调用 `get_job` 获取摘要与下载链接。
+
 ## 目标基因共表达分析
 
 选择「目标基因共表达分析」，上传 UTF-8 CSV 或 TSV。首列为 `gene_id`、`gene_symbol` 或 `feature_id`，每个基因一行，其余列为样本。文件最多 4 MiB，支持 5 至 128 个样本、20,000 个基因及 500,000 个数值。填入和表中一致的目标基因编号，区分大小写。表达量须已归一化，可使用线性或对数尺度，缺失用空白或 `NA`，零值照常使用。

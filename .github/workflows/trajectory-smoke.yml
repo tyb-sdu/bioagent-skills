@@ -7,6 +7,7 @@ on:
       - 'scripts/fastq_qc.py'
       - 'scripts/fastq_clean.py'
       - 'scripts/read_alignment.py'
+      - 'scripts/bam_coverage.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
       - 'scripts/plots.py'
@@ -53,6 +54,7 @@ on:
       - 'tests/check_fastq_benchmark.py'
       - 'tests/check_fastq_cleaning_benchmark.py'
       - 'tests/check_read_alignment_benchmark.py'
+      - 'tests/check_bam_coverage_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
@@ -169,10 +171,17 @@ jobs:
           python -m pip install --only-binary=:all: ".[fastq-clean,read-alignment,mcp]" "playwright==1.60.0"
       - name: Verify cleaning handoff, web upload, MCP and indexed BAM
         run: python tests/check_read_alignment_benchmark.py
+      - name: Verify BAM depth and coverage against SAMtools through browser and MCP
+        run: python tests/check_bam_coverage_benchmark.py
       - uses: actions/upload-artifact@v4
         with:
           name: short-read-alignment-example
           path: ${{ runner.temp }}/read-alignment-benchmark
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BAM-coverage-example
+          path: ${{ runner.temp }}/bam-coverage-benchmark
           if-no-files-found: error
 
   cnv-reference:
