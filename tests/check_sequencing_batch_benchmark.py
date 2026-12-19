@@ -7,13 +7,14 @@ import gzip
 import json
 import os
 from pathlib import Path
+from random import Random
 import subprocess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
-from bioagent_skills import atac_peaks, chip_peaks, read_alignment, rna_count_matrix, rna_counts, sequencing_batch
+from bioagent_skills import atac_peaks, chip_peaks, rna_count_matrix, rna_counts, sequencing_batch
 from bioagent_skills.jobs import JobError
 from check_trajectory_workflow import SmokeJobStore, wait_for_completed
 from workbench_browser import approve_in_browser, call_stdio, running_workbench
@@ -106,44 +107,38 @@ def verify_host_path_rules(root, host):
         raise AssertionError("Path traversal was accepted")
 
 
-def verify_trimmed_atac(store, host, reads):
-    r1, r2 = reads
+def verify_trimmed_atac(store, host):
+    size = 80_000
+    sequence = "".join(Random(42).choices("ACGT", k=size))
+    reference = host.parent / "atac-fixture.fa"
+    reference.write_text(f">chr1\n{sequence}\n", encoding="ascii")
+    subprocess.run(["bowtie2-build", "--quiet", str(reference), str(host.parent / "atac-fixture")], check=True)
     adapter = "AGATCGGAAGAG"
-    for i, read in enumerate((r1, r2), 1):
-        lines = read.decode("ascii").splitlines()
-        for j in range(0, len(lines), 4):
-            lines[j + 1] += adapter
-            lines[j + 3] += "I" * len(adapter)
-        (host / f"atac-r{i}.fq").write_text("\n".join(lines) + "\n", encoding="ascii")
-
+    complement = str.maketrans("ACGT", "TGCA")
+    starts = list(range(400, 78_000, 160)) + list(range(19_920, 20_121))
+    with (host / "atac-r1.fq").open("w", encoding="ascii") as r1, (host / "atac-r2.fq").open("w", encoding="ascii") as r2:
+        for index, start in enumerate(sorted(starts), 1):
+            end = start + 140 + index % 21
+            reads = sequence[start:start + 60], sequence[end - 60:end].translate(complement)[::-1]
+            for mate, (stream, bases) in enumerate(zip((r1, r2), reads, strict=True), 1):
+                stream.write(f"@atac-{index}/{mate}\n{bases}{adapter}\n+\n{'I' * (len(bases) + len(adapter))}\n")
     plan = store.create(sequencing_batch.TITLE, workflow_id=sequencing_batch.WORKFLOW_ID,
                         batch_manifest=b"sample_id\tr1\tr2\nATAC1\tatac-r1.fq\tatac-r2.fq\n",
-                        batch_options={"pipeline": "atac-seq", "reference_alias": "grch38-fixture",
+                        batch_options={"pipeline": "atac-seq", "reference_alias": "atac-fixture",
                                        "adapter_r1": adapter, "adapter_r2": adapter})
-
-    def fixture_alignment(directory, mode, progress, *, plan, source, staged, timeout):
-        # A synthetic BAM with GRCh38 chromosome lengths keeps CI independent of genome downloads.
-        assert mode == "paired-end" and staged[1] == 14 and timeout == sequencing_batch.STAGE_TIMEOUT
-        assert all(adapter.encode("ascii") not in path.read_bytes() for path in staged[0])
-        chip_peaks.write_demo_bam(directory / read_alignment.BAM, treatment=True, human_header=True)
-        for name in (read_alignment.BAI, "report.html", "plot.png"):
-            (directory / name).write_bytes(b"fixture")
-        (directory / "run.json").write_text(json.dumps({"workflow": read_alignment.WORKFLOW_ID,
-            "input_mode": mode, "layout": mode, "reference": {"source": "host-index", "alias": "grch38-fixture"},
-            "read_sha256": staged[2]}), encoding="utf-8")
-        return list(read_alignment.OUTPUTS)
-
-    # Queue manually so the in-process test can inject only the alignment stage.
-    # Validation of real Bowtie 2 and real MACS3 also runs in the separate workflow checks.
-    with store._connect() as db:
-        db.execute("UPDATE jobs SET status = 'queued' WHERE id = ?", (plan["id"],))
-    with patch.object(read_alignment, "_index_prefix", return_value=host / "fixture"), \
-            patch.object(read_alignment, "run_analysis", side_effect=fixture_alignment):
-        store._run_worker(plan["id"])
-    results = tasks(store, plan["id"])["ATAC1"]["result_ids"]
-    assert len(results) == 2
-    assert store.get(results[1])["plan"]["source_job_id"] == results[0]
-    assert store.artifact(results[1], atac_peaks.PEAKS).stat().st_size > 0
+    # Substitute only the contig dictionary so CI runs real Cutadapt, Bowtie 2 and MACS3
+    # without downloading, indexing or distributing a complete human assembly.
+    with patch.dict(os.environ, {"BIOAGENT_BOWTIE2_REFERENCE_DIR": str(host.parent)}), \
+            patch.object(chip_peaks, "AUTOSOMES", {"chr1": size}), \
+            patch.object(store, "_launch", side_effect=store._run_worker):
+        store.submit(plan["id"])
+    sample = tasks(store, plan["id"])["ATAC1"]
+    assert sample["status"] == "completed", sample
+    alignment, peaks = sample["result_ids"]
+    assert store.get(peaks)["plan"]["source_job_id"] == alignment
+    with store.artifact(peaks, atac_peaks.PEAKS).open(encoding="ascii") as stream:
+        rows = (line.split("\t") for line in stream)
+        assert any(row[0] == "chr1" and int(row[1]) <= 20_100 < int(row[2]) for row in rows)
 
 
 def main(output):
@@ -161,11 +156,11 @@ def main(output):
         with patch.dict(os.environ, {"BIOAGENT_BATCH_INPUT_DIR": str(host), "BIOAGENT_HISAT2_REFERENCE_DIR": str(root)}):
             store = SmokeJobStore(root / "jobs")
             verify_browser(store, raw, host, reads[0], output)
-            verify_trimmed_atac(store, host, reads)
+            verify_trimmed_atac(store, host)
             verify_host_path_rules(root, host)
     (output / "validation.json").write_text(json.dumps({
         "browser_and_mcp": "passed", "real_rna_counts": "passed", "failed_only_retry": "passed",
-        "atac": "real Cutadapt and MACS3 with synthetic GRCh38-shaped alignment fixture",
+        "atac": "real Cutadapt, Bowtie 2 and MACS3 on a synthetic reference",
         "host_paths": "traversal and symlink rejected"}, indent=2) + "\n", encoding="utf-8")
 
 

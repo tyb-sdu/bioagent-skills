@@ -406,9 +406,9 @@ jobs:
           miniforge-version: latest
           activate-environment: ""
           auto-activate: false
-      - name: Install MACS3, BEDTools, HISAT2, Subread and BioAgent
+      - name: Install MACS3, BEDTools, Bowtie 2, HISAT2, Subread and BioAgent
         run: |
-          conda create -y -n chip-ci --override-channels -c conda-forge -c bioconda python=3.12 macs3=3.0.4 bedtools=2.31.1 hisat2 subread pip
+          conda create -y -n chip-ci --override-channels -c conda-forge -c bioconda python=3.12 macs3=3.0.4 bedtools=2.31.1 bowtie2 hisat2 subread pip
           conda run --no-capture-output -n chip-ci python -m pip install --only-binary=:all: ".[read-alignment,fastq-clean,mcp]" "playwright==1.60.0"
       - name: Verify single-end and paired-end ChIP peaks and annotation handoff
         run: conda run --no-capture-output -n chip-ci python tests/check_chip_peaks_benchmark.py
