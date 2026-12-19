@@ -26,9 +26,10 @@ def running_workbench(store):
                 assert exited.wait(15), "Analysis worker still running after the browser check"
 
 
-async def call_stdio(store, port, tool, arguments):
+async def call_stdio(store, port, tool, arguments, *, extra_env=None):
+    env = {"BIOAGENT_JOBS_DIR": str(store.root), **(extra_env or {})}
     options = StdioServerParameters(command=sys.executable, args=["-m", "bioagent_skills.mcp_server", "--web-port", str(port)],
-                                    env={"BIOAGENT_JOBS_DIR": str(store.root)})
+                                    env=env)
     async with Client(options) as client:
         result = await client.call_tool(tool, arguments)
         assert not result.is_error, result

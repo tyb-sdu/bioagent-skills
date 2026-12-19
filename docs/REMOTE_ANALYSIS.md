@@ -296,7 +296,7 @@ MCP 调用 `prepare_germline_variants(source_job_id)`。省略编号可准备教
 
 打开一项已完成的 RNA-seq FASTQ 清洗任务，点击「用清洗结果做 RNA-seq 基因计数」。填写样本编号并按文库协议选择非链特异、正向或反向链特异。填写计算主机的参考索引编号，或上传同一组装的 FASTA 和 GTF。上传文件可用 gzip，每份最多 8 MiB。GTF 的外显子行须有 `gene_id` 和链方向。
 
-计算主机安装 `.[read-alignment]`，在 PATH 提供 `hisat2`、`hisat2-build` 和 Subread 的 `featureCounts`。完整基因组可配置 `BIOAGENT_HISAT2_REFERENCE_DIR`，在目录中放置同前缀的 HISAT2 索引（八个 `.ht2` 或 `.ht2l` 文件）与未压缩的 `.gtf`。前缀即索引编号。 [HISAT2 手册](https://daehwankimlab.github.io/hisat2/manual/) · [featureCounts 计数说明](https://subread.sourceforge.net/featureCounts.html)
+计算主机安装 `.[read-alignment]`，在 PATH 提供 `hisat2`、`hisat2-build` 和 Subread 的 `featureCounts`。完整基因组可配置 `BIOAGENT_HISAT2_REFERENCE_DIR`，在目录中放置同前缀的 HISAT2 索引（八个 `.ht2` 或 `.ht2l` 文件）与未压缩的 `.gtf`。前缀即索引编号。经 MCP 引用预建参考时，MCP 和网页服务需要使用同一参考目录。 [HISAT2 手册](https://daehwankimlab.github.io/hisat2/manual/) · [featureCounts 计数说明](https://subread.sourceforge.net/featureCounts.html)
 
 结果包含 `rna-gene-counts.tsv`（`feature_id` 加一个样本列，保留零计数基因）、`rna-assignment.tsv`、图和报告。单端按读段计数，双端要求两端均比对并按片段计数。每次处理一个样本。做两组差异分析时，从相同参考和参数生成各样本计数，再按 `feature_id` 合并为多样本矩阵，并配上分组表。
 

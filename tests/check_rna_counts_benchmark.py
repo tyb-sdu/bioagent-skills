@@ -57,7 +57,8 @@ def verify_counts(path, sample):
 def check_clients(store, single, paired, reference, annotation, output):
     with running_workbench(store) as (server, credentials):
         def mcp(tool, args):
-            return asyncio.run(call_stdio(store, server.server_port, tool, args))
+            env = {"BIOAGENT_HISAT2_REFERENCE_DIR": os.environ["BIOAGENT_HISAT2_REFERENCE_DIR"]}
+            return asyncio.run(call_stdio(store, server.server_port, tool, args, extra_env=env))
 
         job = mcp("prepare_rna_gene_counts", {
             "source_job_id": single["id"], "reference_alias": "rna-demo", "sample_id": "Single_A", "strand": "forward"})
