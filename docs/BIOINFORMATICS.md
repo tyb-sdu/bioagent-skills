@@ -38,6 +38,7 @@
 | 人类 ChIP-seq 窄峰检测 | 网页和 MCP 使用 MACS3 输出 narrowPeak、候选峰图和简报，可接续峰注释。 | 一项 ChIP 和一项 Input 的 GRCh38 短读段比对，布局须一致 |
 | 人类 bulk ATAC-seq 开放染色质峰检测 | 网页和 MCP 调用 MACS3，输出 narrowPeak、片段长度统计和 FRiP，可接续峰注释。 | 已完成的 GRCh38 双端 bulk ATAC-seq 比对任务 |
 | 多样本 ATAC-seq 共识峰与计数矩阵 | 网页和 MCP 以最少支持样本数生成共识峰，按样本汇总去重片段计数及共识峰 FRiP。 | 2 至 16 个不同样本的已完成 GRCh38 bulk ATAC-seq 峰检测任务 |
+| 两组 ATAC-seq 差异可及性 | 网页和 MCP 比较共识峰片段计数，生成含坐标的差异峰 TSV、火山图和报告。 | 已完成的 GRCh38 共识峰计数矩阵及样本分组 TSV |
 | 人类 ATAC-seq 和 ChIP-seq 峰注释 | 网页输出启动子、基因体及基因间分类、最近 TSS 和基因名。MCP 可准备教学或小型 BED 任务。 | GRCh38 BED、narrowPeak、broadPeak 或相应 gzip 文件 |
 | 基因组区间交集与覆盖 | 网页和 MCP 输出交集 BED、两侧逐区间覆盖率、Jaccard 和对比图。 | 同一参考组装的两份 BED 或峰文件 |
 | 微生物组组成与多样性分析 | 网页和 MCP 输出组成图、α 多样性、Bray–Curtis 距离及 PCoA、组间概览，可选全局 PERMANOVA。 | 同一分类层级的丰度表和样本分组 CSV 或 TSV |

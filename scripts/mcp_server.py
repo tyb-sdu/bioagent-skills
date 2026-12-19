@@ -13,11 +13,12 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, atac_consensus, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
     import atac_consensus
+    import atac_differential
     import atac_peaks
     import bam_coverage
     import chip_peaks
@@ -95,7 +96,7 @@ def browser_job(record: dict, port: int) -> dict:
 def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode: str) -> dict | None:
     try:
         limit = 32 * 1024 if workflow_id in (singlecell_cluster.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
-                                              spatial_regions.WORKFLOW_ID) else SUMMARY_LIMIT
+                                              spatial_regions.WORKFLOW_ID, atac_differential.WORKFLOW_ID) else SUMMARY_LIMIT
         with store.artifact(job_id, "run.json").open("rb") as report:
             raw = report.read(limit + 1)
         if len(raw) > limit:
@@ -240,6 +241,18 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == atac_differential.WORKFLOW_ID:
+            summary = record["summary"]
+            names = ("samples", "total_features", "tested", "up", "down", "filtered", "unavailable")
+            counts = {key: summary[key] for key in names}
+            if (all(type(value) is int and 0 <= value <= atac_consensus.MAX_PEAKS for value in counts.values())
+                    and 6 <= counts["samples"] <= atac_consensus.MAX_SAMPLES
+                    and counts["total_features"] == counts["tested"] + counts["filtered"] + counts["unavailable"]
+                    and 0 < counts["tested"] <= atac_differential.MAX_TEST_PEAKS
+                    and counts["up"] + counts["down"] <= counts["tested"]):
+                return {"compute_host": host, "samples": counts["samples"], "peaks": counts["total_features"],
+                        "tested": counts["tested"], "more_accessible": counts["up"], "less_accessible": counts["down"],
+                        "low_count": counts["filtered"], "unavailable": counts["unavailable"], "fdr": differential.ALPHA}
         if workflow_id == atac_consensus.WORKFLOW_ID:
             summary = record["summary"]
             counts = {key: summary[key] for key in ("samples", "peaks", "consensus_bp", "min_samples")}
@@ -1067,6 +1080,24 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_atac_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
+                                  comparison: str | None = None, reference: str | None = None) -> dict[str, Any]:
+        """Plan two-group ATAC-seq differential accessibility from a completed consensus matrix and sample_id/group TSV. Optional TSV columns are pair_id and batch. Supply both comparison and reference. Omit all inputs for a synthetic demo."""
+        custom = any(value is not None for value in (source_job_id, groups_tsv, comparison, reference))
+        if custom and allow_teaching_submit:
+            raise ToolError("真实任务请使用默认审阅连接。")
+        if groups_tsv is not None and len(groups_tsv) > differential.MAX_GROUP_BYTES:
+            raise ToolError("样本分组 TSV 不能超过 16 KiB。")
+        try:
+            job = store.create(atac_differential.TITLE if custom else atac_differential.DEFAULT_REQUEST,
+                               workflow_id=atac_differential.WORKFLOW_ID, atac_differential_parent=source_job_id,
+                               groups=groups_tsv.encode("utf-8") if groups_tsv is not None else None,
+                               comparison=comparison, reference=reference)
+            return browser_job(job, port)
+        except (JobError, UnicodeError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_peak_annotation(bed_text: str | None = None, source_job_id: str | None = None) -> dict[str, Any]:
         """Prepare annotation of human GRCh38 peaks from a completed ChIP-seq or bulk ATAC-seq peak call, up to 512 KiB of BED text, or an uploaded file. Omit both inputs for the demo. Confirm in the browser."""
         if (bed_text is not None or source_job_id is not None) and allow_teaching_submit:
@@ -1134,7 +1165,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
                 bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID,
                 rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID, atac_peaks.WORKFLOW_ID,
-                atac_consensus.WORKFLOW_ID)):
+                atac_consensus.WORKFLOW_ID, atac_differential.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

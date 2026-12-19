@@ -186,6 +186,7 @@
             <option value="chipseq-narrow-peaks">ChIP-seq 窄峰检测</option>
             <option value="bulk-atac-narrow-peaks">bulk ATAC-seq 开放染色质峰检测</option>
             <option value="bulk-atac-consensus">多样本 ATAC-seq 共识峰与计数矩阵</option>
+            <option value="bulk-atac-differential">两组 ATAC-seq 差异可及性</option>
             <option value="human-peak-annotation">人类表观组峰注释</option>
             <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
@@ -563,6 +564,21 @@
             </label>
             <p class="help">上传 BED、narrowPeak、broadPeak 或对应的 gzip。输入使用同一参考组装和染色体命名，前三列为染色体、起点和终点。</p>
           </div>
+          <div class="files" id="atac-differential-source" hidden>
+            <label for="atac-differential-parent">已完成的 ATAC-seq 共识峰矩阵任务编号
+              <input class="workflow" id="atac-differential-parent" type="text" maxlength="32" autocomplete="off">
+            </label>
+            <label for="atac-differential-groups">样本分组 TSV（最多 16 KiB）
+              <input id="atac-differential-groups" type="file" accept=".tsv">
+            </label>
+            <p class="help">须包含 sample_id 和 group，并与计数矩阵的样本完全匹配。可加 pair_id 和 batch。每组至少 3 个生物学重复。</p>
+            <label for="atac-differential-comparison">比较组
+              <input class="workflow" id="atac-differential-comparison" type="text" maxlength="32" autocomplete="off">
+            </label>
+            <label for="atac-differential-reference">参考组
+              <input class="workflow" id="atac-differential-reference" type="text" maxlength="32" autocomplete="off">
+            </label>
+          </div>
           <div class="files" id="atac-consensus-source" hidden>
             <label for="atac-consensus-recent">从近期已完成的 ATAC-seq 峰任务添加样本
               <select id="atac-consensus-recent" class="workflow"><option value="">选择任务</option></select>
@@ -758,6 +774,7 @@
             <button id="chip-peak-followup" class="button secondary" type="button" hidden>用比对结果做 ChIP-seq 峰检测</button>
             <button id="atac-peak-followup" class="button secondary" type="button" hidden>用比对结果做 bulk ATAC-seq 峰检测</button>
             <button id="atac-consensus-add" class="button secondary" type="button" hidden>加入 ATAC-seq 共识峰分析</button>
+            <button id="atac-differential-followup" class="button secondary" type="button" hidden>用此矩阵做差异可及性分析</button>
             <button id="called-peaks-annotate" class="button secondary" type="button" hidden>注释这些峰区间</button>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
             <img id="result-heatmap" class="plot" alt="代谢组差异特征热图" hidden>
@@ -846,6 +863,7 @@
       'atac-consensus.bed': '共识峰 BED',
       'atac-counts.tsv': '共识峰片段计数矩阵 TSV',
       'atac-consensus-samples.tsv': '共识峰样本统计 TSV',
+      'atac-differential-peaks.tsv': '差异可及性峰表 TSV',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -915,6 +933,7 @@
       'chipseq-narrow-peaks': {demo: '演示 ChIP-seq 窄峰检测', custom: '从 ChIP 与 Input 比对结果检测窄峰', format: '引用两个使用同一 GRCh38 参考的已完成比对任务'},
       'bulk-atac-narrow-peaks': {demo: '演示 bulk ATAC-seq 峰检测与片段质控', custom: '检测开放染色质峰与计算 FRiP', format: '引用已完成的 GRCh38 双端 ATAC-seq 比对任务'},
       'bulk-atac-consensus': {demo: '演示多样本 ATAC-seq 共识峰与原始片段计数', custom: '计算多样本共识峰和片段计数', format: '引用 2 至 16 个已完成的 ATAC-seq 峰任务'},
+      'bulk-atac-differential': {demo: '演示两组 ATAC-seq 差异可及性', custom: '比较两组的峰可及性', format: '引用共识峰矩阵并上传样本分组 TSV'},
       'human-peak-annotation': {demo: '演示 ATAC-seq 与 ChIP-seq 峰注释', custom: '注释 GRCh38 峰区间', format: '引用窄峰检测结果或使用 GRCh38 BED 峰文件'},
       'genomic-interval-overlap': {demo: '演示两组基因组区间的交集与覆盖', custom: '比较两组基因组区间', format: '使用两份 BED 或峰文件'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
@@ -1195,6 +1214,8 @@
       byId('called-peaks-annotate').hidden = state !== 'completed' || plan.input_mode === 'demo' ||
         !['chipseq-narrow-peaks', 'bulk-atac-narrow-peaks', 'bulk-atac-consensus'].includes(plan.id);
       byId('atac-consensus-add').hidden = state !== 'completed' || plan.id !== 'bulk-atac-narrow-peaks' || plan.input_mode === 'demo';
+      byId('atac-differential-followup').hidden = state !== 'completed' || plan.id !== 'bulk-atac-consensus' ||
+        plan.input_mode !== 'peak-jobs' || plan.samples.length < 6;
       showResults(job);
     }
 
@@ -1313,7 +1334,8 @@
       byId('custom-label').textContent = geo ? '公开数据库' : alignmentChild ? '已有比对任务'
         : workflow === 'bulk-rnaseq-gene-counts' ? '已有清洗任务'
         : workflow === 'bulk-rnaseq-count-matrix' ? '已有计数任务'
-        : workflow === 'bulk-atac-consensus' ? '已有峰检测任务' : '本机文件';
+        : workflow === 'bulk-atac-consensus' ? '已有峰检测任务'
+        : workflow === 'bulk-atac-differential' ? '已有共识峰矩阵' : '本机文件';
       byId('local-files').hidden = !custom || workflow !== 'trajectory-geometry';
       byId('matrix-file').hidden = !custom || !['expression-matrix-qc', 'bulk-rnaseq-de'].includes(workflow);
       byId('groups-file').hidden = !custom || workflow !== 'bulk-rnaseq-de';
@@ -1358,6 +1380,7 @@
       byId('peak-file').hidden = !custom || workflow !== 'human-peak-annotation';
       const atacConsensus = custom && workflow === 'bulk-atac-consensus';
       byId('atac-consensus-source').hidden = byId('atac-consensus-minimum').disabled = !atacConsensus;
+      byId('atac-differential-source').hidden = !custom || workflow !== 'bulk-atac-differential';
       const atacPeaks = custom && workflow === 'bulk-atac-narrow-peaks';
       byId('atac-peak-source').hidden = byId('atac-peaks-qvalue').disabled = !atacPeaks;
       const chip = custom && workflow === 'chipseq-narrow-peaks';
@@ -1612,6 +1635,17 @@
               if (!suffix) throw new Error('请选择两份 BED、narrowPeak、broadPeak 或对应的 gzip 文件。');
               data[`bed_${side}`] = await readFile(file, suffix, 8);
             }
+          } else if (workflow === 'bulk-atac-differential') {
+            const parent = byId('atac-differential-parent').value.trim();
+            const comparison = byId('atac-differential-comparison').value.trim();
+            const reference = byId('atac-differential-reference').value.trim();
+            if (!jobId.test(parent) || !comparison || !reference || comparison === reference) {
+              throw new Error('请填写共识峰矩阵任务编号，以及两个不同的组名。');
+            }
+            data.source_job_id = parent;
+            data.comparison = comparison;
+            data.reference = reference;
+            data.groups = await readFile(byId('atac-differential-groups').files[0], '.tsv', 16 / 1024);
           } else if (workflow === 'bulk-atac-consensus') {
             const ids = byId('atac-consensus-ids').value.trim().split(/[\s,，]+/).filter(Boolean);
             const samples = byId('atac-consensus-samples').value.trim().split(/[\s,，]+/).filter(Boolean);
@@ -1877,6 +1911,15 @@
       addSourceJob('atac-consensus-ids', current.id);
       updateInput();
       byId('atac-consensus-recent').focus();
+    });
+    byId('atac-differential-followup').addEventListener('click', () => {
+      if (current?.status !== 'completed' || current.plan.id !== 'bulk-atac-consensus' ||
+          current.plan.input_mode !== 'peak-jobs' || current.plan.samples.length < 6) return;
+      byId('workflow').value = 'bulk-atac-differential';
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      byId('atac-differential-parent').value = current.id;
+      updateInput();
+      byId('atac-differential-groups').focus();
     });
     byId('called-peaks-annotate').addEventListener('click', () => {
       if (current?.status !== 'completed' ||

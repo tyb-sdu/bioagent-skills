@@ -248,7 +248,7 @@ def require_analysis_dependencies() -> None:
         raise DifferentialError('计算主机缺少差异表达依赖。请在 Python 3.12 或以上的独立环境安装 ".[bulk]"。') from exc
 
 
-def _volcano(path: Path, rows: list[dict]) -> None:
+def plot_volcano(path: Path, rows: list[dict], *, title="Bulk RNA-seq differential expression") -> None:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -261,17 +261,20 @@ def _volcano(path: Path, rows: list[dict]) -> None:
             ax.scatter(*zip(*points), color=color, label=label.replace("_", " "), s=15, alpha=.75)
     ax.axhline(-math.log10(ALPHA), color="#788", linestyle="--", linewidth=1)
     ax.axvline(0, color="#788", linewidth=1)
-    ax.set(xlabel="log2 fold change (comparison / reference)", ylabel="-log10(BH adjusted p-value)", title="Bulk RNA-seq differential expression")
+    ax.set(xlabel="log2 fold change (comparison / reference)", ylabel="-log10(BH adjusted p-value)", title=title)
     ax.grid(alpha=.18)
     ax.legend(frameon=False)
     figure.savefig(path, dpi=140)
 
 
 def render_report(job_dir: Path, contrast: dict, summary: dict, model: dict, *,
-                  title="批量 RNA-seq 差异表达报告", context="") -> None:
+                  title="批量 RNA-seq 差异表达报告", context="", feature_label="基因",
+                  directions=("上调", "下调"), plot_alt="比较组相对参考组的差异表达火山图") -> None:
     x = html.escape(contrast['comparison'])
     y = html.escape(contrast['reference'])
     formula = html.escape(model["formula"])
+    label = html.escape(feature_label)
+    increased, decreased = map(html.escape, directions)
     design_details = []
     if model["n_pairs"]:
         design_details.append(f"{model['n_pairs']} 个完整配对")
@@ -292,14 +295,14 @@ table {{border-collapse:collapse}} th,td {{text-align:left;padding:.3rem .8rem;b
 <main><h1>{html.escape(title)}</h1>
 {context}
 <p>比较组 <strong>{x}</strong>（{contrast['n_comparison']} 个样本）相对参考组 <strong>{y}</strong>（{contrast['n_reference']} 个样本）。</p>
-<p>共输入 {summary['total_features']} 个基因，其中 {summary['tested']} 个取得校正后 p 值。按 FDR ≤ 0.05 判定，上调 {summary['up']} 个，下调 {summary['down']} 个。</p>
-<img src="data:image/png;base64,{image}" alt="比较组相对参考组的差异表达火山图">
-<p>{METHOD} 采用正计数大小因子、Cook’s distance 标记异常值，并对有可用 p 值的基因做 BH 校正。log₂ 倍数变化为未收缩估计。火山图将小于 1e−300 的校正值画在 300 处。</p>
+<p>共输入 {summary['total_features']} 个{label}，其中 {summary['tested']} 个取得校正后 p 值。按 FDR ≤ 0.05 判定，{increased} {summary['up']} 个，{decreased} {summary['down']} 个。</p>
+<img src="data:image/png;base64,{image}" alt="{html.escape(plot_alt)}">
+<p>{METHOD.replace("基因", label)} 采用正计数大小因子、Cook’s distance 标记异常值，并对有可用 p 值的{label}做 BH 校正。log₂ 倍数变化为未收缩估计。火山图将小于 1e−300 的校正值画在 300 处。</p>
 <h2>模型与样本诊断</h2>
 <p>设计公式 <code>{formula}</code>。{factors}设计矩阵秩 {model['rank']}，剩余自由度 {model['residual_df']}。
 大小因子范围 {min(sizes):.3g}–{max(sizes):.3g}。离散度趋势 {html.escape(model['dispersion_fit'])}。</p>
 {batch_table}
-<p><code>run.json</code> 保存模型实际使用的设计矩阵、对比向量和逐样本大小因子。未进入统计或无法估计的基因在差异表中保留并标注状态。</p>
+<p><code>run.json</code> 保存模型实际使用的设计矩阵、对比向量和逐样本大小因子。未进入统计或无法估计的{label}在差异表中保留并标注状态。</p>
 <p><a href="{DESIGN_DOC}">DESeq2 模型与配对设计</a> · <a href="{METHOD_PAPER}">DESeq2 方法论文</a></p></main></html>\n""",
                                          encoding="utf-8")
 
@@ -328,6 +331,17 @@ def run_analysis(job_dir: Path, mode: str, progress: Callable[[int, str], None],
 
 
 def fit_inputs(job_dir, inputs, progress):
+    rows, result = fit_model(inputs, progress)
+    progress(90, "正在写入差异基因表和报告")
+    with (job_dir / "differential.csv").open("w", encoding="utf-8", newline="") as stream:
+        out = csv.DictWriter(stream, fieldnames=("feature_id", *RESULT_COLUMNS, "status"))
+        out.writeheader()
+        out.writerows({key: "NA" if value is None else value for key, value in row.items()} for row in rows)
+    plot_volcano(job_dir / "plot.png", rows)
+    return result
+
+
+def fit_model(inputs, progress, *, feature_label="基因", max_test_features=None):
     import numpy as np
     import pandas as pd
     from pydeseq2.dds import DeseqDataSet
@@ -336,11 +350,14 @@ def fit_inputs(job_dir, inputs, progress):
     contrast = inputs.contrast
     matrix = np.asarray(inputs.counts, dtype=np.int64)
     eligible = (matrix >= 10).sum(axis=1) >= 3
-    if int(eligible.sum()) < MIN_TEST_FEATURES:
-        raise DifferentialError("低计数过滤后少于 20 个合格基因，无法执行该流程。")
+    candidate_count = int(eligible.sum())
+    if candidate_count < MIN_TEST_FEATURES:
+        raise DifferentialError(f"低计数过滤后少于 {MIN_TEST_FEATURES} 个合格{feature_label}，无法执行该流程。")
+    if max_test_features is not None and candidate_count > max_test_features:
+        raise DifferentialError(f"低计数过滤后合格{feature_label}超过 {max_test_features:,} 个。")
     selected = matrix[eligible]
     if np.any((selected > 0).sum(axis=0) < MIN_TEST_FEATURES):
-        raise DifferentialError("至少一个样本在合格基因中只有少量非零计数，无法可靠估计大小因子。")
+        raise DifferentialError(f"至少一个样本在合格{feature_label}中只有少量非零计数，无法可靠估计大小因子。")
     features = [gene for gene, keep in zip(inputs.features, eligible) if keep]
     table = pd.DataFrame(selected.T, index=inputs.samples, columns=features)
     definition = inputs.design
@@ -392,15 +409,9 @@ def fit_inputs(job_dir, inputs, progress):
                   "design_row": row, "size_factor": float(size_factors[i])}
                  for i, (name, row) in enumerate(zip(inputs.samples, fitted.to_numpy(dtype=float).tolist()))
              ]}
-    progress(90, "正在写入差异基因表和报告")
     rows.sort(key=lambda row: (row["padj"] is None, row["padj"] or 0, row["feature_id"]))
-    with (job_dir / "differential.csv").open("w", encoding="utf-8", newline="") as stream:
-        out = csv.DictWriter(stream, fieldnames=("feature_id", *RESULT_COLUMNS, "status"))
-        out.writeheader()
-        out.writerows({key: "NA" if value is None else value for key, value in row.items()} for row in rows)
-    _volcano(job_dir / "plot.png", rows)
     settings = {"design": definition.summary["formula"], "size_factors": "poscounts", "fdr_method": "BH", "alpha": ALPHA,
                 "low_count_filter": "count>=10 in at least 3 samples", "cooks_filter": True,
                 "refit_cooks": False, "independent_filter": False, "lfc_shrinkage": False}
-    return {"contrast": contrast, "summary": summary, "settings": settings, "model": model,
-            "versions": {name: version(name) for name in ("numpy", "pandas", "matplotlib", "pydeseq2")}}
+    return rows, {"contrast": contrast, "summary": summary, "settings": settings, "model": model,
+                  "versions": {name: version(name) for name in ("numpy", "pandas", "matplotlib", "pydeseq2")}}

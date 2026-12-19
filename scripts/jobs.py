@@ -19,12 +19,13 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, atac_consensus, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
     import atac
     import atac_consensus
+    import atac_differential
     import atac_peaks
     import bam_coverage
     import chip_peaks
@@ -70,7 +71,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -183,7 +184,7 @@ class JobStore:
                chip_treatment: str | None = None, chip_control: str | None = None, chip_options: dict | None = None,
                peak_annotation_parent: str | None = None, atac_peaks_parent: str | None = None,
                atac_peaks_options: dict | None = None, atac_consensus_parents: list[str] | None = None,
-               atac_consensus_options: dict | None = None) -> dict:
+               atac_consensus_options: dict | None = None, atac_differential_parent: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -193,10 +194,10 @@ class JobStore:
             raise JobError("表达计数矩阵应用于质控或差异表达流程。")
         if workflow is not analysis and (topology is not None or trajectory is not None):
             raise JobError("轨迹文件应用于轨迹几何分析流程。")
-        if (workflow not in (differential, proteomics_differential, metabolomics_differential)
+        if (workflow not in (differential, proteomics_differential, metabolomics_differential, atac_differential)
                 and (comparison is not None or reference is not None)
                 or workflow not in (differential, proteomics, proteomics_differential, metabolomics,
-                                    metabolomics_differential, microbiome, splicing, pseudobulk, survival) and groups is not None):
+                                    metabolomics_differential, microbiome, splicing, pseudobulk, survival, atac_differential) and groups is not None):
             raise JobError("任务参数与所选工作流不相符。")
         if (workflow not in (plots, gene_annotation, proteomics, proteomics_differential, metabolomics,
                              metabolomics_differential, methylation, microbiome, splicing, atac, pathways, survival, gwas, cnv, coexpression)
@@ -233,6 +234,7 @@ class JobStore:
                 or workflow is not peak_annotation and peak_annotation_parent is not None
                 or workflow is not atac_peaks and (atac_peaks_parent is not None or atac_peaks_options is not None)
                 or workflow is not atac_consensus and (atac_consensus_parents is not None or atac_consensus_options is not None)
+                or workflow is not atac_differential and atac_differential_parent is not None
                 or workflow is not rna_count_matrix and rna_count_job_ids is not None
                 or workflow is not differential and rna_matrix_parent is not None
                 or workflow is not rna_counts and any(value is not None for value in
@@ -446,6 +448,20 @@ class JobStore:
                 plan = workflow.prepare_plan(request, bed_a=bed_a, bed_b=bed_b)
                 if bed_a is not None:
                     uploads = {workflow.INPUT_A: bed_a, workflow.INPUT_B: bed_b}
+            elif workflow is atac_differential:
+                samples = None
+                if atac_differential_parent is not None:
+                    parent = self.get(atac_differential_parent)
+                    if (parent["status"] != "completed" or parent["plan"]["id"] != atac_consensus.WORKFLOW_ID
+                            or parent["plan"]["input_mode"] != "peak-jobs"):
+                        raise JobError("请选择已完成的实际 ATAC-seq 共识峰任务。")
+                    for name in (atac_consensus.MATRIX, atac_consensus.BED):
+                        self.artifact(atac_differential_parent, name)
+                    samples = parent["plan"]["samples"]
+                plan = workflow.prepare_plan(request, parent=atac_differential_parent, samples=samples,
+                                             groups=groups, comparison=comparison, reference=reference)
+                if groups is not None:
+                    uploads[workflow.GROUPS] = groups
             elif workflow is atac_consensus:
                 source_ids, references = [], []
                 if atac_consensus_parents is not None:
@@ -901,6 +917,12 @@ class JobStore:
                                                   parent=plan.get("source_job_id"))
             elif workflow is microbiome:
                 artifacts = workflow.run_analysis(directory, mode, progress, permanova=plan["permanova"])
+            elif workflow is atac_differential:
+                parent = plan.get("source_job_id")
+                source = None
+                if parent is not None:
+                    source = (self.artifact(parent, atac_consensus.MATRIX), self.artifact(parent, atac_consensus.BED))
+                artifacts = workflow.run_analysis(directory, mode, progress, plan=plan, source=source)
             elif workflow is atac_consensus:
                 peaks = [self.artifact(source, atac_peaks.PEAKS) for source in plan.get("source_job_ids", [])]
                 bams = [self.artifact(source, read_alignment.BAM) for source in plan.get("alignment_job_ids", [])]
@@ -979,7 +1001,8 @@ class JobStore:
                 cnv.CnvError, coexpression.CoexpressionError, fastq_qc.FastqError, fastq_clean.CleaningError,
                 read_alignment.AlignmentError, bam_coverage.CoverageError, small_variants.VariantError,
                 rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError,
-                atac_peaks.AtacPeakError, atac_consensus.ConsensusError, SourceError, JobError) as error:
+                atac_peaks.AtacPeakError, atac_consensus.ConsensusError,
+                atac_differential.AccessibilityError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

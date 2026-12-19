@@ -252,6 +252,14 @@ MACS3 默认 q 值阈值为 0.05，使用 `hs` 有效基因组大小。纳入 MA
 
 下载 `atac-consensus.bed`、`atac-counts.tsv` 和 `atac-consensus-samples.tsv` 查看共识峰、原始计数及样本统计。也可直接从结果页创建峰注释。MCP 使用 `prepare_atac_consensus`，传入 `source_job_ids`，可选 `min_samples` 和同顺序的 `sample_ids`。在 `review_url` 确认后，用 `get_job` 获取下载链接。省略来源可准备双样本合成示例。
 
+## 两组 ATAC-seq 差异可及性
+
+打开一项已完成的多样本 ATAC-seq 共识峰任务，点击「用此矩阵做差异可及性分析」。上传 UTF-8 样本分组 TSV 并填写比较组与参考组。分组表须包含 `sample_id` 和 `group`，样本编号与矩阵列一一对应。每组至少 3 个生物学重复，总数最多 16 个样本。可加 `pair_id` 或 `batch`。使用配对设计时，每对在两个条件下各有一个样本，至少 3 个完整配对。
+
+计算主机安装 `.[bulk]`。PyDESeq2 对共识峰原始片段计数拟合负二项模型，采用正计数大小因子、Wald 检验和 BH 校正。一个峰须在至少 3 个样本中达到 10 个片段，过滤后可检验 20 至 50,000 个峰。显著性使用 FDR ≤ 0.05。正 log₂ 倍数变化表示比较组相对参考组的可及性升高。 [DESeq2 方法论文](https://doi.org/10.1186/s13059-014-0550-8)
+
+输出 `atac-differential-peaks.tsv`、火山图与 HTML 简报。峰表按峰编号关联 GRCh38 的 0 基半开坐标，保留低计数或无法估计的峰并标记状态。MCP 使用 `prepare_atac_differential`，提供 `source_job_id`、`groups_tsv`、`comparison` 和 `reference`。省略参数可准备合成示例。打开 `review_url` 确认运行，再用 `get_job` 获取摘要和结果。
+
 ## 人类表观组峰注释
 
 在工作台选择「人类表观组峰注释」。上传 **GRCh38（hg38）** 的 ATAC-seq 或 ChIP-seq 峰文件。支持 BED、narrowPeak、broadPeak 和相应 gzip 文件，上传最多 8 MiB，解压最多 32 MiB，最多 200,000 个峰。输入前三列为染色体、起点和终点，第四列可提供峰名称。区间使用 BED 的 0 基半开坐标，分类使用整个峰区间。 [BED 格式规范](https://samtools.github.io/hts-specs/BEDv1.pdf) · [UCSC 的 narrowPeak 与 broadPeak 格式](https://genome.ucsc.edu/FAQ/FAQformat.html)
