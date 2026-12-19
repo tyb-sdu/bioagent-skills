@@ -186,8 +186,10 @@ def run_sample(directory, batch_id, name, mates, plan, progress, allocate):
         staged = _stage(work, mates, plan, progress)
         layout, alias = plan["layout"], plan["reference_alias"]
 
+        width = 68 if plan["pipeline"] == "rna-seq" else 43
+
         def first_stage(percent, message):
-            progress(28 + percent * 43 // 100, message)
+            progress(28 + percent * width // 100, message)
 
         def last_stage(percent, message):
             progress(73 + percent * 24 // 100, message)

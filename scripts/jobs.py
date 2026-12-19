@@ -975,7 +975,7 @@ class JobStore:
             row = self._row(db, job_id)
             status = row["status"]
             if status in ("cancelled", "cancelling"):
-                return _public_record(row)
+                return self._record(db, row)
             if status in ("pending", "queued"):
                 next_status, message = "cancelled", "任务已取消。"
             elif status == "running":
@@ -984,7 +984,7 @@ class JobStore:
                 raise JobError("该任务已经结束。")
             db.execute("UPDATE jobs SET status = ?, message = ?, updated_at = ? WHERE id = ?",
                        (next_status, message, time.time(), job_id))
-            return _public_record(self._row(db, job_id))
+            return self._record(db, self._row(db, job_id))
 
     def artifact(self, job_id: str, name: str) -> Path:
         record = self.get(job_id)

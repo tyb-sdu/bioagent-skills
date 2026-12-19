@@ -1,6 +1,7 @@
 """Exercise host manifests, sample isolation and failure-only retries on Actions."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import gzip
 import json
@@ -30,9 +31,11 @@ def assert_results(path, name):
 
 def verify_browser(store, raw, host, reads, output):
     env = {key: os.environ[key] for key in ("BIOAGENT_BATCH_INPUT_DIR", "BIOAGENT_HISAT2_REFERENCE_DIR")}
-    with running_workbench(store) as (server, credentials):
+    with running_workbench(store) as (server, credentials), ThreadPoolExecutor(max_workers=1) as executor:
         def mcp(tool, args):
-            return asyncio.run(call_stdio(store, server.server_port, tool, args, extra_env=env))
+            def connect():
+                return asyncio.run(call_stdio(store, server.server_port, tool, args, extra_env=env))
+            return executor.submit(connect).result(timeout=30)
 
         with sync_playwright() as driver:
             browser = driver.chromium.launch(channel="chrome")
