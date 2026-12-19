@@ -10,6 +10,7 @@ on:
       - 'scripts/bam_coverage.py'
       - 'scripts/small_variants.py'
       - 'scripts/chip_peaks.py'
+      - 'scripts/atac_peaks.py'
       - 'scripts/rna_counts.py'
       - 'scripts/rna_count_matrix.py'
       - 'scripts/expression.py'
@@ -61,6 +62,7 @@ on:
       - 'tests/check_bam_coverage_benchmark.py'
       - 'tests/check_small_variants_benchmark.py'
       - 'tests/check_chip_peaks_benchmark.py'
+      - 'tests/check_atac_peaks_benchmark.py'
       - 'tests/check_rna_counts_benchmark.py'
       - 'tests/check_rna_count_matrix_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
@@ -397,10 +399,17 @@ jobs:
           conda run --no-capture-output -n chip-ci python -m pip install --only-binary=:all: ".[read-alignment,mcp]" "playwright==1.60.0"
       - name: Verify single-end and paired-end ChIP peaks and annotation handoff
         run: conda run --no-capture-output -n chip-ci python tests/check_chip_peaks_benchmark.py
+      - name: Verify bulk ATAC peaks, FRiP and web/MCP handoff
+        run: conda run --no-capture-output -n chip-ci python tests/check_atac_peaks_benchmark.py
       - uses: actions/upload-artifact@v4
         with:
           name: chipseq-narrow-peaks-example
           path: ${{ runner.temp }}/chip-peak-benchmark
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bulk-atac-peaks-example
+          path: ${{ runner.temp }}/bulk-atac-peaks-benchmark
           if-no-files-found: error
 
   peak-annotation-public:

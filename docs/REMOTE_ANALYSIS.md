@@ -236,6 +236,14 @@ MACS3 默认 q 值阈值为 0.05，使用 `hs` 有效基因组大小。纳入 MA
 
 输出包含 `chip-peaks.narrowpeak`、图和简报。已有候选峰时，可点击「注释这些窄峰」继续准备 GRCh38 峰注释，或下载 narrowPeak 用于区间交集与覆盖。MCP 调用 `prepare_chipseq_peaks`，传入 `treatment_job_id` 和 `control_job_id`，打开 `review_url` 确认后通过 `get_job` 获取摘要和文件。用 `prepare_peak_annotation(source_job_id=…)` 可引用已完成的真实窄峰任务。
 
+## bulk ATAC-seq 开放染色质峰检测
+
+在已完成的 GRCh38 双端 ATAC-seq 比对任务中点击「用比对结果做 bulk ATAC-seq 峰检测」。每次处理一个样本，可调 q 值阈值（默认 0.01）。计算主机安装 `.[read-alignment]` 并在 PATH 提供 `macs3`。
+
+工作流使用 GRCh38 的 1–22 号常染色体。提取 MAPQ ≥20、正确配对且主记录的正插入长度不超过 2,000 bp 的片段，排除已标记重复和质控失败记录后按染色体、起点、终点去重。MACS3 以有效基因组大小 `hs` 及 BEDPE 片段边界调用峰。这里使用完整片段，无需 Tn5 切点偏移。 [MACS3 callpeak 手册](https://macs3-project.github.io/MACS/docs/callpeak.html)
+
+输出包含 `atac-peaks.narrowpeak`、片段长度 TSV、对比图和简报。FRiP 在这里指去重后与任意峰至少相交 1 bp 的片段比例。分母为实际用于调用峰的片段，峰之间的重叠不会重复计数。结果可接续 GRCh38 峰注释。MCP 调用 `prepare_bulk_atac_peaks(source_job_id)`，通过 `review_url` 确认后用 `get_job` 获取结果。省略任务编号可准备合成教学示例。
+
 ## 人类表观组峰注释
 
 在工作台选择「人类表观组峰注释」。上传 **GRCh38（hg38）** 的 ATAC-seq 或 ChIP-seq 峰文件。支持 BED、narrowPeak、broadPeak 和相应 gzip 文件，上传最多 8 MiB，解压最多 32 MiB，最多 200,000 个峰。输入前三列为染色体、起点和终点，第四列可提供峰名称。区间使用 BED 的 0 基半开坐标，分类使用整个峰区间。 [BED 格式规范](https://samtools.github.io/hts-specs/BEDv1.pdf) · [UCSC 的 narrowPeak 与 broadPeak 格式](https://genome.ucsc.edu/FAQ/FAQformat.html)

@@ -184,6 +184,7 @@
             <option value="human-gwas-overview">人类 GWAS 汇总结果概览</option>
             <option value="human-cnv-overview">人类拷贝数变异分段概览</option>
             <option value="chipseq-narrow-peaks">ChIP-seq 窄峰检测</option>
+            <option value="bulk-atac-narrow-peaks">bulk ATAC-seq 开放染色质峰检测</option>
             <option value="human-peak-annotation">人类表观组峰注释</option>
             <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
@@ -561,6 +562,14 @@
             </label>
             <p class="help">上传 BED、narrowPeak、broadPeak 或对应的 gzip。输入使用同一参考组装和染色体命名，前三列为染色体、起点和终点。</p>
           </div>
+          <div class="files" id="atac-peak-source" hidden>
+            <label for="atac-peaks-parent">已完成的 GRCh38 双端 ATAC-seq 比对任务编号
+              <input class="workflow" id="atac-peaks-parent" type="text" maxlength="32" autocomplete="off">
+            </label>
+            <label for="atac-peaks-qvalue">q 值阈值（0.001–0.1）
+              <input class="workflow" id="atac-peaks-qvalue" type="number" value="0.01" min="0.001" max="0.1" step="0.001" disabled>
+            </label>
+          </div>
           <div class="files" id="chip-peak-source" hidden>
             <label for="chip-treatment">ChIP 比对任务编号
               <input class="workflow" id="chip-treatment" type="text" maxlength="32" autocomplete="off">
@@ -577,7 +586,7 @@
             <p class="help">两个任务须使用同一 GRCh38 参考和相同读段布局。</p>
           </div>
           <div class="files" id="peak-file" hidden>
-            <label for="peak-annotation-parent">引用已完成的 ChIP-seq 窄峰检测任务
+            <label for="peak-annotation-parent">引用已完成的 ChIP-seq 或 bulk ATAC-seq 窄峰检测任务
               <input class="workflow" id="peak-annotation-parent" type="text" maxlength="32" autocomplete="off">
             </label>
             <label for="peak-upload">GRCh38（hg38）峰文件（最多 8 MiB）
@@ -732,7 +741,8 @@
             <button id="bam-coverage-followup" class="button secondary" type="button" hidden>用比对结果做覆盖质控</button>
             <button id="germline-followup" class="button secondary" type="button" hidden>用比对结果检测小变异</button>
             <button id="chip-peak-followup" class="button secondary" type="button" hidden>用比对结果做 ChIP-seq 峰检测</button>
-            <button id="chip-annotate-followup" class="button secondary" type="button" hidden>注释这些窄峰</button>
+            <button id="atac-peak-followup" class="button secondary" type="button" hidden>用比对结果做 bulk ATAC-seq 峰检测</button>
+            <button id="called-peaks-annotate" class="button secondary" type="button" hidden>注释这些窄峰</button>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
             <img id="result-heatmap" class="plot" alt="代谢组差异特征热图" hidden>
             <form id="study-form" class="files" hidden>
@@ -815,6 +825,8 @@
       'rna-count-matrix.tsv': '多样本原始计数矩阵 TSV',
       'rna-matrix-samples.tsv': '样本计数统计 TSV',
       'chip-peaks.narrowpeak': '候选峰 narrowPeak',
+      'atac-peaks.narrowpeak': '开放染色质峰 narrowPeak',
+      'atac-fragment-lengths.tsv': '片段长度统计 TSV',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -882,6 +894,7 @@
       'human-gwas-overview': {demo: '演示 GWAS Manhattan 图、Q–Q 图和位点筛选', custom: '可视化并汇总人类 GWAS 结果', format: '使用 GWAS 汇总结果 CSV 或 TSV'},
       'human-cnv-overview': {demo: '演示已有拷贝数分段的增益、缺失和覆盖比例', custom: '汇总拷贝数分段的增益与缺失', format: '使用 log₂ 拷贝数分段表'},
       'chipseq-narrow-peaks': {demo: '演示 ChIP-seq 窄峰检测', custom: '从 ChIP 与 Input 比对结果检测窄峰', format: '引用两个使用同一 GRCh38 参考的已完成比对任务'},
+      'bulk-atac-narrow-peaks': {demo: '演示 bulk ATAC-seq 峰检测与片段质控', custom: '检测开放染色质峰与计算 FRiP', format: '引用已完成的 GRCh38 双端 ATAC-seq 比对任务'},
       'human-peak-annotation': {demo: '演示 ATAC-seq 与 ChIP-seq 峰注释', custom: '注释 GRCh38 峰区间', format: '引用窄峰检测结果或使用 GRCh38 BED 峰文件'},
       'genomic-interval-overlap': {demo: '演示两组基因组区间的交集与覆盖', custom: '比较两组基因组区间', format: '使用两份 BED 或峰文件'},
       'scientific-table-plot': {demo: '用教学表格绘制科研图', custom: '绘制这份表格', format: '使用 CSV 或 TSV'},
@@ -1158,7 +1171,9 @@
       byId('bam-coverage-followup').hidden = state !== 'completed' || plan.id !== 'short-read-alignment';
       byId('germline-followup').hidden = byId('bam-coverage-followup').hidden;
       byId('chip-peak-followup').hidden = byId('bam-coverage-followup').hidden || plan.input_mode === 'demo';
-      byId('chip-annotate-followup').hidden = state !== 'completed' || plan.id !== 'chipseq-narrow-peaks' || plan.input_mode === 'demo';
+      byId('atac-peak-followup').hidden = byId('chip-peak-followup').hidden || plan.layout !== 'paired-end';
+      byId('called-peaks-annotate').hidden = state !== 'completed' || plan.input_mode === 'demo' ||
+        !['chipseq-narrow-peaks', 'bulk-atac-narrow-peaks'].includes(plan.id);
       showResults(job);
     }
 
@@ -1268,7 +1283,7 @@
       const pseudobulk = workflow === 'human-singlecell-pseudobulk';
       byId('geo-options').hidden = !custom || !geo;
       byId('annotation-input').hidden = !custom || workflow !== 'human-gene-annotation';
-      const alignmentChild = ['bam-coverage-qc', 'germline-small-variants', 'chipseq-narrow-peaks'].includes(workflow);
+      const alignmentChild = ['bam-coverage-qc', 'germline-small-variants', 'chipseq-narrow-peaks', 'bulk-atac-narrow-peaks'].includes(workflow);
       byId('custom-label').textContent = geo ? '公开数据库' : alignmentChild ? '已有比对任务'
         : workflow === 'bulk-rnaseq-gene-counts' ? '已有清洗任务'
         : workflow === 'bulk-rnaseq-count-matrix' ? '已有计数任务' : '本机文件';
@@ -1314,6 +1329,8 @@
       byId('vcf-file').hidden = !custom || workflow !== 'human-vcf-overview';
       byId('vcf-options').hidden = workflow !== 'human-vcf-overview';
       byId('peak-file').hidden = !custom || workflow !== 'human-peak-annotation';
+      const atacPeaks = custom && workflow === 'bulk-atac-narrow-peaks';
+      byId('atac-peak-source').hidden = byId('atac-peaks-qvalue').disabled = !atacPeaks;
       const chip = custom && workflow === 'chipseq-narrow-peaks';
       byId('chip-peak-source').hidden = !chip;
       byId('chip-qvalue').disabled = byId('chip-fragment').disabled = !chip;
@@ -1566,6 +1583,12 @@
               if (!suffix) throw new Error('请选择两份 BED、narrowPeak、broadPeak 或对应的 gzip 文件。');
               data[`bed_${side}`] = await readFile(file, suffix, 8);
             }
+          } else if (workflow === 'bulk-atac-narrow-peaks') {
+            const parent = byId('atac-peaks-parent').value.trim();
+            const qvalue = byId('atac-peaks-qvalue').valueAsNumber;
+            if (!jobId.test(parent) || !Number.isFinite(qvalue)) throw new Error('请填写有效的双端比对任务编号和 q 值。');
+            data.source_job_id = parent;
+            data.atac_peak_options = {qvalue};
           } else if (workflow === 'chipseq-narrow-peaks') {
             const treatment = byId('chip-treatment').value.trim();
             const control = byId('chip-control').value.trim();
@@ -1790,6 +1813,7 @@
       ['bam-coverage-followup', 'bam-coverage-qc', 'bam-coverage-parent'],
       ['germline-followup', 'germline-small-variants', 'germline-parent'],
       ['chip-peak-followup', 'chipseq-narrow-peaks', 'chip-treatment'],
+      ['atac-peak-followup', 'bulk-atac-narrow-peaks', 'atac-peaks-parent'],
     ]) {
       byId(button).addEventListener('click', () => {
         if (current?.status !== 'completed' || current.plan.id !== 'short-read-alignment') return;
@@ -1800,8 +1824,8 @@
         byId(input).focus();
       });
     }
-    byId('chip-annotate-followup').addEventListener('click', () => {
-      if (current?.status !== 'completed' || current.plan.id !== 'chipseq-narrow-peaks') return;
+    byId('called-peaks-annotate').addEventListener('click', () => {
+      if (current?.status !== 'completed' || !['chipseq-narrow-peaks', 'bulk-atac-narrow-peaks'].includes(current.plan.id)) return;
       byId('workflow').value = 'human-peak-annotation';
       form.querySelector('input[name="mode"][value="custom"]').checked = true;
       byId('peak-annotation-parent').value = current.id;

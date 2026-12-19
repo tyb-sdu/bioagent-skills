@@ -13,10 +13,11 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
+    from . import atac, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
+    import atac_peaks
     import bam_coverage
     import chip_peaks
     import bioinstall
@@ -238,6 +239,13 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == atac_peaks.WORKFLOW_ID:
+            summary = record["summary"]
+            fields = ("peaks", "fragments", "fragments_in_peaks", "coordinate_duplicates")
+            counts = {key: summary[key] for key in fields}
+            if (all(type(value) is int and 0 <= value < 2**32 for value in counts.values())
+                    and counts["fragments"] > 0 and counts["fragments_in_peaks"] <= counts["fragments"]):
+                return {"compute_host": host, **counts, "frip": counts["fragments_in_peaks"] / counts["fragments"]}
         if workflow_id == chip_peaks.WORKFLOW_ID:
             summary = record["summary"]
             counts = {key: summary[key] for key in ("peaks", "chromosomes", "treatment_units", "control_units")}
@@ -1022,8 +1030,21 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_bulk_atac_peaks(source_job_id: str | None = None, qvalue: float = atac_peaks.DEFAULT_QVALUE) -> dict[str, Any]:
+        """Plan bulk ATAC-seq narrow peaks and fragment-based FRiP from a completed paired-end GRCh38 alignment. Omit source_job_id for a synthetic demo. Confirm in the browser, then use get_job."""
+        if source_job_id is not None and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。请使用默认审阅连接。")
+        try:
+            job = store.create(atac_peaks.TITLE if source_job_id is not None else atac_peaks.DEFAULT_REQUEST,
+                               workflow_id=atac_peaks.WORKFLOW_ID, atac_peaks_parent=source_job_id,
+                               atac_peaks_options={"qvalue": qvalue})
+            return browser_job(job, port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_peak_annotation(bed_text: str | None = None, source_job_id: str | None = None) -> dict[str, Any]:
-        """Prepare annotation of human GRCh38 peaks from a completed ChIP peak call, up to 512 KiB of BED text, or an uploaded file. Omit both inputs for the demo. Confirm in the browser."""
+        """Prepare annotation of human GRCh38 peaks from a completed ChIP-seq or bulk ATAC-seq peak call, up to 512 KiB of BED text, or an uploaded file. Omit both inputs for the demo. Confirm in the browser."""
         if (bed_text is not None or source_job_id is not None) and allow_teaching_submit:
             raise ToolError("此连接器只接收教学任务。请从网页上传真实数据，或使用默认审阅连接。")
         if bed_text is not None and len(bed_text) > peak_annotation.MAX_MCP_BYTES:
@@ -1088,7 +1109,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
                 bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID,
-                rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID)):
+                rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID, atac_peaks.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

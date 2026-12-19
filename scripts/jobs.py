@@ -19,11 +19,12 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
     import atac
+    import atac_peaks
     import bam_coverage
     import chip_peaks
     import cnv
@@ -68,7 +69,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -179,7 +180,8 @@ class JobStore:
                rna_reference: bytes | None = None, rna_annotation: bytes | None = None,
                rna_count_job_ids: list[str] | None = None, rna_matrix_parent: str | None = None,
                chip_treatment: str | None = None, chip_control: str | None = None, chip_options: dict | None = None,
-               peak_annotation_parent: str | None = None) -> dict:
+               peak_annotation_parent: str | None = None, atac_peaks_parent: str | None = None,
+               atac_peaks_options: dict | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -227,6 +229,7 @@ class JobStore:
                 or workflow is not small_variants and variant_parent is not None
                 or workflow is not chip_peaks and any(value is not None for value in (chip_treatment, chip_control, chip_options))
                 or workflow is not peak_annotation and peak_annotation_parent is not None
+                or workflow is not atac_peaks and (atac_peaks_parent is not None or atac_peaks_options is not None)
                 or workflow is not rna_count_matrix and rna_count_job_ids is not None
                 or workflow is not differential and rna_matrix_parent is not None
                 or workflow is not rna_counts and any(value is not None for value in
@@ -440,6 +443,16 @@ class JobStore:
                 plan = workflow.prepare_plan(request, bed_a=bed_a, bed_b=bed_b)
                 if bed_a is not None:
                     uploads = {workflow.INPUT_A: bed_a, workflow.INPUT_B: bed_b}
+            elif workflow is atac_peaks:
+                layout = None
+                if atac_peaks_parent is not None:
+                    parent = self.get(atac_peaks_parent)
+                    if (parent["status"] != "completed" or parent["plan"]["id"] != read_alignment.WORKFLOW_ID
+                            or parent["plan"]["input_mode"] == "demo"):
+                        raise JobError("请选择已完成的双端 ATAC-seq 比对任务。")
+                    self.artifact(atac_peaks_parent, read_alignment.BAM)
+                    layout = parent["plan"]["layout"]
+                plan = workflow.prepare_plan(request, parent=atac_peaks_parent, layout=layout, options=atac_peaks_options)
             elif workflow is chip_peaks:
                 references = []
                 for source_id in (chip_treatment, chip_control):
@@ -461,10 +474,11 @@ class JobStore:
                     if peaks is not None:
                         raise JobError("请引用峰检测任务，或上传峰文件。")
                     parent = self.get(peak_annotation_parent)
-                    if (parent["status"] != "completed" or parent["plan"]["id"] != chip_peaks.WORKFLOW_ID
-                            or parent["plan"]["input_mode"] == "demo"):
+                    peak_files = {chip_peaks.WORKFLOW_ID: chip_peaks.PEAKS, atac_peaks.WORKFLOW_ID: atac_peaks.PEAKS}
+                    peak_file = peak_files.get(parent["plan"]["id"])
+                    if parent["status"] != "completed" or peak_file is None or parent["plan"]["input_mode"] == "demo":
                         raise JobError("请选择已完成的 GRCh38 窄峰检测任务。")
-                    with self.artifact(peak_annotation_parent, chip_peaks.PEAKS).open("rb") as source:
+                    with self.artifact(peak_annotation_parent, peak_file).open("rb") as source:
                         peaks = source.read(peak_annotation.MAX_UPLOAD_BYTES + 1)
                     if not peaks:
                         raise JobError("该任务未检测到可注释的峰。")
@@ -863,6 +877,10 @@ class JobStore:
                                                   parent=plan.get("source_job_id"))
             elif workflow is microbiome:
                 artifacts = workflow.run_analysis(directory, mode, progress, permanova=plan["permanova"])
+            elif workflow is atac_peaks:
+                parent = plan.get("source_job_id")
+                source = self.artifact(parent, read_alignment.BAM) if parent is not None else None
+                artifacts = workflow.run_analysis(directory, mode, progress, plan=plan, source=source)
             elif workflow is chip_peaks:
                 sources = [] if mode == "demo" else [self.artifact(plan[key], read_alignment.BAM)
                                                      for key in ("treatment_job_id", "control_job_id")]
@@ -932,7 +950,8 @@ class JobStore:
                 multiomics.MultiomicsError, survival.SurvivalError, interval_overlap.IntervalError, gwas.GwasError,
                 cnv.CnvError, coexpression.CoexpressionError, fastq_qc.FastqError, fastq_clean.CleaningError,
                 read_alignment.AlignmentError, bam_coverage.CoverageError, small_variants.VariantError,
-                rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError, SourceError, JobError) as error:
+                rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError,
+                atac_peaks.AtacPeakError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

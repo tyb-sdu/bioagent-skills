@@ -97,7 +97,7 @@ def _header(handle, demo):
     return reference, {name: length for name, length in reference.items() if _canonical(name) in AUTOSOMES}
 
 
-def _stage_bed(source, target, paired, demo):
+def stage_bed(source, target, paired, demo):
     import pysam
 
     units = 0
@@ -124,11 +124,11 @@ def _stage_bed(source, target, paired, demo):
             out.write(f"{_canonical(chrom)}\t{start}\t{end}{extra}\n")
             units += 1
     if units == 0:
-        raise ChipPeakError("ChIP 或 Input 没有满足筛选条件的常染色体比对。")
+        raise ChipPeakError("BAM 没有满足筛选条件的常染色体比对。")
     return reference, {_canonical(name): size for name, size in contigs.items()}, units
 
 
-def _demo_bam(path, *, treatment, paired=True, human_header=False):
+def write_demo_bam(path, *, treatment, paired=True, human_header=False):
     import pysam
 
     lengths = AUTOSOMES if human_header else {"chr1": 80_000}
@@ -159,7 +159,7 @@ def _demo_bam(path, *, treatment, paired=True, human_header=False):
             bam.write(read)
 
 
-def _invoke(command, work):
+def run_macs(command, work):
     try:
         result = subprocess.run(command, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=240, check=False)
@@ -172,7 +172,7 @@ def _invoke(command, work):
     return result.stdout.decode("utf-8", errors="replace").strip()
 
 
-def _write_peaks(source, target, contigs):
+def write_narrowpeak(source, target, contigs):
     counts = Counter()
     with source.open(encoding="ascii") as stream, target.open("w", encoding="ascii") as out:
         for line in stream:
@@ -226,10 +226,10 @@ def run_analysis(directory, mode, progress, *, plan, sources):
             if demo:
                 sources = [work / "chip.bam", work / "input.bam"]
                 for treatment, source in zip((True, False), sources):
-                    _demo_bam(source, treatment=treatment)
+                    write_demo_bam(source, treatment=treatment)
             progress(18, "正在核对比对参考，并准备 ChIP 和 Input 信号。")
             targets = [work / "chip.bed", work / "input.bed"]
-            staged = [_stage_bed(source, target, paired, demo) for source, target in zip(sources, targets, strict=True)]
+            staged = [stage_bed(source, target, paired, demo) for source, target in zip(sources, targets, strict=True)]
             (first, sizes, treatment), (second, _, control) = staged
             if first != second:
                 raise ChipPeakError("ChIP 与 Input 的 BAM 头参考序列或长度不一致。")
@@ -239,9 +239,9 @@ def run_analysis(directory, mode, progress, *, plan, sources):
                    "-q", str(plan["qvalue"]), "--keep-dup", "1"]
             if not paired:
                 cmd.extend(("--nomodel", "--extsize", str(plan["fragment_length"])))
-            _invoke(cmd, work)
-            counts = _write_peaks(work / "chip_peaks.narrowPeak", directory / PEAKS, sizes)
-            version = _invoke(["macs3", "--version"], work)
+            run_macs(cmd, work)
+            counts = write_narrowpeak(work / "chip_peaks.narrowPeak", directory / PEAKS, sizes)
+            version = run_macs(["macs3", "--version"], work)
     except (OSError, ValueError) as error:
         if isinstance(error, ChipPeakError):
             raise

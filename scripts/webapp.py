@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, bam_coverage, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -50,6 +50,7 @@ else:
     import multiomics
     import splicing
     import atac
+    import atac_peaks
     import bam_coverage
     import chip_peaks
     import cnv
@@ -127,6 +128,8 @@ ARTIFACT_TYPES = {
     small_variants.VCF: "application/gzip",
     small_variants.INDEX: "application/octet-stream",
     chip_peaks.PEAKS: "text/tab-separated-values; charset=utf-8",
+    atac_peaks.PEAKS: "text/tab-separated-values; charset=utf-8",
+    atac_peaks.LENGTHS: "text/tab-separated-values; charset=utf-8",
     rna_counts.COUNTS: "text/tab-separated-values; charset=utf-8",
     rna_counts.ASSIGNMENT: "text/tab-separated-values; charset=utf-8",
     rna_count_matrix.MATRIX: "text/tab-separated-values; charset=utf-8",
@@ -556,6 +559,12 @@ class Handler(BaseHTTPRequestHandler):
                 if "bed_a" in payload:
                     job_args.update(bed_a=decode_upload(payload["bed_a"], interval_overlap.MAX_UPLOAD_BYTES),
                                     bed_b=decode_upload(payload["bed_b"], interval_overlap.MAX_UPLOAD_BYTES))
+            elif workflow == atac_peaks.WORKFLOW_ID:
+                if (set(payload) - {"request", "source_job_id", "atac_peak_options"}
+                        or ("source_job_id" in payload and not isinstance(payload["source_job_id"], str))):
+                    raise RequestError(400, "bulk ATAC-seq 峰检测任务参数无效。")
+                job_args.update(workflow_id=workflow, atac_peaks_parent=payload.get("source_job_id"),
+                                atac_peaks_options=payload.get("atac_peak_options"))
             elif workflow == chip_peaks.WORKFLOW_ID:
                 if (set(payload) - {"request", "treatment_job_id", "control_job_id", "chip_options"}
                         or any(not isinstance(payload[key], str) for key in ("treatment_job_id", "control_job_id") if key in payload)):

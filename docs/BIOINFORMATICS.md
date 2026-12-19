@@ -36,6 +36,7 @@
 | 人类 GWAS 汇总结果概览 | 网页和 MCP 输出 Manhattan 图、Q–Q 图、阈值内位点表与报告。 | 一个性状的 GWAS 汇总 CSV 或 TSV |
 | 人类拷贝数变异分段概览 | 网页和 MCP 输出分段增益与缺失分类、样本与染色体覆盖图表及简报。 | 已归一化的 log₂ 拷贝数 SEG、CSV 或 TSV |
 | 人类 ChIP-seq 窄峰检测 | 网页和 MCP 使用 MACS3 输出 narrowPeak、候选峰图和简报，可接续峰注释。 | 一项 ChIP 和一项 Input 的 GRCh38 短读段比对，布局须一致 |
+| 人类 bulk ATAC-seq 开放染色质峰检测 | 网页和 MCP 调用 MACS3，输出 narrowPeak、片段长度统计和 FRiP，可接续峰注释。 | 已完成的 GRCh38 双端 bulk ATAC-seq 比对任务 |
 | 人类 ATAC-seq 和 ChIP-seq 峰注释 | 网页输出启动子、基因体及基因间分类、最近 TSS 和基因名。MCP 可准备教学或小型 BED 任务。 | GRCh38 BED、narrowPeak、broadPeak 或相应 gzip 文件 |
 | 基因组区间交集与覆盖 | 网页和 MCP 输出交集 BED、两侧逐区间覆盖率、Jaccard 和对比图。 | 同一参考组装的两份 BED 或峰文件 |
 | 微生物组组成与多样性分析 | 网页和 MCP 输出组成图、α 多样性、Bray–Curtis 距离及 PCoA、组间概览，可选全局 PERMANOVA。 | 同一分类层级的丰度表和样本分组 CSV 或 TSV |

@@ -24,7 +24,7 @@ def completed_alignment(store, *, treatment, paired, reference="GRCh38-fixture")
     layout = "paired-end" if paired else "single-end"
     plan = {"id": read_alignment.WORKFLOW_ID, "title": read_alignment.TITLE, "input_mode": layout,
             "layout": layout, "outputs": list(read_alignment.OUTPUTS)}
-    chip_peaks._demo_bam(folder / read_alignment.BAM, treatment=treatment, paired=paired, human_header=True)
+    chip_peaks.write_demo_bam(folder / read_alignment.BAM, treatment=treatment, paired=paired, human_header=True)
     (folder / "run.json").write_text(json.dumps({
         "workflow": read_alignment.WORKFLOW_ID, "layout": layout,
         "reference": {"source": "host-index", "alias": reference},
@@ -81,7 +81,7 @@ def verify_clients(store, paired, single, output):
             page.locator("#chip-control").fill(paired[1])
             page.locator("#preview").click()
             downloads(page, output / "web-paired")
-            page.locator("#chip-annotate-followup").click()
+            page.locator("#called-peaks-annotate").click()
             expect(page.locator("#peak-annotation-parent")).not_to_have_value("")
             page.locator("#preview").click()
             expect(page.locator("#status")).to_have_text("待确认")
