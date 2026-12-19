@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, bam_coverage, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, bam_coverage, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -51,6 +51,7 @@ else:
     import splicing
     import atac
     import bam_coverage
+    import chip_peaks
     import cnv
     import coexpression
     import fastq_clean
@@ -125,6 +126,7 @@ ARTIFACT_TYPES = {
     bam_coverage.TABLE: "text/csv; charset=utf-8",
     small_variants.VCF: "application/gzip",
     small_variants.INDEX: "application/octet-stream",
+    chip_peaks.PEAKS: "text/tab-separated-values; charset=utf-8",
     rna_counts.COUNTS: "text/tab-separated-values; charset=utf-8",
     rna_counts.ASSIGNMENT: "text/tab-separated-values; charset=utf-8",
     rna_count_matrix.MATRIX: "text/tab-separated-values; charset=utf-8",
@@ -554,12 +556,22 @@ class Handler(BaseHTTPRequestHandler):
                 if "bed_a" in payload:
                     job_args.update(bed_a=decode_upload(payload["bed_a"], interval_overlap.MAX_UPLOAD_BYTES),
                                     bed_b=decode_upload(payload["bed_b"], interval_overlap.MAX_UPLOAD_BYTES))
+            elif workflow == chip_peaks.WORKFLOW_ID:
+                if (set(payload) - {"request", "treatment_job_id", "control_job_id", "chip_options"}
+                        or any(not isinstance(payload[key], str) for key in ("treatment_job_id", "control_job_id") if key in payload)):
+                    raise RequestError(400, "ChIP-seq 窄峰检测任务参数无效。")
+                job_args.update(workflow_id=workflow, chip_treatment=payload.get("treatment_job_id"),
+                                chip_control=payload.get("control_job_id"), chip_options=payload.get("chip_options"))
             elif workflow == peak_annotation.WORKFLOW_ID:
-                if set(payload) not in ({"request"}, {"request", "peaks"}):
+                if set(payload) not in ({"request"}, {"request", "peaks"}, {"request", "source_job_id"}):
                     raise RequestError(400, "请使用教学示例，或上传 GRCh38 峰文件。")
                 job_args["workflow_id"] = workflow
                 if "peaks" in payload:
                     job_args["peaks"] = decode_upload(payload["peaks"], peak_annotation.MAX_UPLOAD_BYTES)
+                if "source_job_id" in payload:
+                    if not isinstance(payload["source_job_id"], str):
+                        raise RequestError(400, "峰检测任务编号无效。")
+                    job_args["peak_annotation_parent"] = payload["source_job_id"]
             elif workflow == pathways.WORKFLOW_ID:
                 job_args["workflow_id"] = workflow
                 if (not {"request"} <= set(payload) <= {"request", "table", "pathways"}

@@ -19,12 +19,13 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, bam_coverage, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
+    from . import atac, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
     import atac
     import bam_coverage
+    import chip_peaks
     import cnv
     import coexpression
     import differential
@@ -67,7 +68,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -176,7 +177,9 @@ class JobStore:
                alignment_reference_alias: str | None = None, bam_coverage_parent: str | None = None,
                variant_parent: str | None = None, rna_parent: str | None = None, rna_options: dict | None = None,
                rna_reference: bytes | None = None, rna_annotation: bytes | None = None,
-               rna_count_job_ids: list[str] | None = None, rna_matrix_parent: str | None = None) -> dict:
+               rna_count_job_ids: list[str] | None = None, rna_matrix_parent: str | None = None,
+               chip_treatment: str | None = None, chip_control: str | None = None, chip_options: dict | None = None,
+               peak_annotation_parent: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -222,6 +225,8 @@ class JobStore:
                 or workflow is not fastq_clean and fastq_clean_options is not None
                 or workflow is not bam_coverage and bam_coverage_parent is not None
                 or workflow is not small_variants and variant_parent is not None
+                or workflow is not chip_peaks and any(value is not None for value in (chip_treatment, chip_control, chip_options))
+                or workflow is not peak_annotation and peak_annotation_parent is not None
                 or workflow is not rna_count_matrix and rna_count_job_ids is not None
                 or workflow is not differential and rna_matrix_parent is not None
                 or workflow is not rna_counts and any(value is not None for value in
@@ -435,8 +440,38 @@ class JobStore:
                 plan = workflow.prepare_plan(request, bed_a=bed_a, bed_b=bed_b)
                 if bed_a is not None:
                     uploads = {workflow.INPUT_A: bed_a, workflow.INPUT_B: bed_b}
+            elif workflow is chip_peaks:
+                references = []
+                for source_id in (chip_treatment, chip_control):
+                    if source_id is None:
+                        continue
+                    parent = self.get(source_id)
+                    if parent["status"] != "completed" or parent["plan"]["id"] != read_alignment.WORKFLOW_ID:
+                        raise JobError("ChIP 和 Input 都须引用已完成的短读段比对任务。")
+                    self.artifact(source_id, read_alignment.BAM)
+                    with self.artifact(source_id, "run.json").open("rb") as metadata:
+                        record = json.loads(metadata.read(16_385))
+                    if not isinstance(record, dict) or record.get("workflow") != read_alignment.WORKFLOW_ID:
+                        raise JobError("短读段比对任务缺少有效运行记录。")
+                    references.append(record)
+                plan = workflow.prepare_plan(request, treatment=chip_treatment, control=chip_control,
+                                             records=references, options=chip_options)
             elif workflow is peak_annotation:
+                if peak_annotation_parent is not None:
+                    if peaks is not None:
+                        raise JobError("请引用峰检测任务，或上传峰文件。")
+                    parent = self.get(peak_annotation_parent)
+                    if (parent["status"] != "completed" or parent["plan"]["id"] != chip_peaks.WORKFLOW_ID
+                            or parent["plan"]["input_mode"] == "demo"):
+                        raise JobError("请选择已完成的 GRCh38 窄峰检测任务。")
+                    with self.artifact(peak_annotation_parent, chip_peaks.PEAKS).open("rb") as source:
+                        peaks = source.read(peak_annotation.MAX_UPLOAD_BYTES + 1)
+                    if not peaks:
+                        raise JobError("该任务未检测到可注释的峰。")
                 plan = workflow.prepare_plan(request, upload=peaks)
+                if peak_annotation_parent is not None:
+                    plan["source_job_id"] = peak_annotation_parent
+                    plan["input_summary"] = f"已完成的 GRCh38 窄峰检测 · {peak_annotation.REFERENCE}"
                 if peaks is not None:
                     uploads[workflow.INPUT_NAME] = peaks
             elif workflow is pathways:
@@ -828,6 +863,10 @@ class JobStore:
                                                   parent=plan.get("source_job_id"))
             elif workflow is microbiome:
                 artifacts = workflow.run_analysis(directory, mode, progress, permanova=plan["permanova"])
+            elif workflow is chip_peaks:
+                sources = [] if mode == "demo" else [self.artifact(plan[key], read_alignment.BAM)
+                                                     for key in ("treatment_job_id", "control_job_id")]
+                artifacts = workflow.run_analysis(directory, mode, progress, plan=plan, sources=sources)
             elif workflow is rna_count_matrix:
                 paths = [self.artifact(source_id, rna_counts.COUNTS) for source_id in plan.get("source_job_ids", [])]
                 artifacts = workflow.run_analysis(directory, mode, progress, plan=plan, paths=paths)
@@ -893,7 +932,7 @@ class JobStore:
                 multiomics.MultiomicsError, survival.SurvivalError, interval_overlap.IntervalError, gwas.GwasError,
                 cnv.CnvError, coexpression.CoexpressionError, fastq_qc.FastqError, fastq_clean.CleaningError,
                 read_alignment.AlignmentError, bam_coverage.CoverageError, small_variants.VariantError,
-                rna_counts.RnaCountsError, rna_count_matrix.MatrixError, SourceError, JobError) as error:
+                rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

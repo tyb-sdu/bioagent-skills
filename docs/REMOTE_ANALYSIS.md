@@ -228,6 +228,14 @@ MCP 调用 `prepare_vcf_overview`。无参数可创建教学示例，`pass_only`
 
 GitHub Actions 使用公开的 1000 Genomes 线粒体 VCF 子集，与 HTSlib 对照坐标、REF、ALT 和基因型缺失统计。 [公开测试数据](https://github.com/sgkit-dev/bio2zarr/blob/250c88b3c9e110c04a6b132cbc956c9cd8799464/tests/data/vcf/1kg_2020_chrM.vcf.gz)
 
+## ChIP-seq 窄峰检测
+
+在网页打开已完成的 ChIP 比对任务，点击「用比对结果做 ChIP-seq 峰检测」，再填写匹配的 Input 对照比对任务编号。也可以直接选择「ChIP-seq 窄峰检测」。两个样本均须使用同一 GRCh38 参考及同一单端或双端布局。本流程仅在 GRCh38 的 1–22 号常染色体上调用窄峰，每次分析一对样本。计算主机安装 `.[read-alignment]`，并在 PATH 提供 `macs3`。
+
+MACS3 默认 q 值阈值为 0.05，使用 `hs` 有效基因组大小。纳入 MAPQ ≥20 的主比对，排除已标记重复和质控失败记录。双端使用正插入长度的正确配对主记录代表片段，上限 2,000 bp。单端按 5′ 端延伸，默认 150 bp，可设为 50 至 500 bp。MACS3 在同坐标只保留一个输入。选择「教学示例」可用内置的小型合成数据体验。 [MACS3 callpeak 手册](https://macs3-project.github.io/MACS/docs/callpeak.html)
+
+输出包含 `chip-peaks.narrowpeak`、图和简报。已有候选峰时，可点击「注释这些窄峰」继续准备 GRCh38 峰注释，或下载 narrowPeak 用于区间交集与覆盖。MCP 调用 `prepare_chipseq_peaks`，传入 `treatment_job_id` 和 `control_job_id`，打开 `review_url` 确认后通过 `get_job` 获取摘要和文件。用 `prepare_peak_annotation(source_job_id=…)` 可引用已完成的真实窄峰任务。
+
 ## 人类表观组峰注释
 
 在工作台选择「人类表观组峰注释」。上传 **GRCh38（hg38）** 的 ATAC-seq 或 ChIP-seq 峰文件。支持 BED、narrowPeak、broadPeak 和相应 gzip 文件，上传最多 8 MiB，解压最多 32 MiB，最多 200,000 个峰。输入前三列为染色体、起点和终点，第四列可提供峰名称。区间使用 BED 的 0 基半开坐标，分类使用整个峰区间。 [BED 格式规范](https://samtools.github.io/hts-specs/BEDv1.pdf) · [UCSC 的 narrowPeak 与 broadPeak 格式](https://genome.ucsc.edu/FAQ/FAQformat.html)

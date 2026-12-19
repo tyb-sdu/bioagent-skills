@@ -9,6 +9,7 @@ on:
       - 'scripts/read_alignment.py'
       - 'scripts/bam_coverage.py'
       - 'scripts/small_variants.py'
+      - 'scripts/chip_peaks.py'
       - 'scripts/rna_counts.py'
       - 'scripts/rna_count_matrix.py'
       - 'scripts/expression.py'
@@ -59,6 +60,7 @@ on:
       - 'tests/check_read_alignment_benchmark.py'
       - 'tests/check_bam_coverage_benchmark.py'
       - 'tests/check_small_variants_benchmark.py'
+      - 'tests/check_chip_peaks_benchmark.py'
       - 'tests/check_rna_counts_benchmark.py'
       - 'tests/check_rna_count_matrix_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
@@ -375,6 +377,30 @@ jobs:
         with:
           name: public-microbiome-composition-and-diversity
           path: ${{ runner.temp }}/microbiome-benchmark
+          if-no-files-found: error
+
+  chip-peak-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          activate-environment: ""
+          auto-activate: false
+      - name: Install MACS3 and BioAgent
+        run: |
+          conda create -y -n chip-ci --override-channels -c conda-forge -c bioconda python=3.12 macs3=3.0.4 pip
+          conda run --no-capture-output -n chip-ci python -m pip install --only-binary=:all: ".[read-alignment,mcp]" "playwright==1.60.0"
+      - name: Verify single-end and paired-end ChIP peaks and annotation handoff
+        run: conda run --no-capture-output -n chip-ci python tests/check_chip_peaks_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chipseq-narrow-peaks-example
+          path: ${{ runner.temp }}/chip-peak-benchmark
           if-no-files-found: error
 
   peak-annotation-public:
