@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -59,6 +59,7 @@ else:
     import pathways
     import peak_annotation
     import pseudobulk
+    import read_alignment
     import singlecell_cluster
     import spatial_expression
     import spatial_regions
@@ -71,7 +72,8 @@ else:
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_REQUEST_BYTES = 4 * ((MAX_TOPOLOGY_BYTES + 2) // 3 + (MAX_TRAJECTORY_BYTES + 2) // 3) + 4096
-MAX_CREATE_BYTES = 4 * ((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3 + (spatial_regions.MAX_DONOR_BYTES + 2) // 3) + 4096
+MAX_CREATE_BYTES = 4 * max((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3 + (spatial_regions.MAX_DONOR_BYTES + 2) // 3,
+                           2 * ((fastq_qc.MAX_UPLOAD_BYTES + 2) // 3) + (read_alignment.MAX_REFERENCE_BYTES + 2) // 3) + 4096
 JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|study|artifacts/([a-z.-]+)))?")
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
@@ -114,6 +116,8 @@ ARTIFACT_TYPES = {
     "fastq-qc.zip": "application/zip",
     "fastq-before-after.csv": "text/csv; charset=utf-8",
     "fastq-cleaning.zip": "application/zip",
+    read_alignment.BAM: "application/octet-stream",
+    read_alignment.BAI: "application/octet-stream",
     "km-estimates.csv": "text/csv; charset=utf-8",
     "log-rank.csv": "text/csv; charset=utf-8",
     "survival.zip": "application/zip",
@@ -385,6 +389,16 @@ class Handler(BaseHTTPRequestHandler):
                 if "table" in payload:
                     job_args.update(table=decode_upload(payload["table"], microbiome.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["groups"], microbiome.MAX_GROUP_BYTES))
+            elif workflow == read_alignment.WORKFLOW_ID:
+                if set(payload) - {"request", "source_job_id", "fastq", "fastq_r2", "reference_fasta", "reference_alias"}:
+                    raise RequestError(400, "比对任务参数无效。")
+                job_args.update(workflow_id=workflow, alignment_parent=payload.get("source_job_id"),
+                                alignment_reference_alias=payload.get("reference_alias"))
+                for key, limit, arg in (("fastq", fastq_qc.MAX_UPLOAD_BYTES, "fastq"),
+                                        ("fastq_r2", fastq_qc.MAX_UPLOAD_BYTES, "fastq_r2"),
+                                        ("reference_fasta", read_alignment.MAX_REFERENCE_BYTES, "alignment_reference")):
+                    if key in payload:
+                        job_args[arg] = decode_upload(payload[key], limit)
             elif workflow == fastq_clean.WORKFLOW_ID:
                 if set(payload) - {"request", "fastq", "fastq_r2", "cleaning"}:
                     raise RequestError(400, "FASTQ 清洗任务参数无效。")

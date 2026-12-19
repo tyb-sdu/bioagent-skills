@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -46,6 +46,7 @@ else:
     import proteomics
     import proteomics_differential
     import pseudobulk
+    import read_alignment
     import singlecell
     import singlecell_cluster
     import spatial
@@ -62,7 +63,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -166,7 +167,9 @@ class JobStore:
                bed_a: bytes | None = None, bed_b: bytes | None = None,
                gwas_threshold: float | None = None, cnv_threshold: float | None = None,
                coexpression_target: str | None = None, fastq: bytes | None = None,
-               fastq_r2: bytes | None = None, fastq_clean_options: dict | None = None) -> dict:
+               fastq_r2: bytes | None = None, fastq_clean_options: dict | None = None,
+               alignment_parent: str | None = None, alignment_reference: bytes | None = None,
+               alignment_reference_alias: str | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
@@ -207,8 +210,11 @@ class JobStore:
                 or workflow is not gwas and gwas_threshold is not None
                 or workflow is not cnv and cnv_threshold is not None
                 or workflow is not coexpression and coexpression_target is not None
-                or workflow not in (fastq_qc, fastq_clean) and fastq is not None
-                or workflow is not fastq_clean and (fastq_r2 is not None or fastq_clean_options is not None)
+                or workflow not in (fastq_qc, fastq_clean, read_alignment) and fastq is not None
+                or workflow not in (fastq_clean, read_alignment) and fastq_r2 is not None
+                or workflow is not fastq_clean and fastq_clean_options is not None
+                or workflow is not read_alignment and any(value is not None for value in
+                                                            (alignment_parent, alignment_reference, alignment_reference_alias))
                 or workflow is not vcf_overview and (vcf is not None or vcf_options is not None)
                 or workflow is not pathways and pathway_options is not None
                 or workflow is not singlecell_cluster and (clustering_options is not None or marker_panel is not None
@@ -295,6 +301,18 @@ class JobStore:
                 plan = workflow.prepare_plan(request, table=table, groups=groups)
                 if table is not None:
                     uploads = {workflow.INPUT_NAME: table, workflow.GROUPS_NAME: groups}
+            elif workflow is read_alignment:
+                layout = None
+                if alignment_parent is not None:
+                    parent = self.get(alignment_parent)
+                    if parent["status"] != "completed" or parent["plan"]["id"] != fastq_clean.WORKFLOW_ID:
+                        raise JobError("请选择已完成的 FASTQ 清洗任务。")
+                    self.artifact(alignment_parent, fastq_clean.ARCHIVE)
+                    layout = parent["plan"]["cleaning"]["layout"]
+                plan = workflow.prepare_plan(request, r1=fastq, r2=fastq_r2, reference=alignment_reference,
+                                             reference_alias=alignment_reference_alias, parent=alignment_parent, layout=layout)
+                uploads = {name: data for name, data in ((workflow.INPUT_R1, fastq), (workflow.INPUT_R2, fastq_r2),
+                                                         (workflow.REFERENCE, alignment_reference)) if data is not None}
             elif workflow is fastq_clean:
                 plan = workflow.prepare_plan(request, r1=fastq, r2=fastq_r2, options=fastq_clean_options)
                 if fastq is not None:
@@ -739,6 +757,10 @@ class JobStore:
                                                   parent=plan.get("source_job_id"))
             elif workflow is microbiome:
                 artifacts = workflow.run_analysis(directory, mode, progress, permanova=plan["permanova"])
+            elif workflow is read_alignment:
+                parent = plan.get("source_job_id")
+                source = self.artifact(parent, fastq_clean.ARCHIVE) if parent is not None else None
+                artifacts = workflow.run_analysis(directory, mode, progress, plan=plan, source=source)
             elif workflow is fastq_clean:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["cleaning"])
             elif workflow is coexpression:
@@ -779,7 +801,7 @@ class JobStore:
                 splicing.SplicingError, atac.AtacError, vcf_overview.VcfError, peak_annotation.PeakError, microbiome.MicrobiomeError,
                 multiomics.MultiomicsError, survival.SurvivalError, interval_overlap.IntervalError, gwas.GwasError,
                 cnv.CnvError, coexpression.CoexpressionError, fastq_qc.FastqError, fastq_clean.CleaningError,
-                SourceError, JobError) as error:
+                read_alignment.AlignmentError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

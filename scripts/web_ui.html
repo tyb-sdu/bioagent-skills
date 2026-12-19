@@ -164,6 +164,7 @@
             <option value="microbiome-community-overview">微生物组组成与多样性分析</option>
             <option value="fastq-read-qc">FASTQ 读段质控</option>
             <option value="fastq-read-cleaning">FASTQ 清洗</option>
+            <option value="short-read-alignment">短读段参考基因组比对</option>
             <option value="target-gene-coexpression">目标基因共表达分析</option>
             <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="survival-overview">生存分析</option>
@@ -352,6 +353,24 @@
             <p class="help">使用 sample_id 和 group 两列，与丰度表中的样本一一对应。支持 2 至 8 组。</p>
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
+            </label>
+          </div>
+          <div class="files" id="read-alignment-files" hidden>
+            <label for="alignment-parent">已完成的 FASTQ 清洗任务编号
+              <input class="workflow" id="alignment-parent" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+            </label>
+            <p class="help">可从清洗结果直接发起比对，或改为上传已经清洗的读段。</p>
+            <label for="alignment-r1">单端 FASTQ 或双端 R1（最多 16 MiB）
+              <input id="alignment-r1" type="file" accept=".fastq,.fq,.fastq.gz,.fq.gz">
+            </label>
+            <label for="alignment-r2">双端 R2（可选，最多 16 MiB）
+              <input id="alignment-r2" type="file" accept=".fastq,.fq,.fastq.gz,.fq.gz">
+            </label>
+            <label for="alignment-reference">参考 FASTA（最多 8 MiB）
+              <input id="alignment-reference" type="file" accept=".fa,.fasta,.fna,.fa.gz,.fasta.gz,.fna.gz">
+            </label>
+            <label for="alignment-alias">或输入计算主机的参考索引编号
+              <input class="workflow" id="alignment-alias" type="text" maxlength="60" autocomplete="off" spellcheck="false">
             </label>
           </div>
           <div class="files" id="fastq-clean-files" hidden>
@@ -636,6 +655,7 @@
               <button id="cancel" type="button" class="button secondary">取消任务</button>
             </div>
             <ul id="result-links" class="result-links" aria-label="结果下载" hidden></ul>
+            <button id="alignment-followup" class="button secondary" type="button" hidden>用清洗结果做参考基因组比对</button>
             <img id="result-plot" class="plot" alt="分析结果图" hidden>
             <img id="result-heatmap" class="plot" alt="代谢组差异特征热图" hidden>
             <form id="study-form" class="files" hidden>
@@ -708,6 +728,8 @@
       'fastq-qc.zip': 'FASTQ 质控结果包',
       'fastq-before-after.csv': '清洗前后质控表',
       'fastq-cleaning.zip': 'FASTQ 清洗结果包',
+      'alignment.bam': '排序后的 BAM',
+      'alignment.bam.bai': 'BAM 索引',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -755,6 +777,7 @@
       'microbiome-community-overview': {demo: '演示微生物组组成、α 和 β 多样性', custom: '汇总微生物组组成和多样性', format: '使用物种丰度及分组表'},
       'fastq-read-qc': {demo: '演示 FASTQ 读长和碱基质量质控', custom: '查看读长、GC 含量与碱基质量', format: '使用 FASTQ 或 FASTQ.gz'},
       'fastq-read-cleaning': {demo: '演示双端 FASTQ 去接头和质量过滤', custom: '去接头、过滤低质量读段并比较清洗前后质控', format: '使用单端或双端 FASTQ 或 FASTQ.gz'},
+      'short-read-alignment': {demo: '演示清洗后的双端 DNA 读段比对与 BAM 排序', custom: '把清洗后的 DNA 短读段比对到参考基因组', format: '使用清洗任务或单端、双端 FASTQ，并指定参考基因组'},
       'target-gene-coexpression': {demo: '演示目标基因的正、负共表达', custom: '比较目标基因与其他基因的表达趋势', format: '使用归一化表达矩阵'},
       'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'survival-overview': {demo: '演示 Kaplan–Meier 生存曲线与组间 log-rank 检验', custom: '估计分组生存曲线并比较组间差异', format: '使用随访表和样本分组表'},
@@ -1038,6 +1061,7 @@
       approve.hidden = state !== 'pending' || !computeHost;
       cancel.hidden = !['pending', 'queued', 'running'].includes(state);
       byId('job-actions').hidden = approve.hidden && cancel.hidden;
+      byId('alignment-followup').hidden = state !== 'completed' || plan.id !== 'fastq-read-cleaning';
       showResults(job);
     }
 
@@ -1165,6 +1189,7 @@
       byId('microbiome-files').hidden = !custom || workflow !== 'microbiome-community-overview';
       byId('fastq-file').hidden = !custom || workflow !== 'fastq-read-qc';
       byId('fastq-clean-files').hidden = !custom || workflow !== 'fastq-read-cleaning';
+      byId('read-alignment-files').hidden = !custom || workflow !== 'short-read-alignment';
       byId('fastq-clean-r2-options').hidden = !byId('fastq-clean-r2').files.length;
       byId('fastq-clean-quality').disabled = byId('fastq-clean-length').disabled =
         !custom || workflow !== 'fastq-read-cleaning';
@@ -1304,6 +1329,29 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'short-read-alignment') {
+            const parent = byId('alignment-parent').value.trim();
+            const r1 = byId('alignment-r1').files[0];
+            const r2 = byId('alignment-r2').files[0];
+            const reference = byId('alignment-reference').files[0];
+            const alias = byId('alignment-alias').value.trim();
+            if (parent ? (!jobId.test(parent) || r1 || r2) : !r1) {
+              throw new Error('请填写有效的清洗任务编号，或上传清洗后的单端文件或一对双端文件。');
+            }
+            if (Boolean(reference) === Boolean(alias)) throw new Error('请选择一种参考来源。');
+            if (parent) data.source_job_id = parent;
+            for (const [file, key] of [[r1, 'fastq'], [r2, 'fastq_r2']]) {
+              if (!file) continue;
+              const suffix = file.name.toLowerCase().match(/\.(?:fastq|fq)(?:\.gz)?$/)?.[0];
+              if (!suffix) throw new Error('请上传 FASTQ 或 FASTQ.gz 文件。');
+              data[key] = await readFile(file, suffix, 16);
+            }
+            if (alias) data.reference_alias = alias;
+            if (reference) {
+              const suffix = reference.name.toLowerCase().match(/\.(?:fa|fasta|fna)(?:\.gz)?$/)?.[0];
+              if (!suffix) throw new Error('请上传 FASTA 或 FASTA.gz 参考序列。');
+              data.reference_fasta = await readFile(reference, suffix, 8);
+            }
           } else if (workflow === 'fastq-read-cleaning') {
             const r1 = byId('fastq-clean-r1').files[0];
             const r2 = byId('fastq-clean-r2').files[0];
@@ -1528,6 +1576,16 @@
       }
     }
 
+    byId('alignment-followup').addEventListener('click', () => {
+      if (current?.status !== 'completed' || current.plan.id !== 'fastq-read-cleaning') return;
+      byId('workflow').value = 'short-read-alignment';
+      form.querySelector('input[name="mode"][value="custom"]').checked = true;
+      byId('alignment-parent').value = current.id;
+      byId('alignment-r1').value = '';
+      byId('alignment-r2').value = '';
+      updateInput();
+      byId('alignment-reference').focus();
+    });
     approve.addEventListener('click', () => applyAction('submit'));
     cancel.addEventListener('click', () => applyAction('cancel'));
     window.addEventListener('hashchange', () => {

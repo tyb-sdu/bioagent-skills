@@ -13,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
+    from . import atac, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -40,6 +40,7 @@ else:
     import proteomics
     import proteomics_differential
     import pseudobulk
+    import read_alignment
     import singlecell
     import singlecell_cluster
     import spatial
@@ -232,6 +233,15 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == read_alignment.WORKFLOW_ID:
+            summary = record["summary"]
+            counts = {key: summary[key] for key in ("reads", "mapped", "unmapped", "properly_paired")}
+            if (record["layout"] in read_alignment.MODES
+                    and all(type(value) is int and 0 <= value <= 2 * fastq_qc.MAX_EXPANDED_BYTES for value in counts.values())
+                    and counts["reads"] == counts["mapped"] + counts["unmapped"] > 0
+                    and counts["properly_paired"] <= counts["mapped"]):
+                return {"compute_host": host, "layout": record["layout"], **counts,
+                        "mapped_fraction": counts["mapped"] / counts["reads"]}
         if workflow_id == fastq_clean.WORKFLOW_ID:
             summary = record["summary"]
             counts = {key: summary[key] for key in ("input_units", "output_units", "too_short", "high_error")}
@@ -374,6 +384,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_multiomics_overview with matched RNA and protein abundance tables. "
                          "Use prepare_coexpression to rank genes correlated with a target in normalized expression. "
                          "Use prepare_fastq_qc to summarize FASTQ read quality and prepare_fastq_cleaning to trim adapters and filter single-end or paired-end reads. "
+                         "Use prepare_read_alignment for short DNA read alignment and coordinate-sorted BAM. "
                          "Use prepare_survival_analysis with right-censored follow-up and group tables. "
                          "Use prepare_vcf_overview for a demo or a small public VCF excerpt. "
                          "Use prepare_gwas_overview to plot uploaded human GWAS summary statistics. "
@@ -594,6 +605,29 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         try:
             job = store.create(request, workflow_id=fastq_clean.WORKFLOW_ID, fastq=r1, fastq_r2=r2,
                                fastq_clean_options=options)
+            return browser_job(job, port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_read_alignment(source_job_id: str | None = None, reference_fasta: str | None = None,
+                               reference_alias: str | None = None, r1_text: str | None = None,
+                               r2_text: str | None = None, r1_gzip_base64: str | None = None,
+                               r2_gzip_base64: str | None = None) -> dict[str, Any]:
+        """Align cleaned DNA reads to a reference. Use a completed cleaning job or provide small cleaned FASTQ inputs (512 KiB per mate). Supply FASTA text up to 512 KiB or a compute-host index alias. Omit all inputs for a paired demo. Approve in the browser, then get_job returns BAM and BAI links."""
+        custom = any(value is not None for value in (source_job_id, reference_fasta, reference_alias,
+                                                     r1_text, r2_text, r1_gzip_base64, r2_gzip_base64))
+        if custom and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。请使用默认审阅连接。")
+        if reference_fasta is not None and (not reference_fasta.isascii() or len(reference_fasta) > fastq_qc.MAX_MCP_BYTES):
+            raise ToolError("MCP 参考 FASTA 文本须为 ASCII 且不超过 512 KiB。")
+        r1 = decode_fastq_input(r1_text, r1_gzip_base64)
+        r2 = decode_fastq_input(r2_text, r2_gzip_base64)
+        try:
+            job = store.create(read_alignment.TITLE if custom else read_alignment.DEFAULT_REQUEST,
+                               workflow_id=read_alignment.WORKFLOW_ID, fastq=r1, fastq_r2=r2,
+                               alignment_parent=source_job_id, alignment_reference_alias=reference_alias,
+                               alignment_reference=reference_fasta.encode("ascii") if reference_fasta is not None else None)
             return browser_job(job, port)
         except JobError as error:
             raise ToolError(str(error)) from error
@@ -916,7 +950,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,
-                coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID)):
+                coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

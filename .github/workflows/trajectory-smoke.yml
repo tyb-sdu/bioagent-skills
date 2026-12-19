@@ -6,6 +6,7 @@ on:
       - 'scripts/trajectory.py'
       - 'scripts/fastq_qc.py'
       - 'scripts/fastq_clean.py'
+      - 'scripts/read_alignment.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
       - 'scripts/plots.py'
@@ -51,6 +52,7 @@ on:
       - 'tests/check_trajectory_workflow.py'
       - 'tests/check_fastq_benchmark.py'
       - 'tests/check_fastq_cleaning_benchmark.py'
+      - 'tests/check_read_alignment_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
@@ -148,6 +150,29 @@ jobs:
         with:
           name: FASTQ-cleaning-example
           path: ${{ runner.temp }}/fastq-cleaning-benchmark
+          if-no-files-found: error
+
+  read-alignment-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Bowtie 2, SAMtools and BioAgent
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bowtie2 samtools
+          python -m pip install --only-binary=:all: ".[fastq-clean,read-alignment,mcp]" "playwright==1.60.0"
+      - name: Verify cleaning handoff, web upload, MCP and indexed BAM
+        run: python tests/check_read_alignment_benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: short-read-alignment-example
+          path: ${{ runner.temp }}/read-alignment-benchmark
           if-no-files-found: error
 
   cnv-reference:

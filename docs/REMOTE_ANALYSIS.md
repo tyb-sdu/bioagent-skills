@@ -266,6 +266,16 @@ Cutadapt 以 Q20 为默认 3′ 端修剪阈值，进行接头匹配（最短重
 
 MCP 调用 `prepare_fastq_cleaning`。单端提供 `r1_text` 或 `r1_gzip_base64` 及 `adapter_r1`。双端再加 `r2_text` 或 `r2_gzip_base64` 及 `adapter_r2`。默认审阅连接的输入上限为每端 512 KiB（文本或 Base64 解码后的 gzip）。省略输入运行双端教学示例。打开 `review_url` 确认后，再用 `get_job` 获取清洗摘要和下载链接。
 
+## 短读段参考基因组比对
+
+在网页打开已完成的 FASTQ 清洗任务，点击「用清洗结果做参考基因组比对」。也可以单独选择「短读段参考基因组比对」，上传清洗后的单端 FASTQ，或按原始顺序提供 R1 和 R2。读段文件支持 gzip，每份上传上限 16 MiB、解压上限 64 MiB。工作台在计算主机运行任务前要求确认。
+
+可上传 `.fa`、`.fasta`、`.fna` 或对应的 gzip，上传上限 8 MiB、解压上限 64 MiB。全基因组参考可使用计算主机预建的 Bowtie 2 索引。计算主机安装 `.[read-alignment]`，在 PATH 提供 `bowtie2` 和 `bowtie2-build`。设置 `BIOAGENT_BOWTIE2_REFERENCE_DIR` 指向索引目录。六个索引文件放在同一目录，文件前缀作为网页或 MCP 的索引编号。例如，`GRCh38.1.bt2` 等索引文件对应编号 `GRCh38`。索引由计算主机管理员准备。 [Bowtie 2 索引与比对手册](https://bowtie-bio.sourceforge.net/bowtie2/manual.shtml)
+
+结果含 `alignment.bam`、`alignment.bam.bai` 和简要比对报告。报告按主记录给出读段数、比对率和 proper pair 读段数，双端每端分别计数。采用 Bowtie 2 端到端 DNA 比对、FR 方向和 1,000 bp 双端插入片段上限。排序使用参考坐标。 [SAMtools 排序说明](https://www.htslib.org/doc/samtools-sort.html)
+
+MCP 调用 `prepare_read_alignment`。用 `source_job_id` 引用清洗结果，或提供各端的 `r1_text`、`r2_text` 或 `r1_gzip_base64`、`r2_gzip_base64`，每端上限 512 KiB。参考用 `reference_fasta`（ASCII 文本，最多 512 KiB）或 `reference_alias`。不带参数可生成教学示例。打开 `review_url` 确认，再用 `get_job` 获取比对摘要与 BAM、BAI 下载链接。
+
 ## 目标基因共表达分析
 
 选择「目标基因共表达分析」，上传 UTF-8 CSV 或 TSV。首列为 `gene_id`、`gene_symbol` 或 `feature_id`，每个基因一行，其余列为样本。文件最多 4 MiB，支持 5 至 128 个样本、20,000 个基因及 500,000 个数值。填入和表中一致的目标基因编号，区分大小写。表达量须已归一化，可使用线性或对数尺度，缺失用空白或 `NA`，零值照常使用。
