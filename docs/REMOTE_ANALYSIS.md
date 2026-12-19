@@ -256,6 +256,16 @@ MCP 调用 `prepare_microbiome_overview`。无参数可创建教学示例。默�
 
 MCP 调用 `prepare_fastq_qc`。省略输入可用教学数据，默认审阅连接可传入 `fastq_text` 或 `fastq_gzip_base64`，原始输入或 Base64 解码后的 gzip 文件最多 512 KiB。打开 `review_url` 确认后，用 `get_job` 获取摘要和下载链接。GitHub Actions 实测网页和 MCP，并将统计与 Biopython 解析结果核对。
 
+## FASTQ 清洗
+
+在网页选择「FASTQ 清洗」和「上传文件」。单端上传一份文件，双端上传 R1 和 R2，读段 ID 与顺序须对应。支持 Phred+33 的 `.fastq`、`.fq` 及 gzip 格式，每份文件上传上限 16 MiB、解压上限 64 MiB。为每端填写文库实际使用的 3′ 接头，允许 8 至 100 个 A/C/G/T 字符。计算主机安装当前版本的 `.[fastq-clean]`。
+
+Cutadapt 以 Q20 为默认 3′ 端修剪阈值，进行接头匹配（最短重叠 8 bp，最大错误率 10%），再按清洗后读长及每碱基平均预期错误率过滤。最短读长默认 30 bp，平均预期错误率上限为 1%。质量阈值和最短读长可调整。双端任一端触发过滤时会丢弃整对。 [Cutadapt 使用说明](https://cutadapt.readthedocs.io/en/stable/guide.html) · [Martin 2011](https://doi.org/10.14806/ej.17.1.200)
+
+下载 `fastq-cleaning.zip` 可取得清洗后的 `cleaned.fastq.gz` 或 `cleaned-r1.fastq.gz`、`cleaned-r2.fastq.gz`，以及 HTML 简报、质控图、清洗前后汇总表、逐位置质量 CSV 和运行记录。报告列出各端的读段数、碱基数、平均读长、GC、N、平均 Phred 和 Q20/Q30。
+
+MCP 调用 `prepare_fastq_cleaning`。单端提供 `r1_text` 或 `r1_gzip_base64` 及 `adapter_r1`。双端再加 `r2_text` 或 `r2_gzip_base64` 及 `adapter_r2`。默认审阅连接的输入上限为每端 512 KiB（文本或 Base64 解码后的 gzip）。省略输入运行双端教学示例。打开 `review_url` 确认后，再用 `get_job` 获取清洗摘要和下载链接。
+
 ## 目标基因共表达分析
 
 选择「目标基因共表达分析」，上传 UTF-8 CSV 或 TSV。首列为 `gene_id`、`gene_symbol` 或 `feature_id`，每个基因一行，其余列为样本。文件最多 4 MiB，支持 5 至 128 个样本、20,000 个基因及 500,000 个数值。填入和表中一致的目标基因编号，区分大小写。表达量须已归一化，可使用线性或对数尺度，缺失用空白或 `NA`，零值照常使用。

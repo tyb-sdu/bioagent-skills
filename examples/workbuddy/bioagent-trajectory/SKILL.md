@@ -22,6 +22,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_metabolomics_differential` 比较两组代谢组峰面积。默认审阅连接可引用已完成的真实峰面积质控任务，提供分组 TSV 与比较方向，再经网页确认。下载逐特征结果、火山图和热图。
 - 用 `prepare_microbiome_overview` 汇总微生物组组成、α 和 β 多样性。默认审阅连接可提交小型丰度和分组表，经网页确认后执行。样本相互独立且可交换时可选全局 PERMANOVA。
 - 用 `prepare_fastq_qc` 查看单份 Phred+33 FASTQ 的读长、GC、Q20/Q30 和逐位置质量。默认审阅连接支持小型 FASTQ 文本或 gzip Base64，经网页确认后下载结果。
+- 用 `prepare_fastq_cleaning` 为单端或双端 FASTQ 去接头并过滤低质量读段。填写各端 3′ 接头并在网页确认，从结果包下载清洗后的 FASTQ.gz 及前后质控对比。
 - 用 `prepare_coexpression` 从已归一化的基因表达矩阵中排序目标基因的正负相关候选。可以先运行教学示例，也可以提交小型表格文本和目标基因，经网页确认后下载结果。
 - 用 `prepare_multiomics_overview` 按编号匹配转录组与蛋白组丰度表。默认审阅连接可提交两张小型基因级表，在网页确认后下载共同变化候选和联合报告。
 - 用 `prepare_cnv_overview` 汇总人类 log₂ 拷贝数分段。默认审阅连接支持 SEG 表格文本和可选阈值，网页确认后下载分段分类及覆盖统计。

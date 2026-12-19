@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, cnv, coexpression, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -52,6 +52,7 @@ else:
     import atac
     import cnv
     import coexpression
+    import fastq_clean
     import fastq_qc
     import gwas
     import interval_overlap
@@ -111,6 +112,8 @@ ARTIFACT_TYPES = {
     "fastq-lengths.csv": "text/csv; charset=utf-8",
     "fastq-cycles.csv": "text/csv; charset=utf-8",
     "fastq-qc.zip": "application/zip",
+    "fastq-before-after.csv": "text/csv; charset=utf-8",
+    "fastq-cleaning.zip": "application/zip",
     "km-estimates.csv": "text/csv; charset=utf-8",
     "log-rank.csv": "text/csv; charset=utf-8",
     "survival.zip": "application/zip",
@@ -382,6 +385,15 @@ class Handler(BaseHTTPRequestHandler):
                 if "table" in payload:
                     job_args.update(table=decode_upload(payload["table"], microbiome.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["groups"], microbiome.MAX_GROUP_BYTES))
+            elif workflow == fastq_clean.WORKFLOW_ID:
+                if set(payload) - {"request", "fastq", "fastq_r2", "cleaning"}:
+                    raise RequestError(400, "FASTQ 清洗任务参数无效。")
+                job_args["workflow_id"] = workflow
+                for key in ("fastq", "fastq_r2"):
+                    if key in payload:
+                        job_args[key] = decode_upload(payload[key], fastq_qc.MAX_UPLOAD_BYTES)
+                if "cleaning" in payload:
+                    job_args["fastq_clean_options"] = payload["cleaning"]
             elif workflow == fastq_qc.WORKFLOW_ID:
                 if set(payload) not in ({"request"}, {"request", "fastq"}):
                     raise RequestError(400, "请上传一份 FASTQ 或 FASTQ.gz 文件。")

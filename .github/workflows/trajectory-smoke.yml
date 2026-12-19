@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/trajectory.py'
       - 'scripts/fastq_qc.py'
+      - 'scripts/fastq_clean.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
       - 'scripts/plots.py'
@@ -49,6 +50,7 @@ on:
       - 'scripts/mcp_server.py'
       - 'tests/check_trajectory_workflow.py'
       - 'tests/check_fastq_benchmark.py'
+      - 'tests/check_fastq_cleaning_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
@@ -132,13 +134,20 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent, browser and reference parser
         run: |
-          python -m pip install --only-binary=:all: ".[plots,mcp]" "playwright==1.60.0" "biopython==1.86"
+          python -m pip install --only-binary=:all: ".[fastq-clean,mcp]" "playwright==1.60.0" "biopython==1.86"
       - name: Verify FASTQ upload and MCP against Biopython
         run: python tests/check_fastq_benchmark.py
+      - name: Verify single-end and paired-end FASTQ cleaning via browser and MCP
+        run: python tests/check_fastq_cleaning_benchmark.py
       - uses: actions/upload-artifact@v4
         with:
           name: FASTQ-read-QC-example
           path: ${{ runner.temp }}/fastq-benchmark
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FASTQ-cleaning-example
+          path: ${{ runner.temp }}/fastq-cleaning-benchmark
           if-no-files-found: error
 
   cnv-reference:

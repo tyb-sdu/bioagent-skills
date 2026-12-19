@@ -128,7 +128,7 @@ def check_invalid_inputs(store):
     ):
         # Force all records to be consumed, including the gzip trailer.
         try:
-            list(fastq_qc._records(bad))
+            list(fastq_qc.read_records(bad))
         except fastq_qc.FastqError as error:
             assert message in str(error), error
         else:
@@ -136,7 +136,7 @@ def check_invalid_inputs(store):
 
     with patch.object(fastq_qc, "MAX_EXPANDED_BYTES", 16):
         try:
-            list(fastq_qc._records(gzip.compress(fastq_qc.DEMO)))
+            list(fastq_qc.read_records(gzip.compress(fastq_qc.DEMO)))
         except fastq_qc.FastqError as error:
             assert "超过大小限制" in str(error)
         else:

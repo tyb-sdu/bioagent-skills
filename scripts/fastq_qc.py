@@ -96,40 +96,48 @@ def _qualities(lines, length, start_line):
     raise FastqError(f"第 {start_line} 行起始的读段质量被截断，序列与质量长度不一致。")
 
 
-def _records(raw):
-    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_UPLOAD_BYTES:
-        raise FastqError("FASTQ 文件须非空且不超过 16 MiB。")
-    with closing(decoded_lines(raw, "FASTQ 文件", MAX_EXPANDED_BYTES, error=FastqError)) as lines:
+def read_records(raw, *, cleaned=False):
+    """Read validated FASTQ records, allowing downstream tools to emit zero reads."""
+    upload_limit = MAX_EXPANDED_BYTES * 2 if cleaned else MAX_UPLOAD_BYTES
+    expanded_limit = MAX_EXPANDED_BYTES + int(cleaned)
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= upload_limit:
+        raise FastqError(f"FASTQ 文件须非空且不超过 {upload_limit // 1024**2} MiB。")
+    with closing(decoded_lines(raw, "FASTQ 文件", expanded_limit, error=FastqError)) as lines:
         found = False
         for line_number, value in lines:
             if not value.startswith("@") or not value[1:].strip():
                 raise FastqError(f"第 {line_number} 行须以 @ 开头并包含读段标识。")
-            sequence, length = _sequence(lines, value[1:].rstrip(), line_number)
+            header = value[1:].rstrip()
+            sequence, length = _sequence(lines, header, line_number)
             quality = _qualities(lines, length, line_number)
             found = True
-            yield sequence, quality
-        if not found:
+            yield header, sequence, quality
+        if not found and not cleaned:
             raise FastqError("FASTQ 文件没有读段。")
+
+
+def check_input(raw):
+    with closing(read_records(raw)) as records:
+        next(records)
 
 
 def prepare_plan(request, *, table=None):
     demo = table is None
     raw = DEMO if demo else table
-    with closing(_records(raw)) as records:
-        next(records)
+    check_input(raw)
     label = "内置 FASTQ 示例" if demo else "上传的压缩 FASTQ" if raw.startswith(GZIP_MAGIC) else "上传的 FASTQ"
     return {"id": WORKFLOW_ID, "title": TITLE, "engine": "Python / Matplotlib", "request": request,
             "input_mode": "demo" if demo else "fastq", "outputs": list(OUTPUTS), "input_summary": label,
             "method": METHOD, "limitations": LIMITS, "compute": "计算主机 CPU"}
 
 
-def _measure(raw):
+def summarize(records):
     lengths, quality_counts = Counter(), Counter()
     coverage = [0] * MAX_PROFILE_POSITIONS
     quality_sum = [0] * MAX_PROFILE_POSITIONS
     q30_counts = [0] * MAX_PROFILE_POSITIONS
     gc = called = n_bases = 0
-    for sequence, quality in _records(raw):
+    for _, sequence, quality in records:
         lengths[len(sequence)] += 1
         gc_here = sequence.count("G") + sequence.count("C")
         gc += gc_here
@@ -143,22 +151,23 @@ def _measure(raw):
             q30_counts[position] += score >= 30
 
     reads, bases = sum(lengths.values()), sum(quality_counts.values())
-    min_length, max_length = min(lengths), max(lengths)
+    min_length, max_length = min(lengths, default=0), max(lengths, default=0)
     positions = min(max_length, MAX_PROFILE_POSITIONS)
     q20 = sum(count for code, count in quality_counts.items() if code - PHRED_OFFSET >= 20)
     q30 = sum(count for code, count in quality_counts.items() if code - PHRED_OFFSET >= 30)
     summary = {"reads": reads, "bases": bases, "min_length": min_length, "max_length": max_length,
-               "mean_length": bases / reads, "called_acgt_bases": called, "gc_bases": gc,
-               "gc_fraction": gc / called if called else None, "n_bases": n_bases, "n_fraction": n_bases / bases,
-               "mean_phred": sum((code - PHRED_OFFSET) * count for code, count in quality_counts.items()) / bases,
-               "q20_bases": q20, "q30_bases": q30, "q20_fraction": q20 / bases, "q30_fraction": q30 / bases,
+               "mean_length": bases / reads if reads else None, "called_acgt_bases": called, "gc_bases": gc,
+               "gc_fraction": gc / called if called else None, "n_bases": n_bases, "n_fraction": n_bases / bases if bases else None,
+               "mean_phred": sum((code - PHRED_OFFSET) * count for code, count in quality_counts.items()) / bases if bases else None,
+               "q20_bases": q20, "q30_bases": q30, "q20_fraction": q20 / bases if bases else None,
+               "q30_fraction": q30 / bases if bases else None,
                "profile_positions": positions}
     cycles = [(index + 1, coverage[index], quality_sum[index] / coverage[index], q30_counts[index] / coverage[index])
               for index in range(positions)]
     return summary, sorted(lengths.items()), cycles
 
 
-def _csv(directory, name, fields, rows):
+def write_csv(directory, name, fields, rows):
     with (directory / name).open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(fields)
@@ -231,10 +240,10 @@ def run_analysis(directory, mode, progress):
     if mode != "demo":
         with (directory / INPUT_NAME).open("rb") as stream:
             raw = stream.read(MAX_UPLOAD_BYTES + 1)
-    summary, lengths, cycles = _measure(raw)
+    summary, lengths, cycles = summarize(read_records(raw))
     progress(72, "正在绘制读长与碱基质量图。")
-    _csv(directory, LENGTHS, ("length_bp", "reads"), lengths)
-    _csv(directory, CYCLES, ("position", "reads_with_base", "mean_phred", "q30_fraction"), cycles)
+    write_csv(directory, LENGTHS, ("length_bp", "reads"), lengths)
+    write_csv(directory, CYCLES, ("position", "reads_with_base", "mean_phred", "q30_fraction"), cycles)
     _plot(directory, lengths, cycles)
     _report(directory, summary)
     write_record(directory, {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(),

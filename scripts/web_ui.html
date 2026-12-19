@@ -163,6 +163,7 @@
             <option value="metabolomics-peak-differential">非靶向代谢组两组差异分析</option>
             <option value="microbiome-community-overview">微生物组组成与多样性分析</option>
             <option value="fastq-read-qc">FASTQ 读段质控</option>
+            <option value="fastq-read-cleaning">FASTQ 清洗</option>
             <option value="target-gene-coexpression">目标基因共表达分析</option>
             <option value="transcriptome-proteome-overview">转录组与蛋白组联合分析</option>
             <option value="survival-overview">生存分析</option>
@@ -352,6 +353,27 @@
             <label for="microbiome-permanova">
               <input id="microbiome-permanova" type="checkbox"> 样本相互独立，进行全局 PERMANOVA
             </label>
+          </div>
+          <div class="files" id="fastq-clean-files" hidden>
+            <label for="fastq-clean-r1">单端文件或双端 R1（FASTQ 或 FASTQ.gz，最多 16 MiB）
+              <input id="fastq-clean-r1" type="file" accept=".fastq,.fq,.fastq.gz,.fq.gz">
+            </label>
+            <label for="fastq-clean-adapter-r1">R1 的 3′ 接头
+              <input class="workflow" id="fastq-clean-adapter-r1" type="text" maxlength="100" autocomplete="off" spellcheck="false">
+            </label>
+            <label for="fastq-clean-r2">双端 R2（可选，最多 16 MiB）
+              <input id="fastq-clean-r2" type="file" accept=".fastq,.fq,.fastq.gz,.fq.gz">
+            </label>
+            <label for="fastq-clean-adapter-r2" id="fastq-clean-r2-options" hidden>R2 的 3′ 接头
+              <input class="workflow" id="fastq-clean-adapter-r2" type="text" maxlength="100" autocomplete="off" spellcheck="false">
+            </label>
+            <label for="fastq-clean-quality">末端 Phred 质量阈值（0–40）
+              <input class="workflow" id="fastq-clean-quality" type="number" min="0" max="40" step="1" value="20">
+            </label>
+            <label for="fastq-clean-length">清洗后最短读长（bp）
+              <input class="workflow" id="fastq-clean-length" type="number" min="1" max="100000" step="1" value="30">
+            </label>
+            <p class="help">填写文库实际的接头序列（8 至 100 个 A/C/G/T）。双端文件须同序配对，任意一端触发过滤时整对剔除。</p>
           </div>
           <div class="files" id="fastq-file" hidden>
             <label for="fastq-upload">FASTQ 或 FASTQ.gz（最多 16 MiB）
@@ -684,6 +706,8 @@
       'fastq-lengths.csv': '读长统计表',
       'fastq-cycles.csv': '逐位置质量表',
       'fastq-qc.zip': 'FASTQ 质控结果包',
+      'fastq-before-after.csv': '清洗前后质控表',
+      'fastq-cleaning.zip': 'FASTQ 清洗结果包',
       'km-estimates.csv': 'Kaplan–Meier 曲线数据',
       'log-rank.csv': '总体 log-rank 检验',
       'survival.zip': '生存分析结果包',
@@ -730,6 +754,7 @@
       'metabolomics-peak-differential': {demo: '演示两组代谢组峰面积差异分析', custom: '比较两组代谢组峰面积', format: '使用峰面积 TSV 和样本分组 TSV'},
       'microbiome-community-overview': {demo: '演示微生物组组成、α 和 β 多样性', custom: '汇总微生物组组成和多样性', format: '使用物种丰度及分组表'},
       'fastq-read-qc': {demo: '演示 FASTQ 读长和碱基质量质控', custom: '查看读长、GC 含量与碱基质量', format: '使用 FASTQ 或 FASTQ.gz'},
+      'fastq-read-cleaning': {demo: '演示双端 FASTQ 去接头和质量过滤', custom: '去接头、过滤低质量读段并比较清洗前后质控', format: '使用单端或双端 FASTQ 或 FASTQ.gz'},
       'target-gene-coexpression': {demo: '演示目标基因的正、负共表达', custom: '比较目标基因与其他基因的表达趋势', format: '使用归一化表达矩阵'},
       'transcriptome-proteome-overview': {demo: '演示转录组与蛋白组的样本匹配和共同变化', custom: '分析转录组与蛋白组的共同变化', format: '使用两张基因级丰度表'},
       'survival-overview': {demo: '演示 Kaplan–Meier 生存曲线与组间 log-rank 检验', custom: '估计分组生存曲线并比较组间差异', format: '使用随访表和样本分组表'},
@@ -1139,6 +1164,10 @@
       byId('metabolomics-contrast').hidden = !custom || !metabolomicsContrast;
       byId('microbiome-files').hidden = !custom || workflow !== 'microbiome-community-overview';
       byId('fastq-file').hidden = !custom || workflow !== 'fastq-read-qc';
+      byId('fastq-clean-files').hidden = !custom || workflow !== 'fastq-read-cleaning';
+      byId('fastq-clean-r2-options').hidden = !byId('fastq-clean-r2').files.length;
+      byId('fastq-clean-quality').disabled = byId('fastq-clean-length').disabled =
+        !custom || workflow !== 'fastq-read-cleaning';
       byId('coexpression-files').hidden = !custom || workflow !== 'target-gene-coexpression';
       byId('multiomics-files').hidden = !custom || workflow !== 'transcriptome-proteome-overview';
       byId('survival-files').hidden = !custom || workflow !== 'survival-overview';
@@ -1178,7 +1207,7 @@
     }
 
     form.addEventListener('change', (event) => {
-      if (['mode', 'workflow'].includes(event.target.name) || ['plot-chart', 'pathways-method', 'singlecell-panel'].includes(event.target.id)) updateInput();
+      if (['mode', 'workflow'].includes(event.target.name) || ['plot-chart', 'pathways-method', 'singlecell-panel', 'fastq-clean-r2'].includes(event.target.id)) updateInput();
     });
 
     form.addEventListener('submit', async (event) => {
@@ -1275,6 +1304,25 @@
             data.table = await readFile(table, suffix, 4);
             data.groups = await readFile(groups, groupsSuffix, 16 / 1024);
             data.permanova = byId('microbiome-permanova').checked;
+          } else if (workflow === 'fastq-read-cleaning') {
+            const r1 = byId('fastq-clean-r1').files[0];
+            const r2 = byId('fastq-clean-r2').files[0];
+            const quality = byId('fastq-clean-quality').valueAsNumber;
+            const length = byId('fastq-clean-length').valueAsNumber;
+            if (!Number.isInteger(quality) || !Number.isInteger(length)) {
+              throw new Error('请填写整数质量阈值和最短读长。');
+            }
+            data.cleaning = {quality_cutoff: quality, min_length: length};
+            for (const [mate, file, key] of [['r1', r1, 'fastq'], ['r2', r2, 'fastq_r2']]) {
+              if (mate === 'r2' && !file) continue;
+              const label = mate.toUpperCase();
+              const suffix = file?.name.toLowerCase().match(/\.(?:fastq|fq)(?:\.gz)?$/)?.[0];
+              if (!suffix) throw new Error('请选择 ' + label + ' 的 FASTQ 或 FASTQ.gz 文件。');
+              const adapter = byId('fastq-clean-adapter-' + mate).value.trim().toUpperCase();
+              if (!/^[ACGT]{8,100}$/.test(adapter)) throw new Error('请填写 ' + label + ' 的 3′ 接头。');
+              data.cleaning['adapter_' + mate] = adapter;
+              data[key] = await readFile(file, suffix, 16);
+            }
           } else if (workflow === 'fastq-read-qc') {
             const file = byId('fastq-upload').files[0];
             const suffix = file?.name.toLowerCase().match(/\.(?:fastq|fq)(?:\.gz)?$/)?.[0];
