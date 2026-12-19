@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, bam_coverage, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell_cluster, spatial_expression, spatial_regions, splicing, survival, vcf_overview
+    from . import atac, bam_coverage, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -64,6 +64,7 @@ else:
     import singlecell_cluster
     import spatial_expression
     import spatial_regions
+    import small_variants
     import survival
     import vcf_overview
     from public_source import SourceError
@@ -120,6 +121,8 @@ ARTIFACT_TYPES = {
     read_alignment.BAM: "application/octet-stream",
     read_alignment.BAI: "application/octet-stream",
     bam_coverage.TABLE: "text/csv; charset=utf-8",
+    small_variants.VCF: "application/gzip",
+    small_variants.INDEX: "application/octet-stream",
     "km-estimates.csv": "text/csv; charset=utf-8",
     "log-rank.csv": "text/csv; charset=utf-8",
     "survival.zip": "application/zip",
@@ -391,6 +394,11 @@ class Handler(BaseHTTPRequestHandler):
                 if "table" in payload:
                     job_args.update(table=decode_upload(payload["table"], microbiome.MAX_TABLE_BYTES),
                                     groups=decode_upload(payload["groups"], microbiome.MAX_GROUP_BYTES))
+            elif workflow == small_variants.WORKFLOW_ID:
+                if (set(payload) - {"request", "source_job_id"} or
+                        ("source_job_id" in payload and not isinstance(payload["source_job_id"], str))):
+                    raise RequestError(400, "请填写比对任务编号，或选择教学示例。")
+                job_args.update(workflow_id=workflow, variant_parent=payload.get("source_job_id"))
             elif workflow == bam_coverage.WORKFLOW_ID:
                 if (set(payload) - {"request", "source_job_id"} or
                         ("source_job_id" in payload and not isinstance(payload["source_job_id"], str))):

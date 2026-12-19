@@ -25,6 +25,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 - 用 `prepare_fastq_cleaning` 为单端或双端 FASTQ 去接头并过滤低质量读段。填写各端 3′ 接头并在网页确认，从结果包下载清洗后的 FASTQ.gz 及前后质控对比。
 - 用 `prepare_read_alignment` 引用已完成的 FASTQ 清洗任务并指定参考 FASTA 或计算主机索引编号。网页确认后，用 `get_job` 读取比对率和排序 BAM、BAI 链接。
 - 用 `prepare_bam_coverage` 引用已完成的短读段比对任务。确认运行后，通过 `get_job` 查看平均深度、覆盖比例和逐参考序列统计表链接。
+- 用 `prepare_germline_variants` 引用已完成的人类 DNA 比对任务，生成常染色体 SNP 和短 INDEL 的 VCF、索引及报告。
 - 用 `prepare_coexpression` 从已归一化的基因表达矩阵中排序目标基因的正负相关候选。可以先运行教学示例，也可以提交小型表格文本和目标基因，经网页确认后下载结果。
 - 用 `prepare_multiomics_overview` 按编号匹配转录组与蛋白组丰度表。默认审阅连接可提交两张小型基因级表，在网页确认后下载共同变化候选和联合报告。
 - 用 `prepare_cnv_overview` 汇总人类 log₂ 拷贝数分段。默认审阅连接支持 SEG 表格文本和可选阈值，网页确认后下载分段分类及覆盖统计。

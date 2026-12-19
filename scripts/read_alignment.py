@@ -122,7 +122,7 @@ def _synthetic():
     return reference, tuple("".join(records).encode("ascii") for records in reads)
 
 
-def _stage_reference(raw, target):
+def stage_reference(raw, target):
     source = BytesIO(raw)
     stream = GzipFile(fileobj=source) if raw.startswith(fastq_qc.GZIP_MAGIC) else source
     seen, size, bases, record_bases = set(), 0, 0, 0
@@ -303,7 +303,7 @@ def run_analysis(directory, mode, progress, *, plan, source):
             fasta, prefix = work / "reference.fasta", work / "reference"
             raw_reference = demo_ref if demo_ref is not None else (directory / REFERENCE).read_bytes()
             provenance = {"source": "synthetic" if demo_ref is not None else "uploaded",
-                          **_stage_reference(raw_reference, fasta)}
+                          **stage_reference(raw_reference, fasta)}
             _command(["bowtie2-build", "--quiet", "--threads", "1", str(fasta), str(prefix)],
                      "Bowtie 2 索引构建失败。请检查参考 FASTA 或使用预建索引。")
 

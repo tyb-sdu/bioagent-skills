@@ -284,6 +284,14 @@ MCP 调用 `prepare_read_alignment`。用 `source_job_id` 引用清洗结果，�
 
 默认 MCP 审阅连接可调用 `prepare_bam_coverage(source_job_id)`。省略编号可准备教学示例。在 `review_url` 确认后，调用 `get_job` 获取摘要与下载链接。
 
+## 单样本胚系小变异检测
+
+打开已完成的人类基因组 DNA 比对任务，点击「用比对结果检测小变异」。也可选择该工作流并填写原比对任务编号。计算主机复用 `.[read-alignment]`，并在 PATH 中提供 `bcftools`。若原任务用上传的 FASTA，工作流会复用并核对文件摘要。若用预建索引，请由管理员在索引目录放置构建该索引所用的同前缀 `.fa` 和 `.fa.fai`。工作流会核对参考序列编号及长度。
+
+BCFtools 对 1–22 或 chr1–chr22 常染色体作单样本二倍体调用。最低 MAPQ、碱基质量均为 20，每位点最大输入深度 250。保留规范化的 SNP 与长度差最多 50 bp 的简单 INDEL，输出 `small-variants.vcf.gz`、Tabix 索引及报告。可将 VCF 下载后上传到「人类 VCF 变异概览」。结果供科研探索。 [BCFtools 使用手册](https://samtools.github.io/bcftools/bcftools.html)
+
+MCP 调用 `prepare_germline_variants(source_job_id)`。省略编号可准备教学示例。通过 `review_url` 确认后，用 `get_job` 获取候选 SNP、INDEL 数和下载链接。
+
 ## 目标基因共表达分析
 
 选择「目标基因共表达分析」，上传 UTF-8 CSV 或 TSV。首列为 `gene_id`、`gene_symbol` 或 `feature_id`，每个基因一行，其余列为样本。文件最多 4 MiB，支持 5 至 128 个样本、20,000 个基因及 500,000 个数值。填入和表中一致的目标基因编号，区分大小写。表达量须已归一化，可使用线性或对数尺度，缺失用空白或 `NA`，零值照常使用。

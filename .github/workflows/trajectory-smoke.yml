@@ -8,6 +8,7 @@ on:
       - 'scripts/fastq_clean.py'
       - 'scripts/read_alignment.py'
       - 'scripts/bam_coverage.py'
+      - 'scripts/small_variants.py'
       - 'scripts/expression.py'
       - 'scripts/differential.py'
       - 'scripts/plots.py'
@@ -55,6 +56,7 @@ on:
       - 'tests/check_fastq_cleaning_benchmark.py'
       - 'tests/check_read_alignment_benchmark.py'
       - 'tests/check_bam_coverage_benchmark.py'
+      - 'tests/check_small_variants_benchmark.py'
       - 'tests/check_metabolomics_benchmark.py'
       - 'tests/check_microbiome_benchmark.py'
       - 'tests/check_multiomics_benchmark.py'
@@ -164,15 +166,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Bowtie 2, SAMtools and BioAgent
+      - name: Install Bowtie 2, SAMtools, BCFtools and BioAgent
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bowtie2 samtools
+          sudo apt-get install -y --no-install-recommends bowtie2 samtools bcftools
           python -m pip install --only-binary=:all: ".[fastq-clean,read-alignment,mcp]" "playwright==1.60.0"
       - name: Verify cleaning handoff, web upload, MCP and indexed BAM
         run: python tests/check_read_alignment_benchmark.py
       - name: Verify BAM depth and coverage against SAMtools through browser and MCP
         run: python tests/check_bam_coverage_benchmark.py
+      - name: Verify autosomal SNP and deletion calls through browser and MCP
+        run: python tests/check_small_variants_benchmark.py
       - uses: actions/upload-artifact@v4
         with:
           name: short-read-alignment-example
@@ -182,6 +186,11 @@ jobs:
         with:
           name: BAM-coverage-example
           path: ${{ runner.temp }}/bam-coverage-benchmark
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: germline-small-variants-example
+          path: ${{ runner.temp }}/small-variants-benchmark
           if-no-files-found: error
 
   cnv-reference:

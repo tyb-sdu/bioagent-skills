@@ -13,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, bam_coverage, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, survival, trajectory, vcf_overview
+    from . import atac, bam_coverage, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -48,6 +48,7 @@ else:
     import spatial_expression
     import spatial_regions
     import splicing
+    import small_variants
     import survival
     import trajectory
     import vcf_overview
@@ -234,6 +235,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == small_variants.WORKFLOW_ID:
+            stats = record["summary"]
+            variants = {key: stats[key] for key in ("records", "snps", "indels")}
+            autosomes = record["autosomes"]
+            if (all(type(value) is int and 0 <= value < 2**32 for value in variants.values())
+                    and type(autosomes) is int and 0 < autosomes <= 22
+                    and variants["records"] == variants["snps"] + variants["indels"]):
+                return {"compute_host": host, "autosomes": autosomes, **variants}
         if workflow_id == bam_coverage.WORKFLOW_ID:
             summary = record["summary"]
             bases, aligned, references = (summary[key] for key in ("reference_bases", "aligned_bases", "references"))
@@ -655,6 +664,18 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
+    def prepare_germline_variants(source_job_id: str | None = None) -> dict[str, Any]:
+        """Plan research-grade single-sample germline SNP and short indel calling on human autosomes using a completed DNA alignment. Omit its ID for a synthetic demo, approve in the browser, and use get_job to retrieve the VCF and index."""
+        if source_job_id is not None and allow_teaching_submit:
+            raise ToolError("此连接器只接收教学任务。请使用默认审阅连接。")
+        try:
+            job = store.create(small_variants.TITLE if source_job_id is not None else small_variants.DEFAULT_REQUEST,
+                               workflow_id=small_variants.WORKFLOW_ID, variant_parent=source_job_id)
+            return browser_job(job, port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
     def prepare_coexpression(expression_table: str | None = None, target_gene: str | None = None) -> dict[str, Any]:
         """Compare one target gene with other genes in a normalized gene-by-sample expression table. Omit both fields for a demo. The review connector accepts CSV/TSV text up to 512 KiB. Confirm the plan in the browser."""
         message = "MCP 的表达矩阵上限为 512 KiB。较大的文件请在网页上传。"
@@ -973,7 +994,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
-                bam_coverage.WORKFLOW_ID)):
+                bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary
