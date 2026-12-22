@@ -182,7 +182,17 @@ def _pose_atoms(molecule, conformer):
             for atom, point in zip(molecule.GetAtoms(), conformer.GetPositions(), strict=True)]
 
 
-def _report(directory, scores, summary):
+def _contact_table(contacts):
+    if not contacts:
+        return ""
+    rows = "".join(f"<tr><td>{chain}:{residue}{number}</td><td>{a}–{b}</td><td>{distance:.2f}</td>"
+                   f"<td>{pairs}</td><td>{polar}</td></tr>"
+                   for chain, number, residue, a, b, distance, pairs, polar in contacts)
+    return ("<table><thead><tr><th>残基</th><th>最近原子对</th><th>距离 Å</th>"
+            "<th>接触对数</th><th>极性近邻对数</th></tr></thead>" + f"<tbody>{rows}</tbody></table>")
+
+
+def _report(directory, scores, input_contacts, top_contacts):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -197,16 +207,16 @@ def _report(directory, scores, summary):
 
     image = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     table = "".join(f"<tr><td>{i}</td><td>{score:.3f}</td></tr>" for i, score in zip(rank, scores, strict=True))
-    input_count = summary["input_contact_residues"]
-    input_text = "未声明输入坐标系一致，因此只统计预测姿势的接触。" if input_count is None else (
-        f"输入构象与 {input_count} 个受体残基有重原子接触，依据上传坐标。")
+    input_text = ("未声明输入坐标系一致，因此只统计预测姿势的接触。" if input_contacts is None else
+                  f"输入构象与 {len(input_contacts)} 个受体残基有重原子接触，依据上传坐标。")
     (directory / "report.html").write_text(f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
 <style>body{{font:16px/1.6 system-ui,sans-serif;max-width:800px;margin:32px auto;padding:0 16px;color:#193442}}
-img{{max-width:100%}}th,td{{padding:.35rem 1rem;text-align:left}}</style>
+img{{max-width:100%}}table{{border-collapse:collapse}}
+th,td{{border-bottom:1px solid #ccd4dd;padding:.35rem .8rem;text-align:left}}</style>
 <h1>{TITLE}</h1><p>将公开 2XHT 的结合口袋映射到上传受体，使用刚性受体预测 {len(scores)} 个构象。</p>
-<h2>输入构象接触</h2><p>{input_text}</p>
-<h2>最高排名姿势接触</h2><p>{summary["top_contact_residues"]} 个残基与最高排名姿势有重原子接触。</p>
+<h2>输入构象接触</h2><p>{input_text}</p>{_contact_table(input_contacts)}
+<h2>最高排名姿势接触</h2><p>{len(top_contacts)} 个残基与最高排名姿势有重原子接触。</p>{_contact_table(top_contacts)}
 <p>重原子接触阈值为 {hsp90.CONTACT_CUTOFF:g} Å，N/O 间极性近邻阈值为 {hsp90.POLAR_CUTOFF:g} Å。
 氢键需要另行核对供受体和角度。结果包包含逐残基表，编号采用 2XHT 链 A。</p>
 <h2>预测构象排名</h2><img src="data:image/png;base64,{image}" alt="构象排名与 Vina 分值">
@@ -259,7 +269,7 @@ def run_analysis(directory, mode, progress, *, shared_frame):
     for name, rows in contact_tables:
         hsp90._write_tsv(directory / name, CONTACT_COLUMNS, ((*r[:5], f"{r[5]:.6f}", *r[6:]) for r in rows))
     hsp90._write_tsv(directory / "poses.tsv", ("rank", "vina_score_kcal_mol"), enumerate(scores, start=1))
-    _report(directory, scores, summary)
+    _report(directory, scores, input_contacts, top_contacts)
     write_record(directory, {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(),
                              "target": TARGET, "reference": hsp90.ENTRY, "receptor_ca_rmsd_angstrom": ca_rmsd,
                              "summary": summary, "shared_frame": shared_frame,

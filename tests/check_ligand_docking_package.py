@@ -1,6 +1,7 @@
 """Validate the upload workflow through browser files and Compose MCP on GitHub Actions."""
 
 import asyncio
+import base64
 from hashlib import sha256
 import json
 from math import dist
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
@@ -86,7 +88,7 @@ def verify_record(output, pdb, sdf):
         assert len(archive.read("input-contacts.tsv").splitlines()) == 14
         assert len(archive.read("top-pose-contacts.tsv").splitlines()) == record["summary"]["top_contact_residues"] + 1
         report = archive.read("report.html").decode("utf-8")
-        assert "输入构象接触" in report and "最高排名姿势接触" in report and "13" in report
+        assert all(word in report for word in ("输入构象接触", "最高排名姿势接触", "13 个", "极性近邻对数"))
     return record
 
 
@@ -109,6 +111,7 @@ def main(output):
     upload = asyncio.run(tool("prepare_hsp90_ligand_docking"))
     assert upload["status"] == "upload_required" and upload["workflow"] == WORKFLOW
     rejected_plan = asyncio.run(tool("prepare_hsp90_ligand_docking", {**args, "protein_pdb": pdb.replace("MET B  26", "GLY B  26")}))
+    invalid_ligand = asyncio.run(tool("prepare_hsp90_ligand_docking", {**args, "ligand_sdf": sdf + sdf}))
     token = subprocess.check_output([*COMPOSE, "exec", "-T", "workbench", "cat", "/data/web-token"], text=True).strip()
 
     with sync_playwright() as driver:
@@ -129,32 +132,33 @@ def main(output):
         record = verify_record(output, pdb, sdf)
 
         web_job = page.locator(f'#result-links a[href$="/{POSES}"]').get_attribute("href").split("/")[3]
-        mcp_result = asyncio.run(tool("get_job", {"job_id": web_job}))
-        assert mcp_result["status"] == "completed"
-        assert all(mcp_result["summary"][key] == value for key, value in record["summary"].items())
-
         page.goto(mcp_plan["review_url"])
         finish(page)
-        mcp_result = asyncio.run(tool("get_job", {"job_id": mcp_plan["id"]}))
-        assert mcp_result["status"] == "completed"
-        assert {item["name"] for item in mcp_result["artifacts"]} == OUTPUTS
-        assert mcp_result["summary"]["input_contact_residues"] is None
-        response = page.request.get(next(item["url"] for item in mcp_result["artifacts"] if item["name"] == POSES))
-        assert response.ok and response.body().count(b"$$$$") == mcp_result["summary"]["poses"]
-        mcp_record_url = next(item["url"] for item in mcp_result["artifacts"] if item["name"] == "run.json")
-        assert page.request.get(mcp_record_url).json()["input_sha256"]["upload-ligand.sdf"] == (
-            sha256(free_ligand.encode()).hexdigest())
 
         page.goto(rejected_plan["review_url"])
         finish(page, fail=True)
         expect(page.locator("#job-message")).to_contain_text("12–223")
-        rejected = asyncio.run(tool("get_job", {"job_id": rejected_plan["id"]}))
-        assert rejected["status"] == "failed" and not rejected["artifacts"]
-        invalid_ligand = asyncio.run(tool("prepare_hsp90_ligand_docking", {**args, "ligand_sdf": sdf + sdf}))
         page.goto(invalid_ligand["review_url"])
         finish(page, fail=True)
         expect(page.locator("#job-message")).to_contain_text("仅含一个分子")
         browser.close()
+
+    web_result = asyncio.run(tool("get_job", {"job_id": web_job}))
+    assert web_result["status"] == "completed"
+    assert all(web_result["summary"][key] == value for key, value in record["summary"].items())
+    mcp_result = asyncio.run(tool("get_job", {"job_id": mcp_plan["id"]}))
+    assert mcp_result["status"] == "completed" and mcp_result["summary"]["input_contact_residues"] is None
+    urls = {item["name"]: item["url"] for item in mcp_result["artifacts"]}
+    assert urls.keys() == OUTPUTS
+    credential = base64.b64encode(f"bioagent:{token}".encode("ascii")).decode("ascii")
+    headers = {"Authorization": f"Basic {credential}"}
+    with urlopen(Request(urls[POSES], headers=headers), timeout=10) as response:
+        assert response.read().count(b"$$$$") == mcp_result["summary"]["poses"]
+    with urlopen(Request(urls["run.json"], headers=headers), timeout=10) as response:
+        mcp_record = json.load(response)
+    assert mcp_record["input_sha256"]["upload-ligand.sdf"] == sha256(free_ligand.encode()).hexdigest()
+    rejected = asyncio.run(tool("get_job", {"job_id": rejected_plan["id"]}))
+    assert rejected["status"] == "failed" and not rejected["artifacts"]
 
     (output / "validation.json").write_text(json.dumps({
         "web_upload_and_download": "passed", "mcp_submit_and_download": "passed", "cross_channel_readback": "passed",
