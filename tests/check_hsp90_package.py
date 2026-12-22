@@ -48,7 +48,10 @@ def download(output, plan, token):
             response = page.request.get(ORIGIN + link.get_attribute("href"))
             assert response.ok, (filename, response.status)
             assert response.headers.get("content-disposition") == f'attachment; filename="{filename}"'
-            (output / filename).write_bytes(response.body())
+            with page.expect_download() as download:
+                link.click()
+            download.value.save_as(output / filename)
+            assert (output / filename).read_bytes() == response.body()
 
         page.goto(ORIGIN)
         page.locator("#workflow").select_option(WORKFLOW)

@@ -84,7 +84,7 @@ DEFAULT_PORT = 8765
 MAX_REQUEST_BYTES = 4 * ((MAX_TOPOLOGY_BYTES + 2) // 3 + (MAX_TRAJECTORY_BYTES + 2) // 3) + 4096
 MAX_CREATE_BYTES = 4 * max((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3 + (spatial_regions.MAX_DONOR_BYTES + 2) // 3,
                            2 * ((fastq_qc.MAX_UPLOAD_BYTES + 2) // 3) + (read_alignment.MAX_REFERENCE_BYTES + 2) // 3) + 4096
-JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|retry|study|artifacts/([a-z.-]+)))?")
+JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|retry|study|artifacts/([a-z0-9.-]+)))?")
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
     hsp90_case.ARCHIVE: "application/zip",
