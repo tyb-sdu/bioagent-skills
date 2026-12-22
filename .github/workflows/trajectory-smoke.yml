@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/trajectory.py'
       - 'scripts/hsp90_case.py'
+      - 'scripts/ligand_docking.py'
       - 'scripts/fastq_qc.py'
       - 'scripts/fastq_clean.py'
       - 'scripts/read_alignment.py'

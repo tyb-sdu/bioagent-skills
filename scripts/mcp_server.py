@@ -13,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -22,6 +22,7 @@ else:
     import atac_peaks
     import bam_coverage
     import hsp90_case
+    import ligand_docking
     import chip_peaks
     import bioinstall
     import cnv
@@ -243,6 +244,18 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == ligand_docking.WORKFLOW_ID:
+            if record["target"] != ligand_docking.TARGET:
+                return None
+            summary = record["summary"]
+            poses, score = summary["poses"], summary["top_score_kcal_mol"]
+            top, observed = summary["top_contact_residues"], summary["input_contact_residues"]
+            if (type(poses) is int and 1 <= poses <= hsp90_case.POSE_LIMIT
+                    and type(score) in (int, float) and math.isfinite(score)
+                    and type(top) is int and 0 <= top <= ligand_docking.RESIDUES
+                    and (observed is None or type(observed) is int and 0 <= observed <= ligand_docking.RESIDUES)):
+                return {"compute_host": host, "target": ligand_docking.TARGET, "poses": poses,
+                        "top_score_kcal_mol": score, "top_contact_residues": top, "input_contact_residues": observed}
         if workflow_id == hsp90_case.WORKFLOW_ID:
             if (record["pdb"], record["ligand"]) != ("2XHT", "C0Y"):
                 return None
@@ -528,6 +541,20 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         try:
             return browser_job(store.create(hsp90_case.DEFAULT_REQUEST, workflow_id=hsp90_case.WORKFLOW_ID), port)
         except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_hsp90_ligand_docking(protein_pdb: str, ligand_sdf: str, shared_frame: bool = False) -> dict[str, Any]:
+        """Prepare Hsp90α N-terminal domain (residues 12–223) docking of a single 3D small molecule. Pass the exact ASCII contents of one PDB and one SDF, including newlines and the SDF record terminator. Set shared_frame only when both uploads use the same coordinate system. Confirm in the web workbench and retrieve the report, predicted SDF and summary with get_job."""
+        if allow_teaching_submit:
+            raise ToolError("教学连接器只接受内置案例。请使用管理员部署的工作台上传自己的数据。")
+        try:
+            protein = ligand_docking.text_upload(protein_pdb, ligand_docking.MAX_PROTEIN, "PDB")
+            ligand = ligand_docking.text_upload(ligand_sdf, ligand_docking.MAX_LIGAND, "SDF")
+            return browser_job(store.create(ligand_docking.DEFAULT_REQUEST, workflow_id=ligand_docking.WORKFLOW_ID,
+                                            docking_protein=protein, docking_ligand=ligand,
+                                            docking_shared_frame=shared_frame), port)
+        except (JobError, ligand_docking.DockingInputError) as error:
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
@@ -1218,7 +1245,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
                 bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID,
                 rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID, atac_peaks.WORKFLOW_ID,
-                atac_consensus.WORKFLOW_ID, atac_differential.WORKFLOW_ID)):
+                atac_consensus.WORKFLOW_ID, atac_differential.WORKFLOW_ID, ligand_docking.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

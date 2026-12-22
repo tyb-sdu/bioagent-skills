@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -29,6 +29,7 @@ else:
     import atac_peaks
     import bam_coverage
     import hsp90_case
+    import ligand_docking
     import chip_peaks
     import cnv
     import coexpression
@@ -73,7 +74,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential, sequencing_batch, hsp90_case)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential, sequencing_batch, hsp90_case, ligand_docking)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -197,11 +198,16 @@ class JobStore:
                peak_annotation_parent: str | None = None, atac_peaks_parent: str | None = None,
                atac_peaks_options: dict | None = None, atac_consensus_parents: list[str] | None = None,
                atac_consensus_options: dict | None = None, atac_differential_parent: str | None = None,
-               batch_manifest: bytes | None = None, batch_options: dict | None = None) -> dict:
+               batch_manifest: bytes | None = None, batch_options: dict | None = None,
+               docking_protein: bytes | None = None, docking_ligand: bytes | None = None,
+               docking_shared_frame: bool | None = None) -> dict:
         if not isinstance(request, str) or not 1 <= len(request.strip()) <= 500:
             raise JobError("请输入 1 至 500 个字符的分析需求。")
         request = request.strip()
         workflow = workflow_for(workflow_id)
+        if workflow is not ligand_docking and any(value is not None for value in
+                                                  (docking_protein, docking_ligand, docking_shared_frame)):
+            raise JobError("上传受体和配体只能用于 Hsp90 小分子对接。")
         if workflow is sequencing_batch:
             return self.create_batch(request, batch_manifest, batch_options)
         if batch_manifest is not None or batch_options is not None:
@@ -601,6 +607,11 @@ class JobStore:
                     uploads[spatial_regions.INPUT_NAME] = h5ad
                 if section_donors is not None:
                     uploads[spatial_regions.DONORS_NAME] = section_donors
+            elif workflow is ligand_docking:
+                plan = workflow.prepare_plan(request, protein=docking_protein, ligand=docking_ligand,
+                                             shared_frame=False if docking_shared_frame is None else docking_shared_frame)
+                uploads.update({ligand_docking.PROTEIN_UPLOAD: docking_protein,
+                                ligand_docking.LIGAND_UPLOAD: docking_ligand})
             else:
                 plan = workflow.prepare_plan(request, custom=bool(uploads))
         except ValueError as error:
@@ -1154,6 +1165,8 @@ class JobStore:
             elif workflow is spatial_regions:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"],
                                                   parent=plan.get("source_job_id"))
+            elif workflow is ligand_docking:
+                artifacts = workflow.run_analysis(directory, mode, progress, shared_frame=plan["shared_frame"])
             else:
                 artifacts = workflow.run_analysis(directory, mode, progress)
             if len(artifacts) != len(workflow.OUTPUTS) or set(artifacts) != set(workflow.OUTPUTS):
@@ -1172,7 +1185,7 @@ class JobStore:
                 rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError,
                 atac_peaks.AtacPeakError, atac_consensus.ConsensusError,
                 atac_differential.AccessibilityError, sequencing_batch.BatchError, hsp90_case.StructureCaseError,
-                SourceError, JobError) as error:
+                ligand_docking.DockingInputError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

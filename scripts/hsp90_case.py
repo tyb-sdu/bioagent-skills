@@ -128,7 +128,7 @@ def _parse_ligands(ligand):
     return crystal, Chem.AddHs(ideal, addCoords=True)
 
 
-def _receptor_pdbqt(directory):
+def _receptor_pdbqt(directory, *, show_details=True):
     from meeko.cli import mk_prepare_receptor
 
     result = subprocess.run([sys.executable, str(Path(mk_prepare_receptor.__file__)), "--read_pdb", "receptor.pdb",
@@ -136,48 +136,56 @@ def _receptor_pdbqt(directory):
                             errors="replace", timeout=90, check=False)
     path = directory / "prepared.pdbqt"
     if result.returncode != 0 or not path.is_file() or path.stat().st_size < 25_000:
-        # Only fixed bundled structures enter this command.
-        detail = (result.stderr or result.stdout).strip()[-1600:]
+        detail = (result.stderr or result.stdout).strip()[-1600:] if show_details else ""
         raise StructureCaseError(f"Meeko 受体准备失败。{detail}")
     return path
 
 
-def _redock(directory, crystal, ideal, receptor_path, center, progress):
+def _dock(directory, ligand, receptor_path, center, progress, message):
     from meeko import MoleculePreparation, PDBQTMolecule, PDBQTWriterLegacy, RDKitMolCreate
     from rdkit import Chem
-    from rdkit.Chem import rdMolAlign
     from vina import Vina
 
-    setups = MoleculePreparation().prepare(ideal)
+    setups = MoleculePreparation().prepare(ligand)
     if len(setups) != 1:
-        raise StructureCaseError("Meeko 未生成唯一的 C0Y 配体参数。")
+        raise StructureCaseError("Meeko 未生成唯一的配体参数。")
     ligand_text, succeeded, _ = PDBQTWriterLegacy.write_string(setups[0])
     if not succeeded:
-        raise StructureCaseError("Meeko 无法生成 C0Y PDBQT。")
+        raise StructureCaseError("Meeko 无法生成配体 PDBQT。")
     (directory / "ligand.pdbqt").write_text(ligand_text, encoding="ascii")
     docking = Vina(sf_name="vina", cpu=1, seed=SEED, verbosity=0)
     docking.set_receptor(str(receptor_path))
     docking.set_ligand_from_string(ligand_text)
     docking.compute_vina_maps(center=list(center), box_size=[BOX_WIDTH] * 3)
-    progress(54, "正在对公开配体 C0Y 执行固定参数的 CPU 重对接。")
+    progress(54, message)
     docking.dock(exhaustiveness=EXHAUSTIVENESS, n_poses=POSE_LIMIT)
     scores = docking.energies(n_poses=POSE_LIMIT)
     poses = docking.poses(n_poses=POSE_LIMIT)
     (directory / "docked-poses.pdbqt").write_text(poses, encoding="ascii")
     pdbqt = PDBQTMolecule(poses, skip_typing=True)
-    [molecule] = RDKitMolCreate.from_pdbqt_mol(pdbqt)
-    if molecule is None:
-        raise StructureCaseError("无法按 C0Y 化学连接重建预测构象。")
-    heavy = Chem.RemoveHs(molecule)
-    if (Chem.MolToSmiles(heavy) != Chem.MolToSmiles(crystal)
-            or not 1 <= len(scores) == heavy.GetNumConformers() <= POSE_LIMIT):
-        raise StructureCaseError("重对接构象的数量或化学组成与计算记录不符。")
+    molecules = RDKitMolCreate.from_pdbqt_mol(pdbqt)
+    if len(molecules) != 1 or molecules[0] is None:
+        raise StructureCaseError("无法按配体化学连接重建预测构象。")
+    heavy = Chem.RemoveHs(molecules[0])
+    energies = [float(row[0]) for row in scores]
+    if (Chem.MolToSmiles(heavy) != Chem.MolToSmiles(Chem.RemoveHs(ligand))
+            or not 1 <= len(energies) == heavy.GetNumConformers() <= POSE_LIMIT
+            or not all(isfinite(score) for score in energies)):
+        raise StructureCaseError("预测构象的数量、评分或化学组成与计算记录不符。")
+    return heavy, energies
+
+
+def _redock(directory, crystal, ideal, receptor_path, center, progress):
+    from rdkit import Chem
+    from rdkit.Chem import rdMolAlign
+
+    heavy, scores = _dock(directory, ideal, receptor_path, center, progress,
+                          "正在对公开配体 C0Y 执行固定参数的 CPU 重对接。")
     rows = []
     with Chem.SDWriter(str(directory / "docked-poses.sdf")) as writer:
-        for rank, (energy, conformer) in enumerate(zip(scores, heavy.GetConformers(), strict=True), start=1):
-            score = float(energy[0])
+        for rank, (score, conformer) in enumerate(zip(scores, heavy.GetConformers(), strict=True), start=1):
             rmsd = rdMolAlign.CalcRMS(heavy, crystal, prbId=conformer.GetId())
-            if not isfinite(score) or not isfinite(rmsd) or rmsd < 0:
+            if not isfinite(rmsd) or rmsd < 0:
                 raise StructureCaseError("重对接姿势的评分或 RMSD 无效。")
             rows.append((rank, score, rmsd))
             heavy.SetProp("_Name", f"C0Y pose {rank}")

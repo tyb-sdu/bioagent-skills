@@ -5,6 +5,7 @@ on:
       - '.github/workflows/hsp90-package.yml'
       - 'deploy/hsp90/**'
       - 'scripts/hsp90_case.py'
+      - 'scripts/ligand_docking.py'
       - 'scripts/hsp90_data/**'
       - 'scripts/jobs.py'
       - 'scripts/webapp.py'
@@ -12,6 +13,7 @@ on:
       - 'scripts/mcp_server.py'
       - 'pyproject.toml'
       - 'tests/check_hsp90_package.py'
+      - 'tests/check_ligand_docking_package.py'
   workflow_dispatch:
 
 permissions:
@@ -33,8 +35,10 @@ jobs:
           python -m pip install --only-binary=:all: mcp==2.3.0 playwright==1.60.0
       - name: Verify public 2XHT contacts, redocking, downloads and browser and MCP access
         run: python tests/check_hsp90_package.py
+      - name: Verify uploaded structures, browser and MCP execution, and predicted pose downloads
+        run: python tests/check_ligand_docking_package.py
       - name: Package the tested source
-        run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.65.0.tar.gz" HEAD
+        run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.66.0.tar.gz" HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: hsp90-case-results
@@ -42,8 +46,13 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
+          name: hsp90-upload-results
+          path: ${{ runner.temp }}/hsp90-upload
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
           name: bioagent-hsp90-self-hosted
-          path: ${{ runner.temp }}/bioagent-hsp90-0.65.0.tar.gz
+          path: ${{ runner.temp }}/bioagent-hsp90-0.66.0.tar.gz
           if-no-files-found: error
       - name: Show container logs on failure
         if: failure()

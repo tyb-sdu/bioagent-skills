@@ -27,7 +27,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -55,6 +55,7 @@ else:
     import atac_peaks
     import bam_coverage
     import hsp90_case
+    import ligand_docking
     import chip_peaks
     import cnv
     import coexpression
@@ -88,6 +89,8 @@ JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|retry|study|
 ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
     hsp90_case.ARCHIVE: "application/zip",
+    ligand_docking.ARCHIVE: "application/zip",
+    ligand_docking.POSES: "chemical/x-mdl-sdfile",
     "metrics.csv": "text/csv; charset=utf-8",
     "differential.csv": "text/csv; charset=utf-8",
     "similarity.csv": "text/csv; charset=utf-8",
@@ -349,6 +352,16 @@ class Handler(BaseHTTPRequestHandler):
                 if set(payload) != {"request"}:
                     raise RequestError(400, "只支持公开 2XHT/C0Y 固定案例。")
                 job_args["workflow_id"] = workflow
+            elif workflow == ligand_docking.WORKFLOW_ID:
+                required = {"request", "protein_pdb", "ligand_sdf"}
+                if not required <= payload.keys() or payload.keys() - required - {"shared_frame"}:
+                    raise RequestError(400, "请同时上传人源 Hsp90α PDB 和 3D 小分子 SDF。")
+                shared_frame = payload.get("shared_frame", False)
+                if type(shared_frame) is not bool:
+                    raise RequestError(400, "同坐标系选项须为布尔值。")
+                job_args.update(workflow_id=workflow, docking_shared_frame=shared_frame,
+                                docking_protein=decode_upload(payload["protein_pdb"], ligand_docking.MAX_PROTEIN),
+                                docking_ligand=decode_upload(payload["ligand_sdf"], ligand_docking.MAX_LIGAND))
             elif workflow == TRAJECTORY_ID:
                 if set(payload) not in ({"request"}, {"request", "topology", "trajectory"}):
                     raise RequestError(400, "使用自己的轨迹时，请同时提供 PDB 和 DCD。")
