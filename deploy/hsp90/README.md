@@ -32,9 +32,9 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 bioagent-la
 
 对话示例
 
-> 用 BioAgent 的 prepare_hsp90_ligand_docking 读取我选定的 PDB 和 SDF 的原始文本，准备 Hsp90 对接，并发给我网页确认链接。我的 SDF 是自由构象，shared_frame 设为 false。
+> 用 BioAgent 的 prepare_hsp90_ligand_docking 给我一个 Hsp90 对接上传入口。我会在网页上传并确认，完成后用 get_job 查结果。
 
-`protein_pdb` 和 `ligand_sdf` 参数是两个文件的完整 ASCII 文本，保留换行和 SDF 的 `$$$$` 终止行。上传经 WorkBuddy 客户端及其工具调用链处理。文件偏大、客户端无法完整传入或资料需留在本组时，可在网页直接上传，之后在 WorkBuddy 中用 `get_job` 和网页显示的任务编号查阅结果。公开案例调用 `prepare_hsp90_case`。
+无参数调用会返回直达上传表单的链接。确认后，可把地址栏 `#job=` 后的任务编号交给 WorkBuddy 查阅。若希望通过 MCP 直接提交，`protein_pdb` 和 `ligand_sdf` 参数需携带两个文件的完整 ASCII 文本，保留换行和 SDF 的 `$$$$` 终止行。直接提交的文本经 WorkBuddy 客户端及其工具调用链处理。大文件或需留在本组的资料适合使用网页入口。公开案例调用 `prepare_hsp90_case`。
 
 默认在网页确认后执行。WorkBuddy 可以用 `get_job` 按编号读取摘要和下载链接。也可用 `list_workflows` 核对连接。已有 BioAgent 环境可安装 `.[hsp90,mcp]`，沿用原有 `bioagent-web` 和 `bioagent-mcp` 入口。
 

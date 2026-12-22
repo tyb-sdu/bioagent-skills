@@ -2043,10 +2043,20 @@
     approve.addEventListener('click', () => applyAction('submit'));
     cancel.addEventListener('click', () => applyAction('cancel'));
     byId('batch-retry').addEventListener('click', () => applyAction('retry'));
+    function openUploadWorkflow() {
+      const workflow = new URLSearchParams(location.hash.slice(1)).get('workflow');
+      if (workflow === 'human-hsp90-ligand-docking') byId('workflow').value = workflow;
+    }
     window.addEventListener('hashchange', () => {
-      if (hashId()) select(hashId());
+      const id = hashId();
+      if (id) select(id);
+      else {
+        openUploadWorkflow();
+        updateInput();
+      }
     });
     selected = hashId();
+    if (!selected) openUploadWorkflow();
     updateInput();
     refresh();
   </script>

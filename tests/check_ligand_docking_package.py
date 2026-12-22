@@ -106,14 +106,16 @@ def main(output):
     mcp_plan = asyncio.run(tool("prepare_hsp90_ligand_docking", {**args, "ligand_sdf": free_ligand}))
     assert mcp_plan["status"] == "pending" and mcp_plan["plan"]["shared_frame"] is False
     assert mcp_plan["plan"]["id"] == WORKFLOW
+    upload = asyncio.run(tool("prepare_hsp90_ligand_docking"))
+    assert upload["status"] == "upload_required" and upload["workflow"] == WORKFLOW
     rejected_plan = asyncio.run(tool("prepare_hsp90_ligand_docking", {**args, "protein_pdb": pdb.replace("MET B  26", "GLY B  26")}))
     token = subprocess.check_output([*COMPOSE, "exec", "-T", "workbench", "cat", "/data/web-token"], text=True).strip()
 
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel="chrome")
         page = browser.new_page(http_credentials={"username": "bioagent", "password": token})
-        page.goto(ORIGIN)
-        page.locator("#workflow").select_option(WORKFLOW)
+        page.goto(upload["upload_url"])
+        expect(page.locator("#workflow")).to_have_value(WORKFLOW)
         expect(page.locator("#ligand-docking-input")).to_be_visible()
         page.locator("#preview").click()
         expect(page.locator("#form-error")).to_contain_text("PDB")

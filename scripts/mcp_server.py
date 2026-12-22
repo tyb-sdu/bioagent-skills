@@ -544,10 +544,14 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
-    def prepare_hsp90_ligand_docking(protein_pdb: str, ligand_sdf: str, shared_frame: bool = False) -> dict[str, Any]:
-        """Prepare Hsp90α N-terminal domain (residues 12–223) docking of a single 3D small molecule. Pass the exact ASCII contents of one PDB and one SDF, including newlines and the SDF record terminator. Set shared_frame only when both uploads use the same coordinate system. Confirm in the web workbench and retrieve the report, predicted SDF and summary with get_job."""
+    def prepare_hsp90_ligand_docking(protein_pdb: str | None = None, ligand_sdf: str | None = None,
+                                    shared_frame: bool = False) -> dict[str, Any]:
+        """Prepare Hsp90α N-terminal domain (residues 12–223) docking of a single 3D small molecule. Call without arguments for a direct browser upload link, especially for large or private files. For direct MCP submission, pass exact ASCII contents of both PDB and SDF, preserving newlines and the SDF terminator. Set shared_frame only for a ligand placed in the receptor coordinate system. Confirm in the browser, then retrieve results via get_job."""
         if allow_teaching_submit:
             raise ToolError("教学连接器只接受内置案例。请使用管理员部署的工作台上传自己的数据。")
+        if protein_pdb is None and ligand_sdf is None:
+            return {"status": "upload_required", "upload_url": f"http://127.0.0.1:{port}/#workflow={ligand_docking.WORKFLOW_ID}",
+                    "workflow": ligand_docking.WORKFLOW_ID}
         try:
             protein = ligand_docking.text_upload(protein_pdb, ligand_docking.MAX_PROTEIN, "PDB")
             ligand = ligand_docking.text_upload(ligand_sdf, ligand_docking.MAX_LIGAND, "SDF")
