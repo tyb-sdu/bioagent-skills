@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bioagent-skills"
-version = "0.64.0"
+version = "0.65.0"
 description = "Agent for reviewed scientific software installation and remote analysis"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -27,6 +27,7 @@ trajectory = ["MDAnalysis==2.10.0", "matplotlib==3.10.8"]
 expression = ["numpy>=1.26,<3", "matplotlib==3.10.8"]
 bulk = ["pydeseq2==0.7.0", "matplotlib==3.10.8"]
 plots = ["matplotlib==3.10.8"]
+hsp90 = ["vina==1.2.7", "meeko==0.7.1", "rdkit==2025.9.3", "gemmi==0.7.4", "scipy>=1.11,<2", "matplotlib==3.10.8"]
 fastq-clean = ["cutadapt==5.2", "matplotlib==3.10.8"]
 read-alignment = ["pysam==0.23.3", "matplotlib==3.10.8"]
 study = ["scipy>=1.11,<2", "matplotlib==3.10.8"]
@@ -48,6 +49,6 @@ package-dir = {"bioagent_skills" = "scripts", "bioagent_skills.catalog" = "catal
 include-package-data = false
 
 [tool.setuptools.package-data]
-"bioagent_skills" = ["web_ui.html"]
+"bioagent_skills" = ["web_ui.html", "hsp90_data/*.pdb", "hsp90_data/*.sdf", "hsp90_data/NOTICE.md"]
 "bioagent_skills.catalog" = ["*.json"]
 "bioagent_skills.skill_docs" = ["*/SKILL.md"]

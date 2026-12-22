@@ -1,0 +1,52 @@
+name: Hsp90 self-hosted package
+on:
+  push:
+    paths:
+      - '.github/workflows/hsp90-package.yml'
+      - 'deploy/hsp90/**'
+      - 'scripts/hsp90_case.py'
+      - 'scripts/hsp90_data/**'
+      - 'scripts/jobs.py'
+      - 'scripts/webapp.py'
+      - 'scripts/web_ui.html'
+      - 'scripts/mcp_server.py'
+      - 'pyproject.toml'
+      - 'tests/check_hsp90_package.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and start the Compose workbench
+        run: docker compose -f deploy/hsp90/compose.yaml up --build -d --wait --wait-timeout 90
+      - name: Install the browser and MCP test harness
+        run: python -m pip install --only-binary=:all: mcp==2.3.0 playwright==1.60.0
+      - name: Verify public 2XHT contacts, redocking, downloads and browser and MCP access
+        run: python tests/check_hsp90_package.py
+      - name: Package the tested source
+        run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.65.0.tar.gz" HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hsp90-case-results
+          path: ${{ runner.temp }}/hsp90-package
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bioagent-hsp90-self-hosted
+          path: ${{ runner.temp }}/bioagent-hsp90-0.65.0.tar.gz
+          if-no-files-found: error
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose -f deploy/hsp90/compose.yaml logs --tail=60
+      - name: Stop the disposable workbench
+        if: always()
+        run: docker compose -f deploy/hsp90/compose.yaml down

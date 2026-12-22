@@ -19,7 +19,7 @@ from uuid import uuid4
 
 if __package__:
     from . import trajectory as analysis
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
 else:
     import trajectory as analysis
@@ -28,6 +28,7 @@ else:
     import atac_differential
     import atac_peaks
     import bam_coverage
+    import hsp90_case
     import chip_peaks
     import cnv
     import coexpression
@@ -72,7 +73,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential, sequencing_batch)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential, sequencing_batch, hsp90_case)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -1170,7 +1171,8 @@ class JobStore:
                 read_alignment.AlignmentError, bam_coverage.CoverageError, small_variants.VariantError,
                 rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError,
                 atac_peaks.AtacPeakError, atac_consensus.ConsensusError,
-                atac_differential.AccessibilityError, sequencing_batch.BatchError, SourceError, JobError) as error:
+                atac_differential.AccessibilityError, sequencing_batch.BatchError, hsp90_case.StructureCaseError,
+                SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)

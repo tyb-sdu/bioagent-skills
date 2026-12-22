@@ -1,0 +1,26 @@
+name: bioagent-hsp90
+services:
+  workbench:
+    image: bioagent-hsp90:0.65.0
+    build:
+      context: ../..
+      dockerfile: deploy/hsp90/Dockerfile
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - workbench-data:/data
+    healthcheck:
+      test: ["CMD", "python", "/opt/bioagent/serve.py", "--check"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 5s
+volumes:
+  workbench-data: {}

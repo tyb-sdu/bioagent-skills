@@ -13,7 +13,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
 else:
     import atac
@@ -21,6 +21,7 @@ else:
     import atac_differential
     import atac_peaks
     import bam_coverage
+    import hsp90_case
     import chip_peaks
     import bioinstall
     import cnv
@@ -242,6 +243,19 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["observed_taxa"] <= counts["taxa"] <= microbiome.MAX_TAXA
                     and (p_value is None or type(p_value) in (int, float) and 0 < p_value <= 1)):
                 return {"compute_host": host, "permanova_status": status, "permanova_p_value": p_value, **counts}
+        if workflow_id == hsp90_case.WORKFLOW_ID:
+            if (record["pdb"], record["ligand"]) != ("2XHT", "C0Y"):
+                return None
+            summary = record["summary"]
+            keys = ("contact_residues", "poses", "top_score_kcal_mol", "top_rmsd_angstrom",
+                    "best_rmsd_angstrom", "best_pose_rank", "within_2a")
+            stats = {key: summary[key] for key in keys}
+            if (all(type(stats[key]) is int for key in ("contact_residues", "poses", "best_pose_rank", "within_2a"))
+                    and 1 <= stats["best_pose_rank"] <= stats["poses"] <= hsp90_case.POSE_LIMIT
+                    and 1 <= stats["contact_residues"] <= 213 and 0 <= stats["within_2a"] <= stats["poses"]
+                    and 0 <= stats["best_rmsd_angstrom"] <= stats["top_rmsd_angstrom"] <= 100
+                    and -100 < stats["top_score_kcal_mol"] < 100):
+                return {"compute_host": host, "pdb": "2XHT", "ligand": "C0Y", **stats}
         if workflow_id == atac_differential.WORKFLOW_ID:
             summary = record["summary"]
             names = ("samples", "total_features", "tested", "up", "down", "filtered", "unavailable")
@@ -505,6 +519,14 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         """Save a pending plan for the built-in teaching trajectory and return its job ID and browser link."""
         try:
             return browser_job(store.create(request), port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_hsp90_case() -> dict[str, Any]:
+        """Prepare the fixed public human Hsp90 2XHT structure-contact analysis and redock known ligand C0Y. Confirm in the web workbench, then use get_job for the report, ZIP and pose RMSD summary."""
+        try:
+            return browser_job(store.create(hsp90_case.DEFAULT_REQUEST, workflow_id=hsp90_case.WORKFLOW_ID), port)
         except JobError as error:
             raise ToolError(str(error)) from error
 

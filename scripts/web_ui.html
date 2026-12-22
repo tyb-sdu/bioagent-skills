@@ -150,6 +150,7 @@
           <label class="label" for="workflow">分析项目</label>
           <select class="workflow" name="workflow" id="workflow">
             <option value="trajectory-geometry">轨迹几何分析</option>
+            <option value="hsp90-structure-case">Hsp90 2XHT 相互作用与重对接</option>
             <option value="expression-matrix-qc">表达计数矩阵质控</option>
             <option value="bulk-rnaseq-de">批量 RNA-seq 差异表达</option>
             <option value="scientific-table-plot">科研表格绘图</option>
@@ -191,6 +192,7 @@
             <option value="human-peak-annotation">人类表观组峰注释</option>
             <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
+          <p class="help" id="hsp90-case-note" hidden>固定使用公开的人源 Hsp90 共晶 2XHT 与已知配体 C0Y。报告包含晶体接触统计、重对接姿势和共晶 RMSD。</p>
           <fieldset class="fieldset" id="data-source">
             <legend>数据来源</legend>
             <div class="choices">
@@ -853,6 +855,7 @@
       cancelled: '已取消', completed: '已完成', failed: '失败',
     };
     const artifacts = {
+      'hsp90-case.zip': 'Hsp90 结果包',
       'report.html': 'HTML 报告', 'metrics.csv': 'CSV 指标', 'similarity.csv': 'CSV 相关矩阵',
       'differential.csv': 'CSV 差异结果',
       'plot.png': 'PNG 图', 'figure.svg': 'SVG 矢量图', 'figure.pdf': 'PDF 矢量图', 'run.json': '运行记录',
@@ -936,6 +939,7 @@
     };
     const workflows = {
       'trajectory-geometry': {demo: '分析示例轨迹', custom: '分析这条已有轨迹', format: '使用已有 PDB 和 DCD'},
+      'hsp90-structure-case': {demo: '分析人源 Hsp90 2XHT 共晶并重对接 C0Y', custom: '分析人源 Hsp90 2XHT 共晶并重对接 C0Y', format: '固定公开结构'},
       'expression-matrix-qc': {demo: '质控这份教学表达计数矩阵', custom: '质控这份表达计数矩阵', format: '使用表达计数 TSV'},
       'bulk-rnaseq-de': {demo: '运行教学 RNA-seq 差异表达分析', custom: '进行差异表达分析', format: '使用计数 TSV 和分组 TSV'},
       'human-singlecell-qc': {demo: '演示单细胞质控与 UMAP', custom: '按样本做单细胞质控与 UMAP', format: '使用人类单细胞原始计数 H5AD'},
@@ -1389,10 +1393,12 @@
     function updateInput() {
       const workflow = byId('workflow').value;
       const batch = workflow === 'sequencing-manifest-batch';
-      byId('data-source').hidden = batch;
+      const hsp90 = workflow === 'hsp90-structure-case';
+      byId('data-source').hidden = batch || hsp90;
+      byId('hsp90-case-note').hidden = !hsp90;
       byId('sequencing-batch-input').hidden = !batch;
       byId('batch-strand-field').hidden = byId('batch-pipeline').value !== 'rna-seq';
-      const mode = batch ? 'custom' : form.elements.mode.value;
+      const mode = hsp90 ? 'demo' : batch ? 'custom' : form.elements.mode.value;
       const custom = mode === 'custom';
       const chart = byId('plot-chart').value;
       const plotting = workflow === 'scientific-table-plot';
@@ -1561,7 +1567,7 @@
           }
           data.p_threshold = Number(threshold);
         }
-        if (form.elements.mode.value === 'custom' && workflow !== 'sequencing-manifest-batch') {
+        if (form.elements.mode.value === 'custom' && !['sequencing-manifest-batch', 'hsp90-structure-case'].includes(workflow)) {
           if (workflow === 'trajectory-geometry') {
             const topology = byId('topology').files[0];
             const trajectory = byId('trajectory').files[0];

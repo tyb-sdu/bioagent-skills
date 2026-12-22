@@ -7,6 +7,8 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 
 调用已连接的 BioAgent MCP 工具。先按请求选择入口：
 
+- 人源 Hsp90 2XHT 案例用 `prepare_hsp90_case`。返回网页确认链接，再用 `get_job` 获取共晶接触、已知配体 C0Y 重对接摘要与报告下载链接。
+
 - 教学轨迹用 `prepare_trajectory_analysis`，教学表达计数质控用 `prepare_expression_qc`，教学差异表达用 `prepare_bulk_differential_expression`。用户要求运行时，用 `submit_teaching_analysis` 提交计划返回的 `job_id`。提交工具不可用时提供 `review_url`。
 - GEO 导入和基因注释演示分别用 `prepare_geo_import_demo`、`prepare_gene_annotation_demo`。真实 GSE 和自己的 CSV/TSV 在工作台选择对应工作流。导入后先核对样本标签、分组和原始测量单位。注释结果可按 `feature_id` 或 `input_row` 关联回原表，同一行出现多条匹配时保留各条记录。
 - 用 `prepare_geo_reproduction_demo` 演示 GEO 复现报告，并用 `submit_teaching_analysis` 提交。真实 GEO 报告从工作台的导入任务继续，查看样本标题后选择比较组和参考组。复现包保留选定矩阵、图表和运行记录。报告使用哪种统计方法以任务模式为准。

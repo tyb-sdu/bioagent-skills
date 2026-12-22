@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "bioagent-hsp90": {
+      "type": "stdio",
+      "command": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+      "args": [
+        "-T",
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes",
+        "bioagent-lab",
+        "docker",
+        "compose",
+        "-f",
+        "/srv/bioagent-skills/deploy/hsp90/compose.yaml",
+        "exec",
+        "-T",
+        "workbench",
+        "bioagent-mcp"
+      ]
+    }
+  }
+}
