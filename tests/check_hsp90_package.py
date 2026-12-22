@@ -43,9 +43,12 @@ def download(output, plan, token):
         assert status.inner_text() == "已完成", page.locator("#job-message").inner_text()
         expect(page.locator("#result-plot")).to_be_visible()
         for filename in ("report.html", "hsp90-case.zip", "run.json"):
-            with page.expect_download() as result:
-                page.locator(f'#result-links a[href$="/{filename}"]').click()
-            result.value.save_as(output / filename)
+            link = page.locator(f'#result-links a[href$="/{filename}"]')
+            expect(link).to_be_visible()
+            response = page.request.get(ORIGIN + link.get_attribute("href"))
+            assert response.ok, (filename, response.status)
+            assert response.headers.get("content-disposition") == f'attachment; filename="{filename}"'
+            (output / filename).write_bytes(response.body())
 
         page.goto(ORIGIN)
         page.locator("#workflow").select_option(WORKFLOW)
