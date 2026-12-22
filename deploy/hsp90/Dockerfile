@@ -14,7 +14,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY scripts scripts
 COPY catalog catalog
 COPY .agents/skills .agents/skills
-COPY deploy/hsp90/serve.py /opt/bioagent/serve.py
+COPY deploy/hsp90/serve.py deploy/hsp90/verify.py /opt/bioagent/
 RUN python -m pip install --no-cache-dir --only-binary=:all: '.[hsp90,mcp]'
 
 USER 10001:10001

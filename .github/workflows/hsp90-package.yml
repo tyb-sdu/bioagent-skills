@@ -23,13 +23,23 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build and start the Compose workbench
-        run: docker compose -f deploy/hsp90/compose.yaml up --build -d --wait --wait-timeout 90
+      - name: Deploy and verify with the administrator command
+        run: |
+          mkdir -p "${RUNNER_TEMP}/hsp90-deployment"
+          bash deploy/hsp90/verify.sh --deploy | tee "${RUNNER_TEMP}/hsp90-deployment/full.json"
+      - name: Verify the non-compute connectivity mode
+        run: |
+          bash deploy/hsp90/verify.sh --check-only | tee "${RUNNER_TEMP}/hsp90-deployment/check-only.json"
+          jq -e '.status == "passed" and .mode == "check-only" and (has("job_id") | not)' "${RUNNER_TEMP}/hsp90-deployment/check-only.json"
+          jq -e '.status == "passed" and .mode == "full" and .poses > 0' "${RUNNER_TEMP}/hsp90-deployment/full.json"
       - name: Install the browser and MCP test harness
         run: |
           python -m pip install --only-binary=:all: mcp==2.3.0 playwright==1.60.0
@@ -38,7 +48,7 @@ jobs:
       - name: Verify uploaded structures, browser and MCP execution, and predicted pose downloads
         run: python tests/check_ligand_docking_package.py
       - name: Package the tested source
-        run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.66.0.tar.gz" HEAD
+        run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.66.1.tar.gz" HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: hsp90-case-results
@@ -51,8 +61,13 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
+          name: hsp90-deployment-verification
+          path: ${{ runner.temp }}/hsp90-deployment
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
           name: bioagent-hsp90-self-hosted
-          path: ${{ runner.temp }}/bioagent-hsp90-0.66.0.tar.gz
+          path: ${{ runner.temp }}/bioagent-hsp90-0.66.1.tar.gz
           if-no-files-found: error
       - name: Show container logs on failure
         if: failure()

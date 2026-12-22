@@ -3,3 +3,4 @@
 *.py text eol=lf
 *.json text eol=lf
 *.yml text eol=lf
+deploy/hsp90/verify.sh text eol=lf
