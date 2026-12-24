@@ -11,10 +11,10 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from PIL import Image, ImageDraw
+from PIL import Image
 import pymupdf
 
-from bioagent_skills import figure_notes, jobs, mcp_server
+from bioagent_skills import figure_export, figure_notes, jobs, mcp_server
 
 
 def inspect_artwork(bundle, key, output):
@@ -59,7 +59,7 @@ def inspect_artwork(bundle, key, output):
             pix = page.get_pixmap(dpi=125)
             preview = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
             preview.save(output / (label + ".png"))
-            yield label, preview, {"text_spans": len(spans), "min_font_pt": min(s["size"] for s in spans),
+            yield label, {"text_spans": len(spans), "min_font_pt": min(s["size"] for s in spans),
                                    "width_mm": round(page.rect.width * 25.4 / 72, 1)}
 
 
@@ -93,20 +93,92 @@ def main():
                     assert "Multiple matches = 1" in notes
                 renders.extend(inspect_artwork(bundle, key, output))
             print("Reviewed", key, flush=True)
-    for start in range(0, len(renders), 8):
-        sheet_page(renders[start:start + 8], output, start // 8 + 1)
-    (output / "print-checks.json").write_text(json.dumps({k: v for k, _, v in renders}, indent=2))
+    gallery(output, [key for key, _ in renders])
+    (output / "print-checks.json").write_text(json.dumps(dict(renders), indent=2))
 
 
-def sheet_page(renders, output, number):
-    sheet = Image.new("RGB", (1440, 414 * ((len(renders) + 1) // 2)), "white")
-    draw = ImageDraw.Draw(sheet)
-    for i, (name, preview, _) in enumerate(renders):
-        left, top = (i % 2) * 720, (i // 2) * 414
-        draw.text((left + 10, top + 4), name, fill="#3e5267")
-        preview.thumbnail((696, 378))
-        sheet.paste(preview, (left + (720 - preview.width)//2, top + 27))
-    sheet.save(output / f"contact-sheet-{number}.png")
+# The file identifiers stay in the machine-readable manifest, never in a heading.
+TITLES = {
+    "human-gene-annotation-plot": "Gene identifier mapping",
+    "geo-expression-import-plot": "Expression data from GEO",
+    "scientific-table-plot-plot": "Group distributions",
+    "expression-matrix-qc-plot": "Expression matrix quality",
+    "survival-overview-plot": "Survival by group",
+    "fastq-read-qc-plot": "Sequencing read quality",
+    "metabolomics-peak-differential-volcano": "Differential metabolite features",
+    "metabolomics-peak-differential-heatmap": "Metabolic profiles by sample",
+    "human-gwas-overview-plot": "Genome-wide associations",
+    "microbiome-community-overview-plot": "Microbial communities",
+    "geo-study-report-plot": "Differential expression",
+    "geo-study-report-pca": "Sample variation",
+    "geo-study-report-heatmap": "Gene expression across samples",
+    "human-proteomics-qc-plot": "Protein abundance and sample quality",
+    "human-proteomics-differential-plot": "Differential protein abundance",
+    "metabolomics-peak-qc-plot": "Metabolomics quality control",
+    "target-gene-coexpression-plot": "Gene co-expression",
+    "human-cnv-overview-plot": "Copy number variation",
+    "genomic-interval-overlap-plot": "Genomic interval overlap",
+    "transcriptome-proteome-overview-plot": "RNA and protein abundance",
+    "human-scatac-qc-plot": "Single-cell chromatin accessibility",
+    "bulk-splicing-qc-plot": "Alternative splicing",
+    "human-methylation-qc-plot": "DNA methylation",
+    "human-peak-annotation-plot": "Genomic distribution of peaks",
+    "bulk-rnaseq-count-matrix-plot": "RNA sequencing depth",
+    "fastq-read-cleaning-plot": "Read quality before and after filtering",
+    "bam-coverage-qc-plot": "Alignment coverage",
+    "human-vcf-overview-plot": "Genetic variants",
+    "bulk-atac-consensus-plot": "Consensus peaks",
+    "human-spatial-qc-section-01": "Spatial transcriptomics · Section 1",
+    "human-spatial-qc-section-02": "Spatial transcriptomics · Section 2",
+}
+
+
+def gallery(output, keys):
+    """Preserve the source PDF panels and typeset the index separately."""
+    assert set(keys) == set(TITLES)
+    serif = Path(__file__).parent / "fonts" / "SourceSerif4-Semibold.ttf"
+    sans = figure_export.FONT_DIR / "SourceSans3-Semibold.ttf"
+    heading = pymupdf.Font(fontfile=str(serif))
+    ink, accent = (.055, .12, .205), (.68, .20, .08)
+    path = output / "BioAgent-figures.pdf"
+    with pymupdf.open() as book:
+        contents = []
+        for index, key in enumerate(keys, 1):
+            title = TITLES[key]
+            with pymupdf.open(output / f"{key}.pdf") as panel:
+                w, h = panel[0].rect.width, panel[0].rect.height
+                page = book.new_page(width=w + 76, height=h + 111)
+                assert heading.text_length(title, fontsize=21) < w - 64, title
+                page.insert_text((38, 42), title, fontfile=str(serif), fontname="SerifTitle",
+                                 fontsize=21, color=ink)
+                page.insert_text((w - 2, 41), f"{index:02d} / {len(keys)}", fontfile=str(sans),
+                                 fontname="FigureIndex", fontsize=10, color=accent)
+                page.draw_line((38, 55), (w + 38, 55), width=.75, color=ink)
+                page.show_pdf_page(pymupdf.Rect(38, 76, w + 38, h + 76), panel, 0)
+                contents.append([1, title, index])
+        book.set_toc(contents)
+        book.set_metadata({"title": "BioAgent | Example figures"})
+        book.save(path, garbage=4, deflate=True)
+    with pymupdf.open(path) as book:
+        assert len(book) == len(keys) == len(book.get_toc())
+        pages = []
+        for index, page in enumerate(book):
+            title = TITLES[keys[index]]
+            spans = [span for block in page.get_text("dict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE)["blocks"]
+                     for line in block.get("lines", []) for span in line["spans"]]
+            assert any("SourceSerif4" in s["font"].replace(" ", "") and s["text"] == title
+                       and s["size"] >= 20 for s in spans), title
+            assert keys[index] not in page.get_text(), title
+            pix = page.get_pixmap(dpi=144)
+            picture = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            picture.save(output / f"plate-{index + 1:02d}.png")
+            pages.append(picture)
+            if len(pages) == 2 or index == len(book) - 1:
+                sheet = Image.new("RGB", (max(p.width for p in pages), sum(p.height for p in pages)), "white")
+                for j, picture in enumerate(pages):
+                    sheet.paste(picture, (0, j * pages[0].height))
+                sheet.save(output / f"contact-sheet-{index // 2 + 1}.png")
+                pages.clear()
 
 
 if __name__ == "__main__":
