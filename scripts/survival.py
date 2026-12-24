@@ -223,6 +223,35 @@ def _p_value(value):
     return "< 1e-300" if value == 0 else f"= {value:.4g}"
 
 
+def _verify_risk_sets(profiles, summary, test):
+    """Check risk accounting, including ties, before publishing any estimates."""
+    import numpy as np
+
+    total = events = censored = 0
+    for profile in profiles:
+        n = profile["samples"]
+        d, c = profile["event_counts"], profile["censor_counts"]
+        before = n - np.r_[0, np.cumsum(d + c)[:-1]]
+        s = profile["survival"]
+        if (not np.array_equal(before, profile["risk"]) or (before <= 0).any()
+                or (d < 0).any() or (c < 0).any() or int(d.sum() + c.sum()) != n
+                or int(d.sum()) != profile["events"] or int(c.sum()) != profile["censored"]
+                or not np.allclose(s, np.cumprod((before - d) / before), atol=1e-12, rtol=1e-10)):
+            raise SurvivalError("组内风险人数、事件、删失或生存概率不一致，已停止生成结果。")
+        total += n
+        events += profile["events"]
+        censored += profile["censored"]
+    if (len(profiles), total, events, censored) != tuple(
+            summary[k] for k in ("groups", "matched_samples", "events", "censored")):
+        raise SurvivalError("随访汇总与分组计数不一致，已停止生成结果。")
+    if test["status"] == "tested":
+        if (test["df"] != len(profiles) - 1 or not np.isfinite(test["chi_square"])
+                or test["chi_square"] < 0 or not 0 <= test["p_value"] <= 1):
+            raise SurvivalError("总体 log-rank 检验未通过复核，已停止生成结果。")
+    elif test["status"] not in TEST_MESSAGES or any(test[k] is not None for k in ("df", "p_value", "chi_square")):
+        raise SurvivalError("无法检验时不得报告检验统计量。")
+
+
 def _confidence(profile):
     """Greenwood pointwise log-log bounds, undefined at S=0 or S=1."""
     import numpy as np
@@ -362,6 +391,7 @@ def run_analysis(directory, mode, progress):
     profiles = _curves(time, labels, at_risk, events, censored)
     summary = {"matched_samples": len(matched), "groups": len(labels), "events": int(events.sum()),
                "censored": int(censored.sum()), "followup_only": followup_only, "groups_only": groups_only}
+    _verify_risk_sets(profiles, summary, test)
     group_fields = ("group_id", "group", "samples", "events", "censored", "median")
     group_summary = [{name: profile[name] for name in group_fields} for profile in profiles]
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(),

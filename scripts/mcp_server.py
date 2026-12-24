@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 if __package__:
     from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
-    from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
+    from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore, methods
 else:
     import atac
     import atac_consensus
@@ -61,7 +61,7 @@ else:
     import survival
     import trajectory
     import vcf_overview
-    from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore
+    from jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore, methods
 
 
 DEFAULT_WEB_PORT = 8765
@@ -88,6 +88,8 @@ def browser_job(record: dict, port: int) -> dict:
     job_id = record["id"]
     result = {key: record[key] for key in ("id", "status", "progress", "message", "created_at")}
     result["plan"] = {key: value for key, value in record["plan"].items() if key != "request"}
+    if "method_scope" in record:
+        result["method_scope"] = record["method_scope"]
     result["review_url"] = f"{origin}/#job={job_id}"
     result["artifacts"] = [
         {"name": name, "url": f"{origin}/api/jobs/{job_id}/artifacts/{name}"}
@@ -478,7 +480,15 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     if store is None:
         store = JobStore()
-    instructions = "Create a pending plan for a built-in analysis example. Use list_workflows to find available examples. "
+    instructions = (
+        "For a method recommendation start with list_workflows(scope='primary'). Match one method to the "
+        "question, experimental unit, input scale, pairing and batch design. Ask for missing design facts. "
+        "Check primary_input_modes for real-data access. Never substitute a demo for an unavailable input. "
+        "Use the full catalog for requested processing, QC, exploration or examples. "
+        "Do not chain unrelated tests or select methods by the smallest P value. Respect method_scope "
+        "on the actual plan and result. State the unit and relevant boundary. A candidate label, "
+        "correlation or predicted score is exploratory. A successful example only checks its own scenario. "
+    )
     if allow_teaching_submit:
         instructions += "Submit it if the user asks to run the example, then check the job for the in-chat result summary. "
     else:
@@ -509,13 +519,18 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
     @server.tool(annotations=read_only)
-    def list_workflows() -> dict[str, list[dict[str, Any]]]:
-        """List registered workflows. connector_input_modes reflects access. Dependencies are checked at submission."""
+    def list_workflows(scope: Literal["all", "primary"] = "all") -> dict[str, list[dict[str, Any]]]:
+        """Use primary for the research shortlist. An empty primary_input_modes means no primary data route here."""
         entries = []
-        for module in WORKFLOWS.values():
+        for key, module in WORKFLOWS.items():
+            if key not in methods.METHODS or (scope == "primary" and key not in methods.PRIMARY):
+                continue
             for entry in module.describe_workflows():
                 modes = [mode for mode in entry["input_modes"] if not allow_teaching_submit or mode == "demo"]
-                entries.append({**entry, "connector_input_modes": modes,
+                info = methods.guidance(key)
+                primary_modes = [m for m in modes if m in info.get("primary_modes", ())]
+                entries.append({**entry, "connector_input_modes": modes, "method_scope": info,
+                                "primary_input_modes": primary_modes,
                                 "approval": ("teaching-only" if allow_teaching_submit else "web") if modes else "unavailable"})
         return {"workflows": entries}
 

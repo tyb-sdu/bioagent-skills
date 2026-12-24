@@ -336,6 +336,24 @@ def fit_inputs(job_dir, inputs, progress):
     return result
 
 
+def _verify_bh(rows):
+    """Independently recalculate BH over the exact family of available Wald P values."""
+    family = []
+    for row in rows:
+        p, q = row["pvalue"], row["padj"]
+        if p is None and q is None:
+            continue
+        if p is None or q is None or not (0 <= p <= 1 and 0 <= q <= 1):
+            raise DifferentialError("原始与校正 P 值不完整或超出范围，已停止生成结果。")
+        family.append((p, q))
+    running = 1.
+    for rank, (p, q) in enumerate(sorted(family, reverse=True)):
+        running = min(running, p * len(family) / (len(family) - rank))
+        if not math.isclose(q, running, rel_tol=1e-9, abs_tol=1e-14):
+            raise DifferentialError("BH 多重校正与独立复核不一致，已停止生成结果。")
+    return len(family)
+
+
 def fit_model(inputs, progress, *, feature_label="基因", max_test_features=None):
     import numpy as np
     import pandas as pd
@@ -386,6 +404,7 @@ def fit_model(inputs, progress, *, feature_label="基因", max_test_features=Non
             if status == "not_significant" and padj <= ALPHA:
                 status = "up" if effect > 0 else "down" if effect < 0 else "not_significant"
         rows.append({"feature_id": gene, **values, "status": status})
+    family_size = _verify_bh(rows)
     buckets = Counter(row["status"] for row in rows)
     tested = len(rows) - buckets["low_count"] - buckets["unavailable"]
     if tested == 0:
@@ -406,6 +425,7 @@ def fit_model(inputs, progress, *, feature_label="基因", max_test_features=Non
              ]}
     rows.sort(key=lambda row: (row["padj"] is None, row["padj"] or 0, row["feature_id"]))
     settings = {"design": definition.summary["formula"], "size_factors": "poscounts", "fdr_method": "BH", "alpha": ALPHA,
+                "bh_family_size": family_size, "bh_recomputed": True,
                 "low_count_filter": "count>=10 in at least 3 samples", "cooks_filter": True,
                 "refit_cooks": False, "independent_filter": False, "lfc_shrinkage": False}
     return rows, {"contrast": contrast, "summary": summary, "settings": settings, "model": model,

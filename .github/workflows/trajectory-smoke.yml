@@ -62,6 +62,8 @@ on:
       - 'scripts/gene_annotation.py'
       - 'scripts/public_source.py'
       - 'scripts/jobs.py'
+      - 'scripts/methods.py'
+      - 'tests/test_methods.py'
       - 'scripts/webapp.py'
       - 'scripts/web_ui.html'
       - 'scripts/mcp_server.py'

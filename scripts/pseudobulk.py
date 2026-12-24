@@ -235,6 +235,8 @@ def run_analysis(directory, mode, progress, *, settings, parent=None):
     context = (f"<p>目标{id_label} <strong>{escape(settings['cell_type'])}</strong>。"
                f"纳入 {len(included)}/{len(mapping)} 个样本，共 {used_cells} 个细胞。最低细胞数为 {settings['min_cells']}。</p>"
                f"<p>在每个生物学样本内对原始计数求和。逐样本表记录纳入和排除原因。{links}</p>")
+    if mode == "cluster-job":
+        context += "<p>本次使用同一批细胞的聚类结果选择分析群体。组间差异仅作探索，需在独立样本中验证。</p>"
     differential.render_report(directory, contrast, result["summary"], result["model"], title=TITLE, context=context)
     hashes["groups"] = sha256(raw_groups).hexdigest()
     write_record(directory, {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(),

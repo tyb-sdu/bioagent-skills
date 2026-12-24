@@ -1,7 +1,7 @@
 name: bioagent-hsp90
 services:
   workbench:
-    image: bioagent-hsp90:0.67.0
+    image: bioagent-hsp90:0.68.0
     build:
       context: ../..
       dockerfile: deploy/hsp90/Dockerfile

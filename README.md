@@ -4,6 +4,10 @@
 
 本仓库依据 [Agent Skills 规范](https://agentskills.io/specification)编写，Skill 放在 `.agents/skills/`，软件的具体来源与安装方式放在 `catalog/`。支持读取该目录的终端智能体可以按需加载 Skill；其他智能体需要将这些 Skill 接入其自身的加载机制。Skill 是指令和工作流，需要宿主智能体提供命令执行能力。
 
+## 科研方法选择
+
+[优先方法、适用条件与独立验证](docs/METHODS.md)列出两组 RNA-seq、指定细胞群的样本级差异分析和右删失随访比较。网页按用途分组，MCP 可用 `list_workflows(scope="primary")` 查看优先名单。真实研究输入以连接器返回的 `primary_input_modes` 为准。
+
 ## 通过计算主机执行分析
 
 任务完成后，网页可下载**图件包**。WorkBuddy 使用 `get_job` 返回的 `figure_package.url`。每个图件包按图名收录可编辑的 SVG、PDF 和 PNG，附英文读图说明及运行记录校验值。精简环境下的导入和注释任务可仅提供 SVG。参见[图件、报告和验收范围](docs/FIGURES.md)。

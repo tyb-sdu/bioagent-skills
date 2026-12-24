@@ -20,6 +20,9 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
             async with Client(mcp_server.build_server(store, allow_teaching_submit=True)) as client:
                 self.assertIn("submit_teaching_analysis", {tool.name for tool in (await client.list_tools()).tools})
                 catalog = (await client.call_tool("list_workflows")).structured_content["workflows"]
+                shortlist = (await client.call_tool("list_workflows", {"scope": "primary"})).structured_content
+                self.assertEqual(len(shortlist["workflows"]), 3)
+                self.assertTrue(all(entry["primary_input_modes"] == [] for entry in shortlist["workflows"]))
                 modes = {item["id"]: item["connector_input_modes"] for item in catalog}
                 self.assertEqual(modes["hsp90-structure-case"], ["demo"])
                 self.assertEqual(modes["human-hsp90-ligand-docking"], [])
@@ -82,6 +85,10 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                 "prepare_multiomics_overview", "prepare_survival_analysis", "prepare_interval_overlap", "prepare_gwas_overview",
                 "prepare_cnv_overview", "prepare_coexpression", "prepare_fastq_qc", "prepare_fastq_cleaning", "prepare_read_alignment", "prepare_bam_coverage", "prepare_germline_variants", "prepare_rna_gene_counts", "prepare_rna_count_matrix", "prepare_chipseq_peaks", "prepare_bulk_atac_peaks", "prepare_atac_consensus", "prepare_atac_differential", "prepare_sequencing_batch", "prepare_failed_batch_retry",
             })
+            shortlist = (await client.call_tool("list_workflows", {"scope": "primary"})).structured_content
+            primary = {entry["id"]: entry["primary_input_modes"] for entry in shortlist["workflows"]}
+            self.assertEqual(primary, {"bulk-rnaseq-de": ["bulk-tsv"], "human-singlecell-pseudobulk": ["h5ad"],
+                                       "survival-overview": ["follow-up-tables"]})
             workflow = await client.call_tool("list_workflows")
             self.assertEqual(workflow.structured_content["workflows"][0]["id"], "trajectory-geometry")
             self.assertEqual(workflow.structured_content["workflows"][1]["id"], "expression-matrix-qc")
@@ -103,6 +110,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
             result = await client.call_tool("prepare_trajectory_analysis", {"request": "分析这条教学轨迹"})
             job = result.structured_content
             self.assertEqual(job["status"], "pending")
+            self.assertEqual(job["method_scope"]["role"], "demo")
             self.assertEqual(job["review_url"], f"http://127.0.0.1:8876/#job={job['id']}")
             self.assertEqual(job["artifacts"], [])
             self.assertFalse((storage / job["id"] / "worker.log").exists())

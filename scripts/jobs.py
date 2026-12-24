@@ -18,11 +18,13 @@ import time
 from uuid import uuid4
 
 if __package__:
+    from . import methods
     from . import trajectory as analysis
     from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
     from .figure_notes import BUNDLE, seal
 else:
+    import methods
     import trajectory as analysis
     import atac
     import atac_consensus
@@ -96,6 +98,8 @@ class _JobCancelled(Exception):
 def workflow_for(workflow_id: str):
     if not isinstance(workflow_id, str) or workflow_id not in WORKFLOWS:
         raise JobError("没有这个分析工作流。")
+    if workflow_id not in methods.METHODS:
+        raise JobError("该流程尚未登记适用范围，不能提交。")
     return WORKFLOWS[workflow_id]
 
 
@@ -106,6 +110,9 @@ def _public_record(row: sqlite3.Row) -> dict:
     }
     for field in ("plan", "artifacts"):
         result[field] = json.loads(row[field])
+    plan = result["plan"]
+    if plan["id"] in methods.METHODS:
+        result["method_scope"] = methods.guidance(plan["id"], plan["input_mode"])
     for field in ("created_at", "updated_at"):
         result[field] = datetime.fromtimestamp(row[field], timezone.utc).isoformat()
     return result

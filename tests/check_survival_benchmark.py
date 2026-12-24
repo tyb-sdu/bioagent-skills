@@ -63,7 +63,13 @@ def check_entry_points(store, reference, output):
             browser = driver.chromium.launch(channel="chrome")
             page = browser.new_page(http_credentials=credentials)
             page.goto(server.origin)
+            expect(page.locator("#workflow optgroup").first.locator("option")).to_have_count(3)
+            page.locator("#workflow").select_option("target-gene-coexpression")
+            expect(page.locator("#scope-heading")).to_contain_text("探索性分析")
+            expect(page.locator("#scope-source")).to_be_hidden()
             page.locator("#workflow").select_option(survival.WORKFLOW_ID)
+            expect(page.locator("#scope-heading")).to_contain_text("独立随访个体")
+            expect(page.locator("#scope-validation")).to_contain_text("R survival")
             page.locator('input[name="mode"][value="custom"]').check()
             page.locator("#survival-followup").set_input_files(str(reference / "lung.csv"))
             page.locator("#survival-groups").set_input_files(str(reference / "lung-groups.tsv"))
@@ -72,6 +78,7 @@ def check_entry_points(store, reference, output):
                 if prefix == "demo":
                     page.goto(planned["review_url"])
                 approve_in_browser(page)
+                expect(page.locator("#job-scope")).to_contain_text("右删失")
                 expect(page.get_by_role("link", name="总体 log-rank 检验")).to_be_visible()
                 with page.expect_download() as download:
                     page.get_by_role("link", name="生存分析结果包").click()
@@ -79,6 +86,7 @@ def check_entry_points(store, reference, output):
             browser.close()
         done = asyncio.run(call_stdio(store, server.server_port, "get_job", {"job_id": planned["id"]}))
         assert done["status"] == "completed"
+        assert done["method_scope"]["role"] == "primary"
         assert {item["name"] for item in done["artifacts"]} == set(survival.OUTPUTS)
         result = done["summary"]
         assert result["matched_samples"] == 12 and result["groups"] == 3 and result["events"] == 7
@@ -132,6 +140,20 @@ def verify_archive(path, reference, prefix, followup, groups):
 
 
 def check_edge_cases(store):
+    # A tied event and censor must both be in the pre-exit denominator.
+    import numpy as np
+    p = {"samples": 2, "events": 1, "censored": 1, "event_counts": np.array([1]),
+         "censor_counts": np.array([1]), "risk": np.array([2]), "survival": np.array([.5])}
+    summary = {"matched_samples": 4, "events": 2, "censored": 2, "groups": 2}
+    test = {"status": "tested", "p_value": 1., "df": 1, "chi_square": 0.}
+    survival._verify_risk_sets([p, p], summary, test)
+    for wrong in ({"risk": np.array([1])}, {"survival": np.array([.9])}, {"events": 2}):
+        try:
+            survival._verify_risk_sets([{**p, **wrong}, p], summary, test)
+        except survival.SurvivalError:
+            continue
+        raise AssertionError("Inconsistent risk set accepted")
+
     def expect_invalid(table, groups, message):
         try:
             store.create(survival.TITLE, workflow_id=survival.WORKFLOW_ID, table=table, groups=groups)

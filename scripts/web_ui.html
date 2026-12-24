@@ -205,6 +205,12 @@
             <option value="human-peak-annotation">人类表观组峰注释</option>
             <option value="genomic-interval-overlap">基因组区间交集与覆盖</option>
           </select>
+          <div class="method" id="method-scope" aria-live="polite" hidden>
+            <strong id="scope-heading"></strong>
+            <div id="scope-boundary"></div>
+            <a id="scope-source" target="_blank" rel="noopener noreferrer" hidden>方法文献</a>
+            <span id="scope-validation"></span>
+          </div>
           <p class="help" id="hsp90-case-note" hidden>固定使用公开的人源 Hsp90 共晶 2XHT 与已知配体 C0Y。报告包含晶体接触统计、重对接姿势和共晶 RMSD。</p>
           <fieldset class="fieldset" id="data-source">
             <legend>数据来源</legend>
@@ -803,7 +809,8 @@
               <dt>运行</dt><dd id="engine"></dd>
               <dt>产物</dt><dd id="planned-outputs"></dd>
             </dl>
-            <p id="method" class="method" hidden></p>
+            <p id="job-scope" class="method" hidden></p>
+            <p id="method" class="help" hidden></p>
             <div id="progress-wrap" class="progress" hidden>
               <label for="job-progress"><span>处理进度</span><strong id="progress-percent"></strong></label>
               <progress id="job-progress" value="0" max="100"></progress>
@@ -864,6 +871,34 @@
   <script nonce="__BIOAGENT_CSP_NONCE__">
     'use strict';
     const byId = (id) => document.getElementById(id);
+    const methods = __BIOAGENT_METHODS__;
+    function arrangeMethods() {
+      const selector = byId('workflow');
+      const previous = selector.value;
+      const options = Array.from(selector.options);
+      const groups = [];
+      for (const [role, label] of Object.entries(methods.roles)) {
+        const group = document.createElement('optgroup');
+        group.label = label;
+        for (const option of options) {
+          if (methods.entries[option.value]?.role === role) group.append(option);
+        }
+        if (group.children.length) groups.push(group);
+      }
+      selector.replaceChildren(...groups);
+      selector.value = previous;
+    }
+    function showScope(workflow) {
+      const scope = methods.entries[workflow];
+      byId('method-scope').hidden = !scope;
+      if (!scope) return;
+      byId('scope-heading').textContent = scope.label + ' · ' + scope.unit;
+      byId('scope-boundary').textContent = scope.boundary;
+      byId('scope-source').hidden = !scope.source;
+      if (scope.source) byId('scope-source').href = scope.source;
+      else byId('scope-source').removeAttribute('href');
+      byId('scope-validation').textContent = scope.validation || '';
+    }
     const csrf = document.querySelector('meta[name=bioagent-csrf]').content;
     const computeHost = document.querySelector('meta[name=bioagent-compute-host]').content === 'true';
     const jobId = /^[0-9a-f]{32}$/;
@@ -1288,6 +1323,8 @@
       byId('input-summary').textContent = plan.input_summary || (plan.input_mode === 'demo' ? '教学示例' : '自带文件');
       byId('engine').textContent = [plan.engine, plan.compute || '计算主机 CPU'].filter(Boolean).join(' · ');
       byId('planned-outputs').textContent = plan.outputs.map((file) => artifacts[file] || file).join('、');
+      const scope = job.method_scope;
+      showMessage('job-scope', scope ? scope.label + ' · ' + scope.unit + '。' + scope.boundary : '');
       showMessage('method', plan.method || '');
       showMessage('limitations', plan.limitations || '');
       showMessage('job-message', job.message || '');
@@ -1417,6 +1454,7 @@
 
     function updateInput() {
       const workflow = byId('workflow').value;
+      showScope(workflow);
       const batch = workflow === 'sequencing-manifest-batch';
       const hsp90 = workflow === 'hsp90-structure-case';
       const docking = workflow === 'human-hsp90-ligand-docking';
@@ -2071,6 +2109,7 @@
         updateInput();
       }
     });
+    arrangeMethods();
     selected = hashId();
     if (!selected) openUploadWorkflow();
     updateInput();

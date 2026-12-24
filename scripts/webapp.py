@@ -20,7 +20,7 @@ if __package__:
     from .differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from .expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from .figure_export import FONT_DIR, FONT_FILES
-    from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+    from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES, methods
     from .plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from .gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
     from .geo_import import WORKFLOW_ID as GEO_ID
@@ -35,7 +35,7 @@ else:
     from differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
     from figure_export import FONT_DIR, FONT_FILES
-    from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
+    from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES, methods
     from plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
     from geo_import import WORKFLOW_ID as GEO_ID
@@ -279,6 +279,9 @@ class Handler(BaseHTTPRequestHandler):
         html = self.server.template.replace("__BIOAGENT_CSRF__", self.server.csrf_token)
         html = html.replace("__BIOAGENT_CSP_NONCE__", nonce)
         html = html.replace("__BIOAGENT_COMPUTE_HOST__", "true" if self.server.compute_host else "false")
+        catalog = {"roles": methods.ROLES, "entries": {k: methods.guidance(k) for k in methods.METHODS}}
+        # Only versioned server metadata is substituted, never user input.
+        html = html.replace("__BIOAGENT_METHODS__", json.dumps(catalog, ensure_ascii=False).replace("<", "\\u003c"))
         self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", nonce=nonce)
 
     def _read_json(self, limit: int = MAX_REQUEST_BYTES) -> dict:
