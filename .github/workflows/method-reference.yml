@@ -1,0 +1,42 @@
+name: Independent method checks
+on:
+  push:
+    paths:
+      - 'scripts/methods.py'
+      - 'scripts/differential.py'
+      - 'scripts/pseudobulk.py'
+      - 'scripts/jobs.py'
+      - 'scripts/mcp_server.py'
+      - 'scripts/webapp.py'
+      - 'scripts/web_ui.html'
+      - 'tests/check_deseq2_reference.py'
+      - 'pyproject.toml'
+      - '.github/workflows/method-reference.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deseq2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install independent R implementation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends r-bioc-deseq2
+      - name: Compare effects, Wald tests and multiplicity correction
+        run: |
+          python -m pip install --only-binary=:all: ".[bulk]"
+          python tests/check_deseq2_reference.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deseq2-reference
+          path: ${{ runner.temp }}/deseq2-reference/
+          if-no-files-found: warn
