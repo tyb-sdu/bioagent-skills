@@ -10,12 +10,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import BLUE, ORANGE, REPORT_STYLE, save_figure
     from .expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import BLUE, ORANGE, REPORT_STYLE, save_figure
     from expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from public_source import write_record
     from table_input import delimited_rows
@@ -137,13 +137,22 @@ def _plot(directory, measured, example, points):
     histogram.yaxis.set_major_locator(MaxNLocator(integer=True))
     example_axis.set(title="Example matched gene", xlabel="RNA rank", ylabel="Protein rank")
     if measured:
-        histogram.hist([row[2] for row in measured], bins=np.linspace(-1, 1, 21), color="#417989", edgecolor="white")
-        histogram.axvline(RHO_THRESHOLD, color="#9d4a1f", linestyle="--", label="Co-variation cutoff")
+        histogram.hist([row[2] for row in measured], bins=np.linspace(-1, 1, 21), color=BLUE, edgecolor="white")
+        histogram.axvline(RHO_THRESHOLD, color=ORANGE, linestyle="--", label=f"Co-variation cutoff   ρ = {RHO_THRESHOLD:g}")
         histogram.legend(frameon=False, fontsize=8)
         gene, count, rho, *_ = example
         label = gene if len(gene) <= 32 else gene[:29] + "…"
-        example_axis.scatter([row[3] for row in points], [row[4] for row in points],
-                             s=41, alpha=.80, color="#226b7b", edgecolors="white", linewidth=.6)
+        from collections import Counter
+        pairs = Counter((row[3], row[4]) for row in points)
+        example_axis.plot([1, count], [1, count], color="#798b9f", linestyle="--", linewidth=1, zorder=1)
+        for repeated in sorted(set(pairs.values())):
+            positions = [point for point, n in pairs.items() if n == repeated]
+            example_axis.scatter(*zip(*positions), s=(52 if count < 60 else 22) * min(5, repeated),
+                                 alpha=.94 if count < 60 else .7, color=BLUE, edgecolors="white", linewidth=.7)
+            if repeated > 1 and count <= 40:
+                for x, y in positions:
+                    example_axis.annotate(f"×{repeated}", (x, y), xytext=(7, 0), textcoords="offset points",
+                                          va="center", color=BLUE, fontweight="semibold", fontsize=8)
         example_axis.set(xlim=(.4, count + .6), ylim=(.4, count + .6),
                          title=f"{label}   ρ = {rho:.2f}   n = {count}")
         example_axis.set_aspect("equal", adjustable="box")

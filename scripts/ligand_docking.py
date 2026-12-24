@@ -12,11 +12,11 @@ from subprocess import TimeoutExpired
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import BLUE, INK, REPORT_STYLE, save_figure
     from . import hsp90_case as hsp90
     from .public_source import write_record
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import BLUE, INK, REPORT_STYLE, save_figure
     import hsp90_case as hsp90
     from public_source import write_record
 
@@ -199,14 +199,31 @@ def _report(directory, scores, input_contacts, top_contacts):
     from matplotlib.figure import Figure
 
     rank = list(range(1, len(scores) + 1))
-    fig = Figure(figsize=(7.3, 3.9), layout="constrained")
+    fig = Figure(figsize=(7.2, 3.6), layout="constrained")
     FigureCanvasAgg(fig)
-    axis = fig.subplots()
+    axis, contacts = fig.subplots(1, 2, width_ratios=(1, 1.1))
     if len(rank) > 1:
-        axis.scatter(rank[1:], scores[1:], color="#657c90", s=28)
-    axis.scatter(rank[0], scores[0], color="#14618c", s=44, marker="D")
+        axis.scatter(rank[1:], scores[1:], color="#526882", s=32)
+    axis.scatter(rank[0], scores[0], color=BLUE, s=54, marker="D")
     axis.set(xticks=rank, xlabel="Pose rank", ylabel="Vina score (kcal/mol)", title="Human Hsp90α · predicted poses")
-    axis.grid(alpha=.18)
+    axis.margins(.13)
+    axis.grid(axis="y")
+    contacts.set_title("Rank 1 · nearest contacts")
+    subset = top_contacts[:10]
+    if subset:
+        labels = [f"{chain}  {residue}{number}" for chain, number, residue, *_ in subset]
+        for i, row in enumerate(subset):
+            distance = row[5]
+            contacts.hlines(i, 0, distance, color="#92b5ce", linewidth=1.6)
+            contacts.scatter(distance, i, color=BLUE, s=24, zorder=3)
+            contacts.annotate(f"{distance:.2f}", (distance, i), xytext=(6, 0), textcoords="offset points",
+                              fontsize=7, color=INK, va="center")
+        contacts.set(yticks=range(len(subset)), yticklabels=labels, ylim=(len(subset) - .5, -.5),
+                     xlim=(0, 1.22 * hsp90.CONTACT_CUTOFF), xlabel="Minimum heavy-atom distance (Å)")
+        contacts.tick_params(axis="y", length=0)
+    else:
+        contacts.text(.5, .5, "No contacts within the cutoff", ha="center", va="center", transform=contacts.transAxes)
+        contacts.set_axis_off()
     save_figure(fig, directory / "plot.png")
 
     image = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")

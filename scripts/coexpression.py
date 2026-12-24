@@ -11,13 +11,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import BLUE, ORANGE, REPORT_STYLE, save_figure
     from . import expression_matrix as matrix
     from .plots import require_analysis_dependencies as require_plot_dependencies
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import BLUE, ORANGE, REPORT_STYLE, save_figure
     import expression_matrix as matrix
     from plots import require_analysis_dependencies as require_plot_dependencies
     from public_source import write_record
@@ -128,16 +128,27 @@ def _plot(directory, target_gene, valid):
     figure = Figure(figsize=(11.5, 4.8), layout="constrained")
     FigureCanvasAgg(figure)
     distribution, top = figure.subplots(1, 2)
-    positive, negative = "#246b86", "#ac5539"
+    positive, negative = BLUE, ORANGE
     distribution.set(title="Distribution across genes", xlabel="Spearman ρ", ylabel="Genes", xlim=(-1.02, 1.02))
     distribution.yaxis.set_major_locator(MaxNLocator(integer=True))
     top.set(title="Strongest correlations", xlabel="Spearman ρ", xlim=(-1.08, 1.08))
     if valid:
-        distribution.hist([row[2] for row in valid], bins=20, range=(-1, 1), color="#59768c", edgecolor="white")
+        _, edges, bars = distribution.hist([row[2] for row in valid], bins=20, range=(-1, 1), edgecolor="white")
+        for edge, bar in zip(edges, bars):
+            bar.set_facecolor(positive if edge >= 0 else negative)
         for cutoff in (-MIN_ABS_RHO, MIN_ABS_RHO):
             distribution.axvline(cutoff, color="#52616d", linewidth=1, linestyle="--")
         shown = valid[:8]
-        top.barh(range(len(shown)), [row[2] for row in shown], color=[positive if row[2] >= 0 else negative for row in shown])
+        for i, row in enumerate(shown):
+            rho = row[2]
+            color = positive if rho >= 0 else negative
+            top.hlines(i, 0, rho, color=color, linewidth=2.15)
+            top.scatter(rho, i, color=color, edgecolors="white", linewidths=.6, s=58, zorder=3)
+            top.text(-.07 if rho >= 0 else .07, i, f"{rho:+.2f}", ha="right" if rho >= 0 else "left",
+                     va="center", color=color, fontsize=8, fontweight="semibold")
+        top.set(ylim=(-.5, len(shown) - .5), xticks=[-1, -.5, 0, .5, 1])
+        top.spines["left"].set_visible(False)
+        top.tick_params(axis="y", length=0)
         labels = [gene if len(gene) <= 24 else f"{gene[:12]}…{gene[-9:]}" for gene, *_ in shown]
         top.set_yticks(range(len(shown)), labels)
         top.invert_yaxis()

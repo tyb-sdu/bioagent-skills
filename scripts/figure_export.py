@@ -12,7 +12,7 @@ INK = "#142239"
 BLUE = "#1453a1"
 ORANGE = "#cc401f"
 CATEGORIES = (BLUE, ORANGE, "#007761", "#734aa4", "#a96900", "#ae3876",
-              "#0086a6", "#5d712e", "#854433", "#516182")
+              "#0086a6", "#5d712e", "#854433", "#516182", "#ad4b9a", "#397d83")
 
 
 FONT_DIR = Path(__file__).with_name("fonts")
@@ -194,7 +194,9 @@ def volcano(figure, points, title, alpha, empty="No estimable effects"):
             effects.hlines(i, lo, hi, color=color, linewidth=1.55, zorder=2)
             effects.vlines([lo, hi], i - .09, i + .09, color=color, linewidth=.95, zorder=2)
         bound = max(bound, abs(effect), abs(lo or 0), abs(hi or 0))
-        effects.scatter(effect, i, color=color, marker=shape, s=45, edgecolors="white",
+        effects.text(1.025, i, f"{effect:+.2f}", color=color, va="center",
+                     transform=effects.get_yaxis_transform(), fontsize=7, fontweight="semibold")
+        effects.scatter(effect, i, color=color, marker=shape, s=30 if has_ci else 45, edgecolors="white",
                         linewidths=.55, zorder=3)
     bound = (bound or 1) * 1.13
     effects.axvline(0, color=INK, linewidth=.8, zorder=1)
@@ -202,11 +204,11 @@ def volcano(figure, points, title, alpha, empty="No estimable effects"):
                 xlim=(-bound, bound), title="Features ranked by adjusted P",
                 xlabel="Log₂ fold change" + (" (95% CI)" if has_ci else ""))
     effects.xaxis.set_major_locator(MaxNLocator(nbins=5))
-    effects.spines["left"].set_visible(False)
+    effects.spines[["left", "right", "top"]].set_visible(False)
     effects.tick_params(axis="y", length=0)
     for label in effects.get_yticklabels():
         label.set_parse_math(False)
-    effects.text(.5, -.215, f"BH threshold   ·   adjusted P ≤ {alpha:g}",
+    effects.text(.5, -.23, f"BH threshold   ·   adjusted P ≤ {alpha:g}",
                  transform=effects.transAxes, ha="center", va="top", fontsize=7, color=INK)
 
 

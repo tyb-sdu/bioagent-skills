@@ -213,7 +213,7 @@ def _plot(directory, values, sample_rows, correlation, coordinates, variance):
     ticks = np.arange(1, n + 1)
     labels = [f"S{i}" for i in ticks]
     groups = sorted({row[1] for row in sample_rows})
-    palette = dict(zip(groups, (*CATEGORIES, "#b4458f", "#397d83")))
+    palette = dict(zip(groups, CATEGORIES))
     colors = [palette[row[1]] for row in sample_rows]
     shapes = ("o", "s", "^", "D", "v", "P", "X", "h", "<", ">", "p", "*")
     markers = dict(zip(groups, shapes))
@@ -248,8 +248,12 @@ def _plot(directory, values, sample_rows, correlation, coordinates, variance):
         axis.set(xticks=ticks[::step], xticklabels=labels[::step])
         axis.tick_params(axis="x", labelrotation=55 if n > 9 else 0)
         axis.grid(axis="y")
-    heat = similarity.imshow(np.ma.masked_invalid(correlation), vmin=-1, vmax=1, interpolation="nearest",
-                             cmap=colormaps["RdBu_r"].with_extremes(bad="#e2e5e7"))
+    valid_r = correlation[np.isfinite(correlation)]
+    positive = valid_r.size > 0 and valid_r.min() > .5
+    floor = min(.9, math.floor(10 * valid_r.min()) / 10) if positive else -1
+    cmap = colormaps["Blues" if positive else "RdBu_r"].with_extremes(bad="#e2e5e7")
+    heat = similarity.imshow(np.ma.masked_invalid(correlation), vmin=floor, vmax=1, interpolation="nearest",
+                             cmap=cmap)
     similarity.set(title="Pairwise Pearson correlation", xticks=range(0, n, step), xticklabels=labels[::step],
                    yticks=range(0, n, step), yticklabels=labels[::step])
     similarity.tick_params(axis="both", length=0)
@@ -257,13 +261,16 @@ def _plot(directory, values, sample_rows, correlation, coordinates, variance):
     if n <= 8:
         for i, j in np.ndindex((n, n)):
             r = correlation[i, j]
-            similarity.text(j, i, f"{r:.2f}" if np.isfinite(r) else "NA", ha="center", va="center",
-                            color="white" if abs(r) > .65 else INK, fontsize=7 if n <= 6 else 6)
+            red, green, blue, _ = cmap(heat.norm(r))
+            dark = .213 * red + .715 * green + .072 * blue < .50
+            digits = 3 if positive and n <= 6 else 2
+            similarity.text(j, i, f"{r:.{digits}f}" if np.isfinite(r) else "NA", ha="center", va="center",
+                            color="white" if dark else INK, fontsize=7 if n <= 6 else 6)
         similarity.set_xticks(np.arange(.5, n - 1), minor=True)
         similarity.set_yticks(np.arange(.5, n - 1), minor=True)
         similarity.tick_params(which="minor", length=0)
         similarity.grid(which="minor", color="white", linewidth=.8)
-    bar = figure.colorbar(heat, ax=similarity, label="Pearson r", shrink=.84, pad=.05, ticks=[-1, -.5, 0, .5, 1])
+    bar = figure.colorbar(heat, ax=similarity, label="Pearson r", shrink=.84, pad=.05, ticks=np.linspace(floor, 1, 6 if positive else 5))
     bar.outline.set_visible(False)
     bar.ax.tick_params(labelsize=7, length=2)
     pca.set_title("PCA of complete proteins")

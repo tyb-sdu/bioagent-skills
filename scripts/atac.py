@@ -14,11 +14,11 @@ from statistics import median
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import CATEGORIES, REPORT_STYLE, save_figure
     from .expression import require_analysis_dependencies
     from .public_source import write_record
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import CATEGORIES, REPORT_STYLE, save_figure
     from expression import require_analysis_dependencies
     from public_source import write_record
 
@@ -38,7 +38,7 @@ STANDARD = ("barcode", "sample_id", "total_fragments", "frip", "tss_enrichment")
 CELLRANGER = ("barcode", "passed_filters", "peak_region_fragments", "is_cell_barcode")
 THRESHOLDS = ("min_fragments", "min_frip", "min_tss")
 METRICS = STANDARD[2:]
-STATUS_COLORS = {"pass": "#247c79", "fail": "#a6523a", "unavailable": "#d4a04c", "unfiltered": "#758594"}
+STATUS_COLORS = {"pass": "#006f67", "fail": "#bf401d", "unavailable": "#d2941b", "unfiltered": "#58677e"}
 STATUS_LABELS = {"pass": "通过", "fail": "低于阈值", "unavailable": "指标缺失", "unfiltered": "未筛查"}
 METHOD = "按样本汇总高质量片段数、FRiP 和可用的 TSS 富集。启用阈值时逐细胞记录失败和缺失指标。"
 LIMITS = "输入为上游的逐细胞质控表。Cell Ranger ATAC 模式仅汇总已判为细胞的条形码，TSS 富集来自标准表。"
@@ -225,7 +225,7 @@ def _csv(path, fields, rows):
 
 def _plot(directory, cells, samples, thresholds):
     import numpy as np
-    from matplotlib import colormaps
+    shapes = ("o", "s", "^", "D", "v", "P", "X", "h", "<", ">", "p", "*")
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import PercentFormatter
@@ -248,9 +248,12 @@ def _plot(directory, cells, samples, thresholds):
             selected = np.asarray(points)
             if len(selected) > MAX_POINTS:
                 selected = selected[rng.choice(len(selected), MAX_POINTS, replace=False)]
-            axis.scatter(*selected.T, color=colormaps["tab20"](index), label=plot_id, s=10, alpha=.43, linewidths=0)
+            sparse = len(cells) <= 150
+            axis.scatter(*selected.T, color=CATEGORIES[index], label=plot_id, marker=shapes[index],
+                         s=42 if sparse else 10, alpha=.94 if sparse else .52, linewidths=.55 if sparse else 0,
+                         edgecolors="white", zorder=3)
         axis.set(title=f"{label} vs fragment depth", xlabel="High-quality fragments", ylabel=label,
-                 xscale="symlog", xlim=(0, None))
+                 xscale="symlog")
         # A mathtext exponent at column width can shrink below 5 pt.
         axis.xaxis.set_major_formatter(lambda value, _: f"{value:g}")
         handles, legend = axis.get_legend_handles_labels()
@@ -271,7 +274,13 @@ def _plot(directory, cells, samples, thresholds):
     for column, (status, color) in enumerate(STATUS_COLORS.items(), 8):
         share = np.asarray([row[column] / row[2] for row in samples])
         if share.any():
-            outcome.bar(x, share, bottom=bottom, color=color, label=status.capitalize())
+            outcome.bar(x, share, bottom=bottom, color=color, label=status.capitalize(),
+                        width=.65, edgecolor="white", linewidth=.55)
+            for pos, offset, fraction in zip(x, bottom, share):
+                if fraction >= .15:
+                    outcome.text(pos, offset + fraction / 2, f"{fraction:.0%}", ha="center", va="center",
+                                 color="#142239" if status == "unavailable" else "white",
+                                 fontsize=8, fontweight="semibold")
             bottom += share
     outcome.set(title="Per-library screening status", ylabel="Fraction of cells", xticks=x,
                 xticklabels=[row[1] for row in samples], ylim=(0, 1.04))

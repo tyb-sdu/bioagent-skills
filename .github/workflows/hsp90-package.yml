@@ -46,11 +46,33 @@ jobs:
           jq -e '.status == "passed" and .mode == "full" and .poses > 0' "${RUNNER_TEMP}/hsp90-deployment/full.json"
       - name: Install the browser and MCP test harness
         run: |
-          python -m pip install --only-binary=:all: mcp==2.3.0 playwright==1.60.0
+          python -m pip install --only-binary=:all: mcp==2.3.0 playwright==1.60.0 "pymupdf>=1.25,<2"
       - name: Verify public 2XHT contacts, redocking, downloads and browser and MCP access
         run: python tests/check_hsp90_package.py
       - name: Verify uploaded structures, browser and MCP execution, and predicted pose downloads
         run: python tests/check_ligand_docking_package.py
+      - name: Check and preview both PDF plates
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+          import pymupdf
+
+          for name, term in (("hsp90-package", "RMSD"), ("hsp90-upload", "nearest contacts")):
+              directory = Path(os.environ["RUNNER_TEMP"]) / name
+              with ZipFile(directory / "figures.zip") as bundle:
+                  assert term.encode() in bundle.read("plot.svg")
+                  data = bundle.read("plot.pdf")
+              with pymupdf.open(stream=data, filetype="pdf") as doc:
+                  page = doc[0]
+                  assert abs(page.rect.width * 25.4 / 72 - 183) < .1
+                  assert not any("Type3" in font for font in page.get_fonts())
+                  for word in page.get_text("words"):
+                      assert pymupdf.Rect(word[:4]) in page.rect + (-2, -2, 2, 2), word
+                  page.get_pixmap(dpi=145).save(directory / "preview.png")
+                  (directory / "plot.pdf").write_bytes(data)
+          PY
       - name: Package the tested source
         run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.67.0.tar.gz" HEAD
       - uses: actions/upload-artifact@v4

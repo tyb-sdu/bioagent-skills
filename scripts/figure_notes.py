@@ -19,7 +19,7 @@ NOTES = {
     "geo-study-report": "The study record distinguishes descriptive comparisons of submitted values from inference on raw counts. A sample median is calculated over observed features.",
     "human-singlecell-qc": "QC metrics describe individual cells. Distances in the two-dimensional embedding should not be interpreted as absolute expression differences.",
     "human-spatial-qc": "Spot locations use the supplied coordinates. Scales for each QC metric are shared across sections of this run.",
-    "human-proteomics-qc": "Detection coverage and observed protein intensity describe different properties. Missing intensities are not measurements of zero abundance.",
+    "human-proteomics-qc": "Detection coverage and observed protein intensity describe different properties. Missing intensities are not measurements of zero abundance. Correlations use shared observations. An entirely positive matrix above 0.5 uses a restricted sequential scale. Inspect the color bar before comparing figures.",
     "metabolomics-peak-qc": "Detection rates refer to measured features. Compare injection-order patterns within the same analytical batch.",
     "human-methylation-qc": "Coverage and the distribution of observed beta values describe different aspects of sample quality. Detection statistics depend on availability of detection data.",
     "bulk-splicing-qc": "Event coverage describes the fraction with observations. Compare inclusion values only where sufficient events were observed.",
@@ -34,7 +34,7 @@ NOTES = {
     "human-peak-annotation": "Annotation classes and distance to the nearest transcription start site describe genomic position. Proximity does not establish regulatory function.",
     "metabolomics-peak-differential": "Volcano points are tested features. The ranked panel shows up to eight by adjusted P, breaking ties by absolute effect and identifier. Intervals are nominal 95% CIs without selection adjustment. The heatmap displays a selected subset and is not an independent validation. A feature is not necessarily an identified metabolite.",
     "microbiome-community-overview": "Composition bars show group means. Diversity points represent samples and horizontal lines mark medians. Ordination describes between-sample dissimilarity.",
-    "transcriptome-proteome-overview": "Each correlation compares RNA and protein ranks across matched samples for one gene. The illustrated pair is an example from the same data.",
+    "transcriptome-proteome-overview": "Each correlation compares RNA and protein ranks across matched samples for one gene. The illustrated pair is an example from the same data. The diagonal indicates equal ranks. Marker areas increase with identical paired ranks, up to five observations.",
     "survival-overview": "Kaplan–Meier estimates use the supplied follow-up units. At risk, cumulative events and cumulative censoring refer to the instant before each time. With two groups, shading shows pointwise 95% log-log intervals (Greenwood variance) where survival is between zero and one.",
     "genomic-interval-overlap": "Interval fractions use each input set as its own denominator. Covered bases count the union within each set.",
     "human-gwas-overview": "The Manhattan plot locates association signals. The quantile plot compares observed and expected P values. Correlated markers may represent one locus.",
@@ -51,8 +51,8 @@ NOTES = {
     "bulk-atac-narrow-peaks": "Fragment length is measured in base pairs. FRiP is the fraction of eligible fragments overlapping peaks.",
     "bulk-atac-consensus": "Each fraction refers to the fragments of one sample that overlap the shared consensus set.",
     "bulk-atac-differential": "Each point represents a tested consensus interval. Positive effects indicate higher accessibility in the comparison group. The ranked panel shows up to eight by adjusted P, breaking ties by absolute effect and identifier.",
-    "hsp90-structure-case": "Each point represents one predicted pose. RMSD is measured against the 2XHT ligand in the crystal frame. The highest-ranked pose and the closest pose can differ.",
-    "human-hsp90-ligand-docking": "Rank and score refer to predicted poses of the same input ligand. The docking score is not an experimental binding affinity.",
+    "hsp90-structure-case": "Each row represents one predicted pose. RMSD is measured against the 2XHT ligand in the crystal frame. The highest-ranked pose and the closest pose can differ.",
+    "human-hsp90-ligand-docking": "Rank and score refer to predicted poses of the same input ligand. The second panel shows up to ten residues by increasing minimum distance to the first pose. Proximity does not establish a bond. A docking score does not measure experimental affinity.",
 }
 
 

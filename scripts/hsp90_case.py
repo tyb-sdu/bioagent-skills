@@ -14,10 +14,10 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import BLUE, INK, ORANGE, REPORT_STYLE, save_figure
     from .public_source import write_record
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import BLUE, INK, ORANGE, REPORT_STYLE, save_figure
     from public_source import write_record
 
 
@@ -207,26 +207,39 @@ def _write_tsv(path, header, rows):
 def _plot(path, rows):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import MaxNLocator
 
-    figure = Figure(figsize=(7.3, 3.9), layout="constrained")
+    figure = Figure(figsize=(7.2, 2.2 + .24 * len(rows)), layout="constrained")
     FigureCanvasAgg(figure)
-    axis = figure.subplots()
+    scores, distances = figure.subplots(1, 2, sharey=True)
     closest = min(rows, key=lambda row: row[2])[0]
-    others = [(rmsd, score) for rank, score, rmsd in rows if rank not in (1, closest)]
-    if others:
-        axis.scatter(*zip(*others), color="#8294a4", s=27, label="Other poses")
     for rank, score, rmsd in rows:
-        if rank == 1:
-            label = "Rank 1 (lowest RMSD)" if closest == 1 else "Rank 1"
-            axis.scatter(rmsd, score, color="#14618c", s=46, marker="D", label=label)
-        elif rank == closest:
-            axis.scatter(rmsd, score, color="#b34b0f", s=52, marker="^", label=f"Lowest RMSD (rank {rank})")
-    axis.axvline(RMSD_THRESHOLD, color="#52606c", linestyle="--", linewidth=.8,
-                 label=f"{RMSD_THRESHOLD:.1f} Å reference", zorder=0)
-    axis.set(xlabel="Crystal-frame heavy-atom RMSD (Å)", ylabel="Vina score (kcal/mol)",
-             title="Human Hsp90α · 2XHT · C0Y redocking")
-    axis.set_xlim(left=0)
-    axis.legend(loc="upper center", bbox_to_anchor=(.5, -.18), frameon=False, ncols=4, fontsize=8)
+        color, marker = ((BLUE, "D") if rank == 1 else (ORANGE, "^") if rank == closest else ("#526882", "o"))
+        for axis, value in ((scores, score), (distances, rmsd)):
+            if rank % 2:
+                axis.axhspan(rank - .5, rank + .5, color="#eef2f7", linewidth=0, zorder=0)
+            axis.scatter(value, rank, color=color, marker=marker, edgecolors="white",
+                         linewidths=.65, s=53 if rank in (1, closest) else 29, zorder=3)
+            axis.text(1.02, rank, f"{value:.2f}", color=color, va="center", ha="left",
+                      fontweight="semibold", fontsize=7, transform=axis.get_yaxis_transform())
+    scores.set(yticks=[row[0] for row in rows], ylim=(len(rows) + .5, .5), ylabel="Pose rank",
+               xlabel="Vina score (kcal/mol)", title="2XHT redocking score")
+    scores.margins(x=.10)
+    distances.set(title="Deviation from the crystal pose", xlabel="Heavy-atom RMSD (Å)",
+                  xlim=(-.03, max(RMSD_THRESHOLD, max(row[2] for row in rows)) * 1.09))
+    for axis in (scores, distances):
+        axis.spines[["top", "left", "right"]].set_visible(False)
+        axis.tick_params(axis="y", length=0)
+        axis.xaxis.set_major_locator(MaxNLocator(nbins=5))
+    reference = distances.axvline(RMSD_THRESHOLD, color=INK, linestyle="--", linewidth=.9,
+                                  label=f"{RMSD_THRESHOLD:.1f} Å reference", zorder=1)
+    def key(color, marker, label):
+        return Line2D([], [], linestyle="none", color=color, marker=marker, markersize=5, label=label)
+    first = key(BLUE, "D", "Rank 1 (lowest RMSD)" if closest == 1 else "Rank 1")
+    keys = [first] if closest == 1 else [first, key(ORANGE, "^", "Lowest RMSD")]
+    scores.legend(handles=keys, loc="upper center", bbox_to_anchor=(.5, -.22), ncols=2, frameon=False)
+    distances.legend(handles=[reference], loc="upper center", bbox_to_anchor=(.5, -.22), frameon=False)
     save_figure(figure, path)
 
 
