@@ -18,9 +18,9 @@ import warnings
 
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
 
 
 WORKFLOW_ID = "scientific-table-plot"
@@ -318,7 +318,7 @@ def run_analysis(directory: Path, mode: str, progress: Callable[[int, str], None
     chart = CHARTS[spec["chart"]]
     report = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title>
 <style>body{{font:16px/1.6 system-ui;color:#172737;max-width:720px;margin:36px auto;padding:0 18px}}
-img{{display:block;width:100%;height:auto}}figcaption{{color:#425366}}figure{{margin:24px 0}}</style>
+img{{display:block;width:100%;height:auto}}figcaption{{color:#425366}}figure{{margin:24px 0}}{REPORT_STYLE}</style>
 <h1>{escape(spec['title'] or chart)}</h1><p>数据来源：{'内置合成示例' if mode == 'demo' else '上传表格'}。</p>
 <figure><img src="data:image/png;base64,{preview}" alt="{chart}"><figcaption>{chart} · {data.plotted} 条观测 ·
 {len(data.groups)} 组 · 跳过 {data.skipped} 行缺失</figcaption></figure>

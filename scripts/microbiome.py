@@ -11,11 +11,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from public_source import write_record
     from table_input import delimited_rows
 
@@ -321,7 +321,7 @@ def _report(directory, record, alpha):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1060px;padding:0 16px;color:#192e3a}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.32rem .7rem;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.32rem .7rem;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{summary["samples"]} 个样本、{summary["groups"]} 组。
 输入的 {summary["taxa"]} 个物种中有 {summary["observed_taxa"]} 个至少在一个样本有观测。</p>
 <img alt="相对丰度组成、Bray–Curtis PCoA、观测物种数和 Shannon 指数" src="data:image/png;base64,{chart}">

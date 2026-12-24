@@ -12,13 +12,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import singlecell
     from .gene_annotation import SYMBOL
     from .public_source import write_record
     from .singlecell_input import SingleCellError, read_h5ad
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import singlecell
     from gene_annotation import SYMBOL
     from public_source import write_record
@@ -269,7 +269,7 @@ def _report(directory, record, clusters, type_ids):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1000px;padding:0 16px;color:#18313e}}
-img{{width:100%;height:auto}}th,td{{text-align:left;padding:.4rem .55rem;border-bottom:1px solid #d4dbe1}}table{{border-collapse:collapse}}</style>
+img{{width:100%;height:auto}}th,td{{text-align:left;padding:.4rem .55rem;border-bottom:1px solid #d4dbe1}}table{{border-collapse:collapse}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{counts["samples"]} 个样本，共 {counts["cells"]} 个细胞。质控后保留 {counts["retained"]} 个，
 得到 {counts["clusters"]} 个群，其中 {counts["annotated_clusters"]} 个群有候选类型。{note}</p>
 <p>Leiden 分辨率 {record["settings"]["resolution"]:g}。{PANEL_LABELS[record["settings"]["panel"]]}。</p>

@@ -9,10 +9,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import REPORT_STYLE
     from . import differential, intensity_statistics, proteomics
     from .expression import ExpressionError
     from .public_source import write_record
 else:
+    from figure_export import REPORT_STYLE
     import differential
     import intensity_statistics
     import proteomics
@@ -126,7 +128,7 @@ def _report(directory, record):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:860px;padding:0 16px;color:#192e3a}}
-img{{width:100%;height:auto}}</style>
+img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{escape(contrast["comparison"])}（{contrast["n_comparison"]} 个样本）相对
 {escape(contrast["reference"])}（{contrast["n_reference"]} 个样本）。{METHODS[contrast["model"]]}。</p>
 <p>{summary["proteins"]} 个蛋白中检验了 {summary["tested"]} 个。

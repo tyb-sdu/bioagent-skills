@@ -7,11 +7,11 @@ import re
 import socket
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import differential, expression, fastq_qc, rna_counts
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import differential
     import expression
     import fastq_qc
@@ -175,7 +175,7 @@ def _render(directory, samples, totals, detected, genes):
         writer.writerows(zip(samples, totals, detected, strict=True))
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
-<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}</style>
+<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>矩阵包含 {len(samples)} 个样本和 {genes:,} 个基因，其中 {sum(total == 0 for total in totals)} 个样本的总计数为零。</p>
 <p>计数沿用原始整数，保留零计数基因。图显示前 {shown} 个样本的总计数，样本表包含全部样本。</p>

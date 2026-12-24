@@ -16,9 +16,9 @@ from typing import Callable
 
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
 
 
 WORKFLOW_ID = "expression-matrix-qc"
@@ -191,7 +191,7 @@ def _write_report(job_dir: Path, rows: list[tuple], summary: dict, mode: str) ->
 <title>表达计数矩阵质控报告</title><style>
 body {{font: 16px/1.65 system-ui, sans-serif; max-width: 58rem; margin: 2rem auto; padding: 0 1rem; color: #17313a;}}
 img {{max-width: 100%; height: auto;}} table {{border-collapse: collapse;}} td, th {{padding: .4rem .65rem; border-bottom: 1px solid #d6dfe1;}}
-</style><main><h1>表达计数矩阵质控报告</h1>
+{REPORT_STYLE}</style><main><h1>表达计数矩阵质控报告</h1>
 <p>{title} · {summary['samples']} 个样本 · {summary['features']} 个特征 · {summary['zero_depth_samples']} 个零计数样本</p>
 <img src="data:image/png;base64,{png}" alt="每个样本的总计数与样本间 Pearson 相关性热图">
 <p>热图的灰色格表示相关系数不可定义。图中的 S 编号与下表对应。完整相关矩阵可在 similarity.csv 查看。</p>

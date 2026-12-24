@@ -14,12 +14,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .bed_input import bed_records
     from .plots import require_analysis_dependencies
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from bed_input import bed_records
     from plots import require_analysis_dependencies
     from public_source import write_record
@@ -236,7 +236,7 @@ def _report(directory, summary):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:970px;padding:0 16px;color:#193442}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.35rem .65rem;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.35rem .65rem;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>两组共有 {summary["shared_bp"]:,} bp，并集覆盖 {summary["union_bp"]:,} bp，Jaccard = {summary["jaccard"]:.6g}。</p>
 <table><thead><tr><th>区间组</th><th>输入区间</th><th>与另一组相交</th><th>去重覆盖（bp）</th></tr></thead>

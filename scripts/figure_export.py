@@ -1,5 +1,6 @@
 """Shared print layout and self-contained artwork for a single job directory."""
 
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -10,6 +11,66 @@ PAPER_DPI = 450
 INK = "#253342"
 BLUE = "#14618c"
 ORANGE = "#b34b0f"
+
+
+FONT_DIR = Path(__file__).with_name("fonts")
+FONT_FILES = ("SourceSans3-Regular.ttf", "SourceSans3-Semibold.ttf")
+REPORT_STYLE = """
+body{font-family:"Source Sans 3","Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+     font-size:16px;line-height:1.68;font-variant-numeric:tabular-nums;color:#253342}
+h1,h2,h3,th{font-weight:600;color:#172f42;line-height:1.32}
+h1{font-size:1.55rem;letter-spacing:-.015em;margin:0 0 .85rem}
+h2{font-size:1.15rem;margin:1.8rem 0 .6rem;padding-top:.8rem;border-top:1px solid #d5dfe5}
+h3{font-size:1.03rem;margin-bottom:.4rem}
+table{border-collapse:collapse;font-size:.94rem}th,td{padding:.42rem .65rem;border-bottom:1px solid #e0e6ea}
+th{background:#f1f5f7}img{max-width:100%;height:auto}a{color:#14618c;text-underline-offset:.16em}
+@media print{body{font-size:10pt}tr,img,figure{break-inside:avoid}h1,h2,h3{break-after:avoid}}
+"""
+
+
+@lru_cache(maxsize=1)
+def _typefaces():
+    from matplotlib import font_manager
+
+    families = []
+    for filename in FONT_FILES:
+        path = FONT_DIR / filename
+        font_manager.fontManager.addfont(path)
+        families.append(font_manager.FontProperties(fname=path).get_name())
+    return families
+
+
+def _typography(figure, slides):
+    from matplotlib.text import Text
+
+    regular, semibold = _typefaces()
+    for axis in figure.axes:
+        title = axis.get_title()
+        if title and not axis.get_title(loc="left"):
+            axis.set_title("")
+            axis.set_title(title, loc="left", pad=7, linespacing=1.25)
+        for loc in ("left", "center", "right"):
+            title = axis.get_title(loc=loc)
+            if title:
+                axis.set_title(title, loc=loc, fontsize=16 if slides else 8, fontweight=600,
+                               color="#152f43", pad=7, linespacing=1.25)
+        if not slides:
+            for label in (axis.xaxis.label, axis.yaxis.label):
+                label.set_fontsize(7.5)
+            legend = axis.get_legend()
+            if legend is not None:
+                for label in legend.get_texts():
+                    label.set_fontsize(6.75)
+    for label in figure.texts:
+        if label.get_fontweight() in ("bold", "semibold") or label.get_fontsize() >= 8:
+            label.set_fontweight(600)
+    for text in figure.findobj(Text):
+        weight = text.get_fontweight()
+        strong = weight in ("bold", "semibold", "demibold", "heavy") or isinstance(weight, int) and weight >= 600
+        text.set_fontfamily(list(dict.fromkeys([semibold if strong else regular, *text.get_fontfamily(), "DejaVu Sans"])))
+        text.set_fontweight(600 if strong else 400)
+        if isinstance(text.get_color(), str) and text.get_color() in ("black", "k", "#000000"):
+            text.set_color(INK)
 
 
 def _paper(figure):
@@ -30,7 +91,7 @@ def _paper(figure):
             spine.set_linewidth(.6)
             spine.set_edgecolor(INK)
         # Keep intentional tick lengths (e.g. zero in matrices and risk tables).
-        ax.tick_params(which="major", labelsize=6.5, width=.55, pad=2)
+        ax.tick_params(which="major", labelsize=7, width=.55, pad=2, labelcolor="#364b5a")
         ax.set_axisbelow(True)
         for grid in ax.get_xgridlines() + ax.get_ygridlines():
             grid.set_linewidth(.4)
@@ -48,16 +109,8 @@ def _paper(figure):
                     points.set_rasterized(True)
     for text in figure.findobj(Text):
         size = text.get_fontsize()
-        # Tick labels may be regenerated at draw time. Keep their nominal 6.5 pt size.
-        if size != 6.5:
-            text.set_fontsize(max(5.5, min(8, size * min(1, scale ** .5))))
-        if isinstance(text.get_color(), str) and text.get_color() in ("black", "k", "#000000"):
-            text.set_color(INK)
-    for ax in figure.axes:
-        ax.title.set_fontsize(8)
-        ax.title.set_fontweight("medium")
-        for label in (ax.xaxis.label, ax.yaxis.label):
-            label.set_fontsize(7.25)
+        if size != 7:
+            text.set_fontsize(max(6, min(8, size * min(1, scale ** .5))))
 
 
 def _append(directory, files):
@@ -116,6 +169,7 @@ def save_figure(figure, png, svg=None, *, pdf=None, slides=False):
     png = Path(png)
     if not slides:
         _paper(figure)
+    _typography(figure, slides)
     dpi = 300 if slides or figure.get_figheight() > 10 else PAPER_DPI
     files = {}
     with rc_context({"pdf.fonttype": 42, "svg.fonttype": "none", "text.usetex": False,

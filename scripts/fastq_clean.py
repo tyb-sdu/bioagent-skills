@@ -14,11 +14,11 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import fastq_qc
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import fastq_qc
     from public_source import write_record
 
@@ -199,7 +199,7 @@ def _report(directory, comparisons, summary, settings):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.6 system-ui;margin:30px auto;max-width:960px;padding:0 16px;color:#193442}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.3rem .85rem;text-align:left;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.3rem .85rem;text-align:left;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>输入 {summary["input_units"]:,} 个{units}，保留 {summary["output_units"]:,} 个。
 过短过滤 {summary["too_short"]:,} 个，平均预期错误率过高过滤 {summary["high_error"]:,} 个。</p>

@@ -12,11 +12,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import expression
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import expression
     from public_source import write_record
 
@@ -265,7 +265,7 @@ def _report(directory, record, rows):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:980px;padding:0 16px;color:#192e3a}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35rem .65rem;text-align:left;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35rem .65rem;text-align:left;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{summary["samples"]} 个样本，{summary["proteins"]} 个蛋白条目。
 全部样本均有观测的蛋白有 {summary["complete_proteins"]} 个。总体缺失率 {summary["missing_fraction"]:.1%}。</p>
 <p>{SCALE[record["scale"]]}。强度分布和相关性基于观测值。Pearson 相关至少要求 3 个共同观测的蛋白及非恒定强度。

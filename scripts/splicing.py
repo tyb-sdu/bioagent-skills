@@ -13,11 +13,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .expression import require_analysis_dependencies
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from expression import require_analysis_dependencies
     from public_source import write_record
 
@@ -274,7 +274,7 @@ def _report(directory, record, sample_rows):
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:980px;padding:0 16px;color:#18313e}}
 img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35rem .45rem;border-bottom:1px solid #d4dbe1;text-align:left}}
-.scroll{{overflow-x:auto}}</style>
+.scroll{{overflow-x:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{summary["events"]} 个事件，{summary["samples"]} 个样本，{summary["usable_psi"]} 个可用 PSI 值。
 PSI 表示剪接事件的相对包含量，范围为 0 至 1。{coverage}</p>
 <img alt="按样本展示事件覆盖率、PSI 分布和两两 PSI 差异" src="data:image/png;base64,{chart}">

@@ -11,11 +11,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .public_source import write_record
     from .singlecell_input import COLUMN, MAX_GENES, MAX_UPLOAD_BYTES, SingleCellError, read_h5ad
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from public_source import write_record
     from singlecell_input import COLUMN, MAX_GENES, MAX_UPLOAD_BYTES, SingleCellError, read_h5ad
 
@@ -241,7 +241,7 @@ def _render_report(directory, record, samples):
         filter_text += f"线粒体比例上限 {settings['max_mt_percent']:g}%。"
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title>
 <style>body{{font:16px/1.6 system-ui;margin:30px auto;max-width:960px;padding:0 18px;color:#182535}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse;font-size:.9rem}}td,th{{padding:6px 10px;border-bottom:1px solid #ccd4dd;text-align:left}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse;font-size:.9rem}}td,th{{padding:6px 10px;border-bottom:1px solid #ccd4dd;text-align:left}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{totals['samples']} 个样本，{totals['cells']} 个细胞，{totals['genes']} 个基因。筛选后保留 {totals['retained']} 个细胞。</p>
 <p>{filter_text} {mt}</p><p>{notice}</p><img alt="按样本质控、保留与排除数量及 UMAP" src="data:image/png;base64,{figure}">
 <h2>按样本汇总</h2><p>中位数以筛选前的细胞计算。线粒体比例只在总计数大于零时计算。</p>

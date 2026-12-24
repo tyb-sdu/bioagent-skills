@@ -12,13 +12,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .bed_input import bed_records
     from .plots import require_analysis_dependencies
     from .public_source import SourceError, download, write_record
     from .table_input import decoded_lines
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from bed_input import bed_records
     from plots import require_analysis_dependencies
     from public_source import SourceError, download, write_record
@@ -254,7 +254,7 @@ def _report(directory, record):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:910px;padding:0 16px;color:#203849}}
-img{{width:100%;height:auto}}</style>
+img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>{summary["peaks"]:,} 个峰中有 {summary["annotated"]:,} 个获得注释。
 启动子 {summary["promoter"]:,} 个，基因体 {summary["gene_body"]:,} 个，基因间 {summary["intergenic"]:,} 个，

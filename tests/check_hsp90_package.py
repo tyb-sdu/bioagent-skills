@@ -42,6 +42,11 @@ def download(output, plan, token):
         expect(status).to_have_text(re.compile("已完成|失败|已取消"), timeout=150_000)
         assert status.inner_text() == "已完成", page.locator("#job-message").inner_text()
         expect(page.locator("#result-plot")).to_be_visible()
+        assert page.evaluate("""async () => {
+            const family = '"Source Sans 3"';
+            const weights = await Promise.all([400, 600].map(w => document.fonts.load(w + ' 16px ' + family)));
+            return weights.every(faces => faces.length > 0 && faces[0].status === 'loaded');
+        }""")
         for filename in ("report.html", "hsp90-case.zip", "run.json", "figures.zip"):
             link = page.locator(f'#result-links a[href$="/{filename}"]')
             expect(link).to_be_visible()

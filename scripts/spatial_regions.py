@@ -10,12 +10,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import merge_figure, save_figure
+    from .figure_export import REPORT_STYLE, merge_figure, save_figure
     from . import differential, pseudobulk, singlecell, spatial
     from .public_source import write_record
     from .singlecell_input import COLUMN, SAMPLE, SingleCellError, read_h5ad
 else:
-    from figure_export import merge_figure, save_figure
+    from figure_export import REPORT_STYLE, merge_figure, save_figure
     import differential
     import pseudobulk
     import singlecell
@@ -223,7 +223,7 @@ def _render(directory, records, result):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1020px;padding:0 16px;color:#18313e}}img{{width:100%}}
-table{{border-collapse:collapse}}td,th{{padding:.35rem .55rem;border-bottom:1px solid #d4dbe1;text-align:left}}</style>
+table{{border-collapse:collapse}}td,th{{padding:.35rem .55rem;border-bottom:1px solid #d4dbe1;text-align:left}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>比较区域 <strong>{escape(settings["comparison"])}</strong> 相对参考区域
 <strong>{escape(settings["reference"])}</strong>。{notice}。{explanation}</p>
 <p>共 {summary["sections"]} 张切片，{summary["paired_sections"]} 张切片的两个区域均达质控门槛。

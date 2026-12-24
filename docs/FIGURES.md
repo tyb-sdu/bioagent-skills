@@ -10,6 +10,10 @@ Download **图件包** from a completed web job, or follow `figure_package.url` 
 * Print figures target 183 mm width and 450 dpi. Tall pages above 10 inches and the separate slide preset use 300 dpi. SVG keeps labels as text. PDF embeds TrueType glyphs. Dense point clouds may use raster layers beneath vector axes and labels.
 * Check sample identity, missing data, contrast direction, replication and the units before interpreting an effect. The workflow-specific notes explain the denominator or reference. Inspect the actual labels at final reproduction size, especially for custom names and densely populated panels.
 
+## Typography
+
+The package includes the original regular and semibold [Adobe Source Sans 3](https://github.com/adobe-fonts/source-sans/tree/6ff242b93a9b863cbe55a27630e0d2d26bcc11de) fonts under the [SIL Open Font License 1.1](../scripts/fonts/LICENSE.md). The workbench serves them from the same host. PDF embeds glyphs and PNG preserves the rendered appearance. Install the supplied fonts on the editing machine for matching SVG typography. Standalone HTML uses installed system fonts when Source Sans 3 is unavailable. Chinese labels require CJK font coverage.
+
 ## Evidence behind the defaults
 
 The [Nature figure specifications](https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/) and [export guidance](https://research-figure-guide.nature.com/figures/building-and-exporting-figure-panels/) inform page width, text size and editable lettering. These are working defaults. A journal may require other dimensions, resolution or file types.

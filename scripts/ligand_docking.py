@@ -12,11 +12,11 @@ from subprocess import TimeoutExpired
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import hsp90_case as hsp90
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import hsp90_case as hsp90
     from public_source import write_record
 
@@ -217,7 +217,7 @@ def _report(directory, scores, input_contacts, top_contacts):
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
 <style>body{{font:16px/1.6 system-ui,sans-serif;max-width:800px;margin:32px auto;padding:0 16px;color:#193442}}
 img{{max-width:100%}}table{{border-collapse:collapse}}
-th,td{{border-bottom:1px solid #ccd4dd;padding:.35rem .8rem;text-align:left}}</style>
+th,td{{border-bottom:1px solid #ccd4dd;padding:.35rem .8rem;text-align:left}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>将公开 2XHT 的结合口袋映射到上传受体，使用刚性受体预测 {len(scores)} 个构象。</p>
 <h2>输入构象接触</h2><p>{input_text}</p>{_contact_table(input_contacts)}
 <h2>最高排名姿势接触</h2><p>{len(top_contacts)} 个残基与最高排名姿势有重原子接触。</p>{_contact_table(top_contacts)}

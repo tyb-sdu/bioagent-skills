@@ -11,12 +11,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .plots import require_analysis_dependencies
     from .public_source import write_record
     from .table_input import GZIP_MAGIC, decoded_lines
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from plots import require_analysis_dependencies
     from public_source import write_record
     from table_input import GZIP_MAGIC, decoded_lines
@@ -228,7 +228,7 @@ def _report(directory, summary):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:960px;padding:0 16px;color:#193442}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.3rem 1rem;text-align:left;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.3rem 1rem;text-align:left;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <table><tbody>{rows}</tbody></table>
 <img alt="读长分布与逐位置平均 Phred 质量" src="data:image/png;base64,{png}">

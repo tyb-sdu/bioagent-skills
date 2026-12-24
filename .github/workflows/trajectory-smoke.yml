@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'scripts/trajectory.py'
+      - 'scripts/fonts/**'
       - 'scripts/figure_export.py'
       - 'tests/check_print_figures.py'
       - 'scripts/figure_notes.py'

@@ -8,11 +8,11 @@ import socket
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import chip_peaks
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import chip_peaks
     from public_source import write_record
 
@@ -138,7 +138,7 @@ def _report(directory, lengths, summary, qvalue):
         writer.writerows(sorted(lengths.items()))
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
-<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}</style>
+<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <ul><li>候选峰 {summary["peaks"]:,}</li><li>通过过滤的去重片段 {total:,}</li>
 <li>与任一峰至少相交 1 bp 的片段 {within:,}</li><li>FRiP {summary["frip"]:.2%}</li>

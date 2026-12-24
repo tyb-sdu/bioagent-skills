@@ -9,12 +9,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import differential, intensity_statistics, metabolomics
     from .metabolomics import MetabolomicsError
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import differential
     import intensity_statistics
     import metabolomics
@@ -176,7 +176,7 @@ def _report(directory, record):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:960px;padding:0 16px;color:#192e3a}}
-img{{display:block;max-width:100%;height:auto;margin:0 auto}}</style>
+img{{display:block;max-width:100%;height:auto;margin:0 auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>{escape(contrast["comparison"])}（{contrast["n_comparison"]} 个样本）相对
 {escape(contrast["reference"])}（{contrast["n_reference"]} 个样本）。

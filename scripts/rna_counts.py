@@ -13,11 +13,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import bam_coverage, read_alignment, table_input
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import bam_coverage
     import read_alignment
     import table_input
@@ -256,7 +256,7 @@ def _report(directory, stats, paired):
     links = " · ".join(f'<a href="{url}">{name}</a>' for name, url in CITATIONS.items())
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}</style>
+<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <ul><li>输入{unit} {stats["input_units"]:,}</li><li>分配至基因 {stats["assigned"]:,}（{stats["assigned_fraction"]:.2%}）</li>
 <li>含剪接缺口的主比对读段 {stats["spliced_reads"]:,}</li><li>计数表基因 {stats["genes"]:,}</li></ul>

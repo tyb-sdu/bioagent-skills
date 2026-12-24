@@ -11,9 +11,11 @@ import socket
 import zlib
 
 if __package__:
+    from .figure_export import REPORT_STYLE
     from .import_figures import missing_chart
     from .public_source import SourceError, download, write_record
 else:
+    from figure_export import REPORT_STYLE
     from import_figures import missing_chart
     from public_source import SourceError, download, write_record
 
@@ -225,7 +227,7 @@ def run_analysis(directory, mode, progress, *, source):
                              "source": source, "source_sha256": sha256(content).hexdigest(), "summary": summary,
                              "organism": "Homo sapiens", "measurement_type": "submitter_series_matrix" if summary["features"] else "metadata_only"})
     label = escape(accession) if source else "合成教学数据"
-    report = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title><h1>{TITLE}</h1>'
+    report = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title><style>body{{max-width:820px;margin:2rem auto;padding:0 1rem}}{REPORT_STYLE}</style><h1>{TITLE}</h1>'
               f"<p>来源 {label} · 平台 {summary['platform']}</p><p>样本 {summary['samples']}，特征 {summary['features']}，"
               f"缺失值 {summary['missing']}。</p>"
               f"{missing_chart(directory, summary['features'], missing_by_sample)}<p>{LIMITS}</p><p>按样本编号核对 samples.tsv，然后填写 groups.tsv。</p></html>")

@@ -50,6 +50,8 @@ class BrowserBoundaryTests(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertIn("Basic", headers["WWW-Authenticate"])
         self.assertNotIn(server.csrf_token, body)
+        status, _, _ = self.request(server, "GET", "/fonts/SourceSans3-Regular.ttf")
+        self.assertEqual(status, 401)
         status, _, _ = self.request(server, "GET", f"/api/jobs/{JOB_ID}/artifacts/run.json")
         self.assertEqual(status, 401)
         store.artifact.assert_not_called()

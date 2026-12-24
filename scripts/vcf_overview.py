@@ -16,11 +16,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from zlib import error as ZlibError
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .plots import require_analysis_dependencies
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from plots import require_analysis_dependencies
     from public_source import write_record
 
@@ -295,7 +295,7 @@ def _report(directory, record, samples):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:950px;padding:0 16px;color:#203849}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.4rem .7rem;text-align:left;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.4rem .7rem;text-align:left;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>读取 {summary["records"]:,} 条记录，纳入 {summary["variants"]:,} 条序列型变异。筛选后保留 {summary["selected"]:,} 条。</p>
 <p>{escape(_filter_text(record["settings"]))}。主染色体之外 {summary["other_contig_records"]:,} 条，

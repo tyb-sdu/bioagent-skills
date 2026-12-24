@@ -8,6 +8,18 @@
   <title>BioAgent · 轨迹分析</title>
   <link rel="icon" href="data:,">
   <style nonce="__BIOAGENT_CSP_NONCE__">
+    @font-face {
+      font-family: "Source Sans 3";
+      src: url("/fonts/SourceSans3-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Source Sans 3";
+      src: url("/fonts/SourceSans3-Semibold.ttf") format("truetype");
+      font-weight: 600;
+      font-display: swap;
+    }
     :root {
       color-scheme: light;
       --paper: #f3f4ee;
@@ -18,12 +30,12 @@
       --deep: #14382e;
       --accent: #d4ed9a;
       --error: #833825;
-      --sans: "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+      --sans: "Source Sans 3", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
       --mono: "Cascadia Mono", Consolas, monospace;
     }
     *, *::before, *::after { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { margin: 0; background: var(--paper); color: var(--text); font-family: var(--sans); line-height: 1.6; }
+    body { margin: 0; background: var(--paper); color: var(--text); font-family: var(--sans); line-height: 1.6; font-variant-numeric: tabular-nums; }
     button, input, textarea, select { font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: wait; opacity: .62; }
@@ -33,7 +45,7 @@
     .top { background: var(--deep); color: #f7fbf1; }
     .top-inner, main { width: min(1140px, 100% - 56px); margin-inline: auto; }
     .top-inner { display: flex; justify-content: space-between; align-items: center; min-height: 67px; gap: 16px; }
-    .brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 720; letter-spacing: -.025em; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
     .brand-mark { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 9px; color: var(--deep); background: var(--accent); font: 700 16px var(--mono); }
     .local { display: flex; align-items: center; gap: 8px; color: #e6efe3; font-size: 13px; }
     .local::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
@@ -44,7 +56,7 @@
     .grid { display: grid; grid-template-columns: minmax(0, .96fr) minmax(0, 1fr); gap: 20px; align-items: start; }
     .panel { min-width: 0; padding: 23px 26px 26px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; }
     .stack { display: grid; gap: 20px; min-width: 0; }
-    .title { margin: 0; font-size: 21px; font-weight: 720; letter-spacing: -.035em; line-height: 1.35; }
+    .title { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; }
     .section-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; margin: 0 0 18px; }
     .sub, .help { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
     .fieldset { border: 0; padding: 0; margin: 0 0 19px; min-width: 0; }

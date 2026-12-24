@@ -19,10 +19,10 @@ import socket
 from typing import Callable
 
 if __package__:
-    from .figure_export import save_figure, volcano
+    from .figure_export import REPORT_STYLE, save_figure, volcano
     from .expression import ExpressionError, MAX_MATRIX_BYTES, read_labeled_counts
 else:
-    from figure_export import save_figure, volcano
+    from figure_export import REPORT_STYLE, save_figure, volcano
     from expression import ExpressionError, MAX_MATRIX_BYTES, read_labeled_counts
 
 
@@ -287,7 +287,7 @@ def render_report(job_dir: Path, contrast: dict, summary: dict, model: dict, *,
     (job_dir / "report.html").write_text(f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)}</title>
 <style>body {{font: 16px/1.65 system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;color:#17313a}} img {{max-width:100%;height:auto}}
-table {{border-collapse:collapse}} th,td {{text-align:left;padding:.3rem .8rem;border-bottom:1px solid #ccd4dd}}</style>
+table {{border-collapse:collapse}} th,td {{text-align:left;padding:.3rem .8rem;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <main><h1>{html.escape(title)}</h1>
 {context}
 <p>比较组 <strong>{x}</strong>（{contrast['n_comparison']} 个样本）相对参考组 <strong>{y}</strong>（{contrast['n_reference']} 个样本）。</p>

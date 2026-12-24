@@ -10,11 +10,11 @@ import socket
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import atac_peaks, bam_coverage, chip_peaks, interval_overlap, read_alignment
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import atac_peaks
     import bam_coverage
     import chip_peaks
@@ -198,7 +198,7 @@ def _render(directory, labels, sample_stats, summary, minimum):
         writer.writerows(sample_stats)
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
-<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:800px;padding:0 16px;color:#193442}}</style>
+<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:800px;padding:0 16px;color:#193442}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>{summary["samples"]} 个样本在至少 {minimum} 个样本支持的阈值下，形成 {summary["peaks"]:,} 个共识峰，
 总长度 {summary["consensus_bp"]:,} bp。</p>

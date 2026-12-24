@@ -14,10 +14,10 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from public_source import write_record
 
 
@@ -239,7 +239,7 @@ def _report(directory, contacts, poses, summary):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
 <style>body{{font:16px/1.6 system-ui,sans-serif;max-width:800px;margin:32px auto;padding:0 16px;color:#193442}}
-table{{border-collapse:collapse;width:100%}}th,td{{padding:.35rem;border-bottom:1px solid #ccd4dd;text-align:left}}img{{max-width:100%}}</style>
+table{{border-collapse:collapse;width:100%}}th,td{{padding:.35rem;border-bottom:1px solid #ccd4dd;text-align:left}}img{{max-width:100%}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>人源 Hsp90 α 链 A · 已知配体 C0Y · X 射线晶体结构，分辨率 2.27 Å。</p>
 <h2>晶体结构中的接触</h2>
 <p>共 {summary["contact_residues"]} 个蛋白残基与 C0Y 有 ≤ {CONTACT_CUTOFF:g} Å 的重原子接触。极性近邻按照 N/O 间 ≤ {POLAR_CUTOFF:g} Å 统计，氢键仍需角度和供受体核查。</p>

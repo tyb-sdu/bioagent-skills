@@ -10,12 +10,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from public_source import write_record
     from table_input import delimited_rows
@@ -174,7 +174,7 @@ def _report(directory, record, joint):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:960px;padding:0 16px;color:#192e3a}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.32rem .7rem;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.32rem .7rem;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>匹配 {summary["matched_samples"]} 个样本、{summary["shared_genes"]} 个基因。
 转录组独有 {matching["rna_only_samples"]} 个样本，蛋白组独有 {matching["protein_only_samples"]} 个样本。</p>
 <p>计算了 {summary["correlated_genes"]} 个基因的相关性，共同变化候选 {summary["co_varying_genes"]} 个，

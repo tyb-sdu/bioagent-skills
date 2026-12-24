@@ -19,6 +19,7 @@ from typing import Optional
 if __package__:
     from .differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from .expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
+    from .figure_export import FONT_DIR, FONT_FILES
     from .jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
     from .plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from .gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
@@ -33,6 +34,7 @@ if __package__:
 else:
     from differential import MAX_GROUP_BYTES, WORKFLOW_ID as DE_ID
     from expression import MAX_MATRIX_BYTES, WORKFLOW_ID as EXPRESSION_ID
+    from figure_export import FONT_DIR, FONT_FILES
     from jobs import JobError, JobStore, MAX_TOPOLOGY_BYTES, MAX_TRAJECTORY_BYTES
     from plots import MAX_TABLE_BYTES, WORKFLOW_ID as PLOT_ID
     from gene_annotation import MAX_INPUT as MAX_ANNOTATION_BYTES, WORKFLOW_ID as ANNOTATION_ID
@@ -259,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("WWW-Authenticate", 'Basic realm="BioAgent Workbench", charset="UTF-8"')
         policy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         if nonce:
-            policy += f"; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src 'self' data:; connect-src 'self'"
+            policy += f"; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
         self.send_header("Content-Security-Policy", policy)
         if download:
             self.send_header("Content-Disposition", f'attachment; filename="{download}"')
@@ -310,6 +312,12 @@ class Handler(BaseHTTPRequestHandler):
         self._check_request()
         if self.path == "/":
             self._page()
+            return
+        if self.path in {"/fonts/" + name for name in (*FONT_FILES, "LICENSE.md")}:
+            path = FONT_DIR / self.path.rsplit("/", 1)[1]
+            data = path.read_bytes()
+            self._headers(200, "font/ttf" if path.suffix == ".ttf" else "text/plain; charset=utf-8", len(data))
+            self.wfile.write(data)
             return
         if self.path == "/api/jobs":
             self._json(200, {"jobs": self.server.store.list()})

@@ -14,11 +14,11 @@ from textwrap import shorten
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import gene_annotation, study_enrichment as reference
     from .public_source import SourceError, download, write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import gene_annotation
     import study_enrichment as reference
     from public_source import SourceError, download, write_record
@@ -342,7 +342,7 @@ def _report(directory, record):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;max-width:980px;margin:30px auto;padding:0 16px;color:#18313e}}
-img{{width:100%;height:auto}}</style><h1>{TITLE}</h1><p>{METHODS[mode]} · {heading}</p>
+img{{width:100%;height:auto}}{REPORT_STYLE}</style><h1>{TITLE}</h1><p>{METHODS[mode]} · {heading}</p>
 <p>输入 {summary["input_genes"]} 个基因，映射 {summary["mapped_genes"]} 个，可分析 {summary["eligible_genes"]} 个。
 共输出 {summary["terms_tested"]} 项检验，{summary["significant"]} 项 FDR ≤ 0.05。</p>
 <p>{method} 图中最多展示 14 项结果，全部检验见 CSV。</p>

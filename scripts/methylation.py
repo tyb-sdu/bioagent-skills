@@ -13,11 +13,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .expression import require_analysis_dependencies
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from expression import require_analysis_dependencies
     from public_source import write_record
 
@@ -218,7 +218,7 @@ def _report(directory, summary, samples):
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:980px;padding:0 16px;color:#18313e}}
 img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35rem .45rem;border-bottom:1px solid #d4dbe1;text-align:left}}
-.scroll{{overflow-x:auto}}</style>
+.scroll{{overflow-x:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{summary["samples"]} 个样本，{summary["probes"]} 个 CpG 探针，{summary["beta_usable"]} 个可用 β 值。
 {mode}β = 0 和 β = 1 都是有效值，空白和 NA 记为缺失。</p>
 <img alt="各样本 β 值分布及样本质控指标" src="data:image/png;base64,{chart}">

@@ -13,12 +13,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import singlecell, spatial
     from .public_source import write_record
     from .singlecell_input import SingleCellError, read_h5ad
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import singlecell
     import spatial
     from public_source import write_record
@@ -233,7 +233,7 @@ def _report(directory, record):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1100px;padding:0 16px;color:#18313e}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35rem .45rem;border-bottom:1px solid #d4dbe1;text-align:left}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35rem .45rem;border-bottom:1px solid #d4dbe1;text-align:left}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>表达图使用每点位归一化至 10,000 后的 log1p 表达。同一基因跨切片共用色标，
 灰色为质控排除点。绘图基因包括 {genes}。</p>
 <table><thead><tr><th>切片</th><th>输入点位</th><th>质控保留</th><th>有近邻</th><th>检验基因</th>

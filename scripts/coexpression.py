@@ -11,13 +11,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import expression_matrix as matrix
     from .plots import require_analysis_dependencies as require_plot_dependencies
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import expression_matrix as matrix
     from plots import require_analysis_dependencies as require_plot_dependencies
     from public_source import write_record
@@ -160,7 +160,7 @@ def _report(directory, target_gene, summary):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:980px;padding:0 16px;color:#193442}}
-img{{width:100%;height:auto}}</style>
+img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>目标基因 <strong>{target_gene}</strong>。表达矩阵含 {summary["samples"]} 个样本，与 {summary["compared_genes"]:,} 个其他基因比较。</p>
 <p>得到 {summary["correlated"]:,} 个相关系数，达到阈值的正相关基因 {summary["positive"]:,} 个、负相关基因 {summary["negative"]:,} 个。

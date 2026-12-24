@@ -49,6 +49,6 @@ package-dir = {"bioagent_skills" = "scripts", "bioagent_skills.catalog" = "catal
 include-package-data = false
 
 [tool.setuptools.package-data]
-"bioagent_skills" = ["web_ui.html", "hsp90_data/*.pdb", "hsp90_data/*.sdf", "hsp90_data/NOTICE.md"]
+"bioagent_skills" = ["web_ui.html", "fonts/*.ttf", "fonts/LICENSE.md", "hsp90_data/*.pdb", "hsp90_data/*.sdf", "hsp90_data/NOTICE.md"]
 "bioagent_skills.catalog" = ["*.json"]
 "bioagent_skills.skill_docs" = ["*/SKILL.md"]

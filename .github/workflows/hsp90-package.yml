@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/hsp90-package.yml'
       - 'deploy/hsp90/**'
+      - 'scripts/fonts/**'
       - 'scripts/figure_export.py'
       - 'scripts/figure_notes.py'
       - 'scripts/import_figures.py'

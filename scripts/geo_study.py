@@ -19,11 +19,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import zlib
 
 if __package__:
-    from .figure_export import merge_figure, save_figure
+    from .figure_export import REPORT_STYLE, merge_figure, save_figure
     from . import differential, expression, gene_annotation, geo_import, plots, study_diagnostics, study_enrichment
     from .public_source import SourceError, download, write_record
 else:
-    from figure_export import merge_figure, save_figure
+    from figure_export import REPORT_STYLE, merge_figure, save_figure
     import differential
     import expression
     import gene_annotation
@@ -391,7 +391,7 @@ def run_analysis(directory, mode, progress, *, spec=None, source_dir=None):
     diagnostic_section = _diagnostics_html(directory, diagnostics, diagnostic_files)
     enrichment_section = _enrichment_html(directory, enrichment, enrichment_files) if is_raw else ""
     report = f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title>
-<style>body{{font:16px/1.65 system-ui;margin:32px auto;max-width:820px;padding:0 18px;color:#182535}}img{{width:100%;height:auto}}</style>
+<style>body{{font:16px/1.65 system-ui;margin:32px auto;max-width:820px;padding:0 18px;color:#182535}}img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{dataset} · {MODES[spec['mode']]}</p>
 <p>比较组 {len(spec['comparison'])} 个样本相对参考组 {len(spec['reference'])} 个样本。{numbers}</p><p>{details}</p>
 {figure}

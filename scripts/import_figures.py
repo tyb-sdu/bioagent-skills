@@ -12,7 +12,7 @@ else:
 def _svg(title, unit, rows):
     height = 62 + 25 * len(rows)
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="150mm" height="{height / 3}mm" '
-           f'viewBox="0 0 450 {height}" font-family="sans-serif" font-size="10" fill="{INK}">',
+           f'viewBox="0 0 450 {height}" font-family="Source Sans 3, Segoe UI, sans-serif" font-size="10" fill="{INK}">',
            '<rect width="100%" height="100%" fill="white"/>',
            f'<text x="10" y="16" font-weight="bold">{escape(title)}</text>']
     total = sum(n for _, n, _ in rows)

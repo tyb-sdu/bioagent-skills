@@ -8,12 +8,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import singlecell
     from .public_source import write_record
     from .singlecell_input import MAX_SPATIAL_UPLOAD_BYTES, SingleCellError, read_h5ad
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import singlecell
     from public_source import write_record
     from singlecell_input import MAX_SPATIAL_UPLOAD_BYTES, SingleCellError, read_h5ad
@@ -144,7 +144,7 @@ def _report(directory, record):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui,sans-serif;margin:30px auto;max-width:970px;padding:0 18px;color:#182c38}}
-img{{max-width:100%;height:auto}}table{{border-collapse:collapse}}td,th{{padding:5px 10px;border-bottom:1px solid #ccd4dd;text-align:left}}</style>
+img{{max-width:100%;height:auto}}table{{border-collapse:collapse}}td,th{{padding:5px 10px;border-bottom:1px solid #ccd4dd;text-align:left}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{totals['samples']} 张切片，共 {totals['spots']} 个点位，矩阵含 {totals['genes']} 个基因。
 按当前阈值保留 {totals['retained']} 个点位。</p><p>{thresholds} {mt}</p>
 <h2>逐切片汇总</h2><p>中位数按筛选前输入点位计算。线粒体比例只在有注释且总计数大于零时计算。</p>

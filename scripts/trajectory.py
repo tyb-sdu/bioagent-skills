@@ -16,9 +16,9 @@ from typing import Callable
 
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
 
 
 WORKFLOW_ID = "trajectory-geometry"
@@ -188,7 +188,7 @@ def _write_report(job_dir: Path, rows: list[tuple[int, float, float]], metadata:
 <title>轨迹几何分析报告</title><style>
 body {{font: 16px/1.65 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #17313a;}}
 h1 {{margin-bottom: 0.3rem;}} img {{max-width: 100%; height: auto;}} dt {{font-weight: 700;}} dd {{margin-bottom: 0.65rem;}}
-</style><main><h1>轨迹几何分析报告</h1>
+{REPORT_STYLE}</style><main><h1>轨迹几何分析报告</h1>
 <p>{display_input} · {metadata['frames']} 帧 · {metadata['atoms']} 个原子或坐标点</p>
 <img src="data:image/png;base64,{png}" alt="逐帧 RMSD 和等权几何回转半径折线图">
 <dl><dt>第 {last_frame} 帧 RMSD</dt><dd>{last_rmsd:.4f} Å</dd>

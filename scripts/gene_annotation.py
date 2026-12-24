@@ -7,9 +7,11 @@ import re
 import socket
 
 if __package__:
+    from .figure_export import REPORT_STYLE
     from .import_figures import mapping_chart
     from .public_source import SourceError, download, write_record
 else:
+    from figure_export import REPORT_STYLE
     from import_figures import mapping_chart
     from public_source import SourceError, download, write_record
 
@@ -131,7 +133,7 @@ def run_analysis(directory, mode, progress, *, file_format):
                              "source_sha256": sha256(source).hexdigest(), "input_sha256": sha256(inputs).hexdigest(),
                              "summary": summary})
     heading = "合成教学注释" if demo else f"HGNC 人类基因注释快照 {SNAPSHOT}"
-    report = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title><h1>{TITLE}</h1>'
+    report = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title><style>body{{max-width:820px;margin:2rem auto;padding:0 1rem}}{REPORT_STYLE}</style><h1>{TITLE}</h1>'
               f"<p>{heading}</p><p>共 {summary['rows']} 行，唯一匹配 {summary['matched']} 行，"
               f"一对多 {summary['multiple']} 行，未匹配 {summary['unmatched']} 行。</p>"
               f"{mapping_chart(directory, summary)}<p>{LIMITS}</p><p>使用 feature_id 或 input_row 将结果关联回原表。一对多匹配逐条保留。</p></html>")

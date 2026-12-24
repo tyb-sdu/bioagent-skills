@@ -10,11 +10,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from public_source import write_record
     from table_input import delimited_rows
 
@@ -289,7 +289,7 @@ def _report(directory, summary, group_summary, test):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:940px;padding:0 16px;color:#193442}}
-img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.35rem .65rem;border-bottom:1px solid #ccd4dd}}</style>
+img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:left;padding:.35rem .65rem;border-bottom:1px solid #ccd4dd}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>匹配 {summary["matched_samples"]} 个样本，覆盖 {summary["groups"]} 组。随访表独有 {summary["followup_only"]} 个，
 分组表独有 {summary["groups_only"]} 个，仅使用匹配样本。</p>

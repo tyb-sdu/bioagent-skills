@@ -9,11 +9,11 @@ import socket
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import fastq_qc
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import fastq_qc
     from public_source import write_record
 
@@ -182,7 +182,7 @@ def _report(directory, total):
                        for threshold in DEPTHS)
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
-<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}</style>
+<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <p>参考序列 {total["references"]:,} 条，共 {total["reference_bases"]:,} bp。</p>
 <ul><li>平均读段深度 {total["mean_depth"]:.3f}×</li>{coverage}</ul>

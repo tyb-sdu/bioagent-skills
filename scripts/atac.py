@@ -14,11 +14,11 @@ from statistics import median
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from .expression import require_analysis_dependencies
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     from expression import require_analysis_dependencies
     from public_source import write_record
 
@@ -297,7 +297,7 @@ def _report(directory, record, samples):
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1000px;padding:0 16px;color:#18313e}}
 img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35rem .45rem;border-bottom:1px solid #d4dbe1;text-align:left}}
-.scroll{{overflow-x:auto}}</style>
+.scroll{{overflow-x:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{summary["samples"]} 个样本，共 {summary["cells"]:,} 个细胞。{native}</p>
 <p>{f'启用阈值为 {thresholds_text}。' if thresholds_text else '本次未启用阈值。'}
 任一启用指标低于阈值时记为失败。其余缺少启用指标的细胞记为指标缺失。</p>

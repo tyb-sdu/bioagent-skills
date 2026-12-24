@@ -9,11 +9,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import bam_coverage, read_alignment
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import bam_coverage
     import read_alignment
     from public_source import write_record
@@ -185,7 +185,7 @@ def _report(directory, summary):
     save_figure(figure, directory / "plot.png")
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
-<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}</style>
+<style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><ul><li>SNP {summary["snps"]:,}</li><li>短 INDEL {summary["indels"]:,}</li></ul>
 <p>{LIMITS} INDEL 长度差上限 {MAX_INDEL} bp。最低 MAPQ 和碱基质量均为 {MIN_MAPQ}，每个位点的最大输入深度为 {MAX_DEPTH}。</p>
 <p>VCF 仅包含检测到的变异位点。候选结果未经过临床验证或致病性解读。<a href="{CITATION}">BCFtools 文档</a></p></html>''', encoding="utf-8")

@@ -19,11 +19,11 @@ from zipfile import BadZipFile, ZipFile
 from zlib import error as ZlibError
 
 if __package__:
-    from .figure_export import save_figure
+    from .figure_export import REPORT_STYLE, save_figure
     from . import fastq_qc
     from .public_source import write_record
 else:
-    from figure_export import save_figure
+    from figure_export import REPORT_STYLE, save_figure
     import fastq_qc
     from public_source import write_record
 
@@ -290,7 +290,7 @@ def _report(directory, stats, layout):
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:800px;padding:0 16px;color:#193442}}
-img{{width:100%;height:auto}}</style>
+img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1>
 <ul><li>输入读段 {stats["reads"]:,}</li><li>已比对 {stats["mapped"]:,}（{stats["mapped_fraction"]:.2%}）</li>
 <li>未比对 {stats["unmapped"]:,}</li>{paired}</ul>
