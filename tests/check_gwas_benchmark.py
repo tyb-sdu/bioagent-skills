@@ -67,7 +67,17 @@ def check_entry_points(store, upload, output):
             page.locator("#gwas-upload").set_input_files(
                 {"name": "qqman-simulated.tsv.gz", "mimeType": "application/gzip", "buffer": upload})
             page.locator("#gwas-threshold").fill("1e-5")
+            # A pending MCP job already exists. Delay the upload and check that
+            # the old approval action cannot race the newly requested preview.
+            def hold_upload(route):
+                if route.request.method == "POST":
+                    assert page.locator("#approve").is_disabled()
+                route.continue_()
+
+            page.route("**/api/jobs", hold_upload)
             page.locator("#preview").click()
+            expect(page.locator("#preview")).to_be_enabled()
+            page.unroute("**/api/jobs", hold_upload)
             for name in ("qqman.zip", "mcp-example.zip"):
                 if name == "mcp-example.zip":
                     page.goto(prepared["review_url"])

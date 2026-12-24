@@ -19,6 +19,10 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
             custom = store.create("分析我的已有轨迹", topology=b"PDB", trajectory=b"DCD")
             async with Client(mcp_server.build_server(store, allow_teaching_submit=True)) as client:
                 self.assertIn("submit_teaching_analysis", {tool.name for tool in (await client.list_tools()).tools})
+                catalog = (await client.call_tool("list_workflows")).structured_content["workflows"]
+                modes = {item["id"]: item["connector_input_modes"] for item in catalog}
+                self.assertEqual(modes["hsp90-structure-case"], ["demo"])
+                self.assertEqual(modes["human-hsp90-ligand-docking"], [])
                 denied = await client.call_tool("submit_teaching_analysis", {"job_id": custom["id"]})
                 self.assertTrue(denied.is_error)
                 self.assertTrue((await client.call_tool("get_job", {"job_id": custom["id"]})).is_error)

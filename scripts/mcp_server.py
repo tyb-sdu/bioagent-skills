@@ -501,14 +501,23 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                          "Use prepare_peak_annotation to annotate human GRCh38 peaks from BED text. "
                          "Use prepare_interval_overlap to compare BED intervals from the same reference assembly. "
                          "Share the review link for the user to approve the plan on the compute-host webpage. ")
-    instructions += "Browser links need the configured SSH browser tunnel."
+    instructions += ("Browser links need the configured SSH browser tunnel. "
+                     "State job status first. Report only values present in the result, with units and denominators. "
+                     "Identify demonstrations and missing results. Include the report and figure_package links when available. "
+                     "Do not infer GPU use, data access or installed dependencies from a workflow listing.")
     server = MCPServer("BioAgent Skills", instructions=instructions)
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
     @server.tool(annotations=read_only)
     def list_workflows() -> dict[str, list[dict[str, Any]]]:
-        """List runnable workflows, supported input modes, and output files."""
-        return {"workflows": [entry for module in WORKFLOWS.values() for entry in module.describe_workflows()]}
+        """List registered workflows. connector_input_modes reflects access. Dependencies are checked at submission."""
+        entries = []
+        for module in WORKFLOWS.values():
+            for entry in module.describe_workflows():
+                modes = [mode for mode in entry["input_modes"] if not allow_teaching_submit or mode == "demo"]
+                entries.append({**entry, "connector_input_modes": modes,
+                                "approval": ("teaching-only" if allow_teaching_submit else "web") if modes else "unavailable"})
+        return {"workflows": entries}
 
     @server.tool(annotations=read_only)
     def find_transcriptomics_tools(software_id: str = "") -> dict[str, Any]:

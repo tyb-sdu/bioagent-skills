@@ -217,8 +217,14 @@ def _plot(directory, values, sample_rows, correlation, coordinates, variance):
     missing.bar(ticks, [100 * row[4] for row in sample_rows], color=colors)
     missing.set(title="Missing abundance values", ylabel="Missing (%)", ylim=(0, 100))
     boxes = [col[np.isfinite(col)] for col in values.T]
-    distribution.boxplot(boxes, tick_labels=labels, showfliers=False)
-    distribution.set(title="Observed abundance", ylabel="Log2 abundance")
+    small = sum(map(len, boxes)) <= 250
+    distribution.boxplot(boxes, tick_labels=labels, showfliers=not small,
+                         flierprops={"markersize": 1.5, "markeredgewidth": .35, "alpha": .55})
+    if small:
+        for tick, observed, color in zip(ticks, boxes, colors):
+            offset = ((np.arange(len(observed)) * 53 % 101) / 100 - .5) * .28
+            distribution.scatter(tick + offset, observed, color=color, alpha=.8, s=12, linewidths=0, zorder=3)
+    distribution.set(title="Observed abundance", ylabel="Log₂ abundance")
     for axis in (missing, distribution):
         axis.set(xticks=ticks, xticklabels=labels)
         axis.tick_params(axis="x", labelsize=8, labelrotation=55 if n > 9 else 0)
@@ -230,14 +236,13 @@ def _plot(directory, values, sample_rows, correlation, coordinates, variance):
                    yticks=range(n), yticklabels=labels)
     similarity.tick_params(axis="both", labelsize=7)
     similarity.tick_params(axis="x", labelrotation=55 if n > 9 else 0)
-    figure.colorbar(heat, ax=similarity, shrink=.8)
+    figure.colorbar(heat, ax=similarity, label="Pearson r", shrink=.8)
     pca.set_title("Sample PCA · complete proteins")
     if coordinates is not None:
         for name in groups:
             selected = [i for i, row in enumerate(sample_rows) if row[1] == name]
             pca.scatter(*coordinates[selected].T, c=[palette[name]], label=name, s=34)
-        for label, (x, y) in zip(labels, coordinates):
-            pca.annotate(label, (x, y), xytext=(4, 3), textcoords="offset points", fontsize=8)
+        pca.margins(.14)
         pca.set(xlabel=f"PC1 ({variance[0]:.1%})", ylabel=f"PC2 ({variance[1]:.1%})")
         pca.legend(frameon=False, fontsize=7, ncols=2 if len(groups) > 5 else 1)
         pca.grid(alpha=.15)

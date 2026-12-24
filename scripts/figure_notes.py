@@ -1,5 +1,7 @@
 """Interpretation notes for exported figures. The workflow owns the numeric results."""
 
+from hashlib import sha256
+import json
 from zipfile import ZipFile
 
 if __package__:
@@ -54,6 +56,26 @@ NOTES = {
 }
 
 
+COUNT_LABELS = {
+    "samples": "Samples", "matched_samples": "Matched samples", "groups": "Groups",
+    "n_comparison": "Comparison samples", "n_reference": "Reference samples", "events": "Events",
+    "censored": "Censored", "observations": "Observations", "skipped": "Rows excluded",
+    "input_genes": "Input genes", "mapped_genes": "Mapped genes", "shared_genes": "Shared genes",
+    "tested": "Tested", "missing": "Missing values", "rows": "Rows", "matched": "Unique matches",
+    "multiple": "Multiple matches", "unmatched": "Unmatched", "genes": "Genes", "proteins": "Proteins",
+    "features": "Features", "cells": "Cells", "spots": "Spots", "sections": "Sections",
+    "paired_donors": "Paired donors", "taxa": "Taxa", "reads": "Reads", "bases": "Bases",
+    "peaks": "Peaks", "fragments": "Fragments", "segments": "Segments", "probes": "Probes",
+    "poses": "Poses", "frames": "Frames", "atoms": "Atoms",
+}
+
+
+def _counts(record):
+    summary = record.get("summary", {})
+    return [f"{label} = {n:,}" for key, label in COUNT_LABELS.items()
+            if type(n := summary.get(key, record.get(key))) is int]
+
+
 def seal(directory, plan):
     path = directory / BUNDLE
     if not path.is_file() or path.is_symlink():
@@ -61,10 +83,15 @@ def seal(directory, plan):
     with ZipFile(path) as archive:
         names = sorted(archive.namelist())
     workflow = plan["id"]
+    raw = (directory / "run.json").read_bytes()
+    record = json.loads(raw)
+    counts = _counts(record)
     lines = [workflow, "Input: " + plan["input_mode"], "", NOTES[workflow]]
+    if counts:
+        lines.extend(["", "  |  ".join(counts)])
     if workflow == "scientific-table-plot" and plan["plot"]["chart"] == "box":
         lines.append("Boxes span the interquartile range. The line marks the median. Whiskers extend to the most extreme values within 1.5 interquartile ranges of the quartiles. All observations are shown.")
     if plan["input_mode"] == "demo":
         lines.insert(2, "Demonstration run.")
-    lines += ["", *names]
+    lines += ["", *names, "", "run.json SHA-256: " + sha256(raw).hexdigest()]
     _append(directory, {"figure-notes.txt": ("\n".join(lines) + "\n").encode()})

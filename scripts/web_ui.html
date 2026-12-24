@@ -1106,6 +1106,7 @@
 
     function setBusy(isBusy) {
       pendingAction = isBusy;
+      preview.disabled = isBusy;
       approve.disabled = isBusy;
       cancel.disabled = isBusy;
       byId('batch-retry').disabled = isBusy;
@@ -1513,8 +1514,9 @@
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (preview.disabled) return;
-      preview.disabled = true;
+      if (pendingAction) return;
+      // Keep an older plan from being approved while the new upload is pending.
+      setBusy(true);
       showMessage('form-error', '');
       try {
         const workflow = byId('workflow').value;
@@ -1928,7 +1930,7 @@
       } catch (error) {
         showMessage('form-error', error.message);
       } finally {
-        preview.disabled = false;
+        setBusy(false);
       }
     });
 

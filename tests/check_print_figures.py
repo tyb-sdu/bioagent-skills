@@ -1,5 +1,6 @@
 """Exercise actual jobs and check the artwork independently of Matplotlib."""
 
+from hashlib import sha256
 from io import BytesIO
 import json
 import os
@@ -56,7 +57,11 @@ def main():
     with TemporaryDirectory() as tmp:
         store = jobs.JobStore(Path(tmp))
         for module in (jobs.gene_annotation, jobs.geo_import, jobs.plots, jobs.expression, jobs.survival,
-                       jobs.fastq_qc, jobs.metabolomics_differential, jobs.gwas, jobs.microbiome, jobs.geo_study):
+                       jobs.fastq_qc, jobs.metabolomics_differential, jobs.gwas, jobs.microbiome, jobs.geo_study,
+                       jobs.proteomics, jobs.proteomics_differential, jobs.metabolomics, jobs.coexpression,
+                       jobs.cnv, jobs.interval_overlap, jobs.multiomics, jobs.atac, jobs.splicing,
+                       jobs.methylation, jobs.peak_annotation, jobs.rna_count_matrix, jobs.fastq_clean,
+                       jobs.bam_coverage, jobs.vcf_overview, jobs.atac_consensus, jobs.spatial):
             options = {"plot_options": {"chart": "box"}} if module is jobs.plots else {}
             key = module.WORKFLOW_ID
             item = store.create(module.DEFAULT_REQUEST, workflow_id=key, **options)
@@ -66,8 +71,18 @@ def main():
             assert result["status"] == "completed", (key, result["message"])
             assert mcp_server.browser_job(result, 8765)["figure_package"]["url"].endswith("/artifacts/figures.zip")
             with ZipFile(store.artifact(item["id"], "figures.zip")) as bundle:
+                notes = bundle.read("figure-notes.txt").decode()
+                assert sha256(store.artifact(item["id"], "run.json").read_bytes()).hexdigest() in notes
+                if module is jobs.gene_annotation:
+                    assert "Multiple matches = 1" in notes
                 renders.extend(inspect_artwork(bundle, key, output))
             print("Reviewed", key, flush=True)
+    for start in range(0, len(renders), 8):
+        sheet_page(renders[start:start + 8], output, start // 8 + 1)
+    (output / "print-checks.json").write_text(json.dumps({k: v for k, _, v in renders}, indent=2))
+
+
+def sheet_page(renders, output, number):
     sheet = Image.new("RGB", (1440, 414 * ((len(renders) + 1) // 2)), "white")
     draw = ImageDraw.Draw(sheet)
     for i, (name, preview, _) in enumerate(renders):
@@ -75,8 +90,7 @@ def main():
         draw.text((left + 10, top + 4), name, fill="#3e5267")
         preview.thumbnail((696, 378))
         sheet.paste(preview, (left + (720 - preview.width)//2, top + 27))
-    sheet.save(output / "contact-sheet.png")
-    (output / "print-checks.json").write_text(json.dumps({k: v for k, _, v in renders}, indent=2))
+    sheet.save(output / f"contact-sheet-{number}.png")
 
 
 if __name__ == "__main__":

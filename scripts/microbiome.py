@@ -246,12 +246,13 @@ def _summaries(profiles, taxa, labels, diversity, counts, distances):
 
 def _plot(directory, taxa, composition, groups, indexes, counts, diversity, points, ordination):
     import numpy as np
-    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator, PercentFormatter
 
     color = ("#1c7082", "#c46b43", "#587754", "#7a6997", "#c09235", "#4267a1", "#a65575", "#687480")
+    markers = ("o", "s", "^", "D", "v", "P", "X", "h")
+    taxa_colors = ("#37759a", "#e29a42", "#24847c", "#8064a1", "#bb5b51", "#77b9d2", "#ae9041", "#b77f9e", "#b9c2c9")
     figure = Figure(figsize=(12.8, 8.2), layout="constrained")
     FigureCanvasAgg(figure)
     (bars, pcoa), (richness, shannon) = figure.subplots(2, 2)
@@ -260,7 +261,7 @@ def _plot(directory, taxa, composition, groups, indexes, counts, diversity, poin
     accumulated = np.zeros(len(groups))
     for i, (taxon, column) in enumerate(zip(taxa, composition.T)):
         name = taxon if len(taxon) <= 29 else taxon[:27] + "…"
-        shade = colormaps["tab20"].colors[(2 * i) % 20]
+        shade = taxa_colors[i]
         bars.bar(positions, column, bottom=accumulated, color=shade, width=.72, label=name)
         accumulated += column
     bars.set(title="Mean relative composition by group", ylim=(0, 1))
@@ -269,7 +270,8 @@ def _plot(directory, taxa, composition, groups, indexes, counts, diversity, poin
     for axis, values, title in ((richness, counts, "Observed taxa"), (shannon, diversity, "Shannon diversity")):
         for j, members in enumerate(indexes):
             spread = np.linspace(-.16, .16, len(members)) if len(members) > 1 else [0.]
-            axis.scatter(j + np.asarray(spread), values[members], s=23, alpha=.72, color=color[j], linewidths=0)
+            axis.scatter(j + np.asarray(spread), values[members], s=25, marker=markers[j], alpha=.8,
+                         color=color[j], edgecolors="white", linewidths=.25, zorder=3)
             axis.hlines(np.median(values[members]), j - .23, j + .23, colors=color[j], linewidth=2)
         axis.set_title(title)
     richness.yaxis.set_major_locator(MaxNLocator(integer=True))
@@ -279,10 +281,11 @@ def _plot(directory, taxa, composition, groups, indexes, counts, diversity, poin
     pcoa.set_title("Bray–Curtis PCoA")
     if fractions:
         for j, members in enumerate(indexes):
-            pcoa.scatter(points[members, 0], points[members, 1], s=25, alpha=.8, color=color[j], label=short_groups[j])
+            pcoa.scatter(points[members, 0], points[members, 1], s=28, marker=markers[j], alpha=.85,
+                         color=color[j], label=f"{short_groups[j]} (n = {len(members)})")
         pcoa.set(xlabel=f"Axis 1 ({fractions[0]:.1%})",
                  ylabel=f"Axis 2 ({fractions[1]:.1%})" if len(fractions) > 1 else "One positive axis")
-        pcoa.legend(loc="best", frameon=False, fontsize=7)
+        pcoa.legend(loc="center left", bbox_to_anchor=(1, .5), frameon=False, fontsize=7)
     else:
         pcoa.text(.5, .5, "No positive axes", ha="center", va="center", transform=pcoa.transAxes)
         pcoa.set(xticks=[], yticks=[])

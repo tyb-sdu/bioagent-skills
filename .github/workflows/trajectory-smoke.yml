@@ -115,7 +115,7 @@ jobs:
           python-version: '3.12'
       - name: Install print inspection dependencies
         run: |
-          python -m pip install --only-binary=:all: ".[plots,study,expression,mcp]" "pymupdf>=1.25,<2"
+          python -m pip install --only-binary=:all: ".[plots,study,expression,fastq-clean,read-alignment,spatial,mcp]" "pymupdf>=1.25,<2"
       - run: python tests/check_print_figures.py
       - uses: actions/upload-artifact@v4
         if: always()
