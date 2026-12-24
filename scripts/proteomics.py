@@ -12,9 +12,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import expression
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import expression
     from public_source import write_record
 
@@ -242,8 +244,7 @@ def _plot(directory, values, sample_rows, correlation, coordinates, variance):
     else:
         pca.text(.5, .5, "Insufficient complete observations for two PCs", ha="center", va="center", transform=pca.transAxes)
         pca.set_axis_off()
-    figure.savefig(directory / "plot.png", dpi=160)
-    figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, record, rows):

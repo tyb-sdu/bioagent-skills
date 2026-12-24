@@ -13,9 +13,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from .figure_export import save_figure
     from . import bam_coverage, read_alignment, table_input
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import bam_coverage
     import read_alignment
     import table_input
@@ -249,7 +251,7 @@ def _report(directory, stats, paired):
               color=("#187971", "#a3b0bb"))
     axis.xaxis.set_major_locator(MaxNLocator(integer=True))
     axis.set(xlabel="Fragments" if paired else "Reads")
-    figure.savefig(directory / "plot.png", dpi=150)
+    save_figure(figure, directory / "plot.png")
     unit = "片段" if paired else "读段"
     links = " · ".join(f'<a href="{url}">{name}</a>' for name, url in CITATIONS.items())
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">

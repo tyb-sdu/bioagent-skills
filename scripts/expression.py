@@ -15,6 +15,12 @@ from pathlib import Path
 from typing import Callable
 
 
+if __package__:
+    from .figure_export import save_figure
+else:
+    from figure_export import save_figure
+
+
 WORKFLOW_ID = "expression-matrix-qc"
 DEFAULT_REQUEST = "质控这份教学表达计数矩阵，给我一份报告"
 OUTPUTS = ("report.html", "metrics.csv", "similarity.csv", "plot.png", "run.json")
@@ -170,7 +176,7 @@ def _plot(path: Path, totals, similarity, np) -> None:
     heatmap.set_xticks(ticks, labels=labels, rotation=45)
     heatmap.set_yticks(ticks, labels=labels)
     figure.colorbar(image, ax=heatmap, label="Pearson r", fraction=.06, shrink=.9)
-    figure.savefig(path, dpi=140)
+    save_figure(figure, path)
 
 
 def _write_report(job_dir: Path, rows: list[tuple], summary: dict, mode: str) -> None:

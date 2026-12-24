@@ -862,6 +862,7 @@
       cancelled: '已取消', completed: '已完成', failed: '失败',
     };
     const artifacts = {
+      'figures.zip': '下载图件包（含英文图注）',
       'hsp90-case.zip': 'Hsp90 结果包',
       'hsp90-ligand-docking.zip': '接触表与对接结果包',
       'predicted-poses.sdf': '预测构象 SDF',
@@ -1117,6 +1118,7 @@
 
     function showResults(job) {
       const files = job.status === 'completed' ? job.artifacts.filter((name) => Object.hasOwn(artifacts, name)) : [];
+      if (job.status === 'completed' && job.figure_package === 'figures.zip') files.unshift(job.figure_package);
       const signature = `${job.id}:${files.join(',')}`;
       if (signature === resultSignature) return;
       resultSignature = signature;

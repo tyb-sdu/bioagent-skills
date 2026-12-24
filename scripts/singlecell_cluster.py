@@ -12,11 +12,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import singlecell
     from .gene_annotation import SYMBOL
     from .public_source import write_record
     from .singlecell_input import SingleCellError, read_h5ad
 else:
+    from figure_export import save_figure
     import singlecell
     from gene_annotation import SYMBOL
     from public_source import write_record
@@ -226,7 +228,7 @@ def _summaries(matrix, clusters, samples, genes, symbols, mt, panel):
 
 def _plot(directory, coords, clusters, summary):
     import numpy as np
-    from matplotlib import colormaps, rc_context
+    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -248,11 +250,10 @@ def _plot(directory, coords, clusters, summary):
             points = coords[labels == label]
             color = "#a2acb4" if label == "Unassigned" else colors[position % len(colors)]
             axis.scatter(*points.T, color=color, s=9, alpha=.68, linewidths=0, label=label)
+        axis.set_aspect("equal", adjustable="box")
         if len(groups) <= 20:
-            axis.legend(loc="upper center", bbox_to_anchor=(.5, -.08), ncols=min(5, len(groups)), frameon=False, fontsize=8)
-    figure.savefig(directory / "plot.png", dpi=170)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+            axis.legend(loc="upper center", bbox_to_anchor=(.5, -.08), ncols=min(4, len(groups)), frameon=False, fontsize=8)
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
     return type_ids
 
 

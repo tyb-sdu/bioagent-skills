@@ -10,9 +10,11 @@ import socket
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from .figure_export import save_figure
     from . import atac_peaks, bam_coverage, chip_peaks, interval_overlap, read_alignment
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import atac_peaks
     import bam_coverage
     import chip_peaks
@@ -189,7 +191,7 @@ def _render(directory, labels, sample_stats, summary, minimum):
     axis.xaxis.set_major_formatter(PercentFormatter(1))
     axis.set(xlabel="Fraction of fragments overlapping the consensus", xlim=(0, 1))
     axis.spines[["top", "right"]].set_visible(False)
-    figure.savefig(directory / "plot.png", dpi=150)
+    save_figure(figure, directory / "plot.png")
     with (directory / SAMPLES).open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(("sample_id", "fragments", "fragments_in_consensus", "detected_peaks", "consensus_frip"))

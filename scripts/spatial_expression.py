@@ -13,10 +13,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import singlecell, spatial
     from .public_source import write_record
     from .singlecell_input import SingleCellError, read_h5ad
 else:
+    from figure_export import save_figure
     import singlecell
     import spatial
     from public_source import write_record
@@ -185,7 +187,6 @@ def _csv_cell(value):
 
 
 def _draw(directory, index, label, coords, retained, maps, values, maxima, y_axis):
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -214,9 +215,7 @@ def _draw(directory, index, label, coords, retained, maps, values, maxima, y_axi
             axis.set_axis_off()
     figure.suptitle(f"Spatial expression · {label}")
     stem = f"expression-{index:02d}"
-    figure.savefig(directory / f"{stem}.png", dpi=145)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / f"{stem}.svg")
+    save_figure(figure, directory / f"{stem}.png", directory / f"{stem}.svg")
     return stem
 
 

@@ -14,9 +14,11 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import fastq_qc
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import fastq_qc
     from public_source import write_record
 
@@ -152,7 +154,6 @@ def trim_adapters(directory, inputs, outputs, settings, *, timeout=180):
 
 
 def _plot(directory, comparisons):
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator, PercentFormatter
@@ -179,9 +180,7 @@ def _plot(directory, comparisons):
             axis.spines[["top", "right"]].set_visible(False)
             axis.set_axisbelow(True)
             axis.grid(axis="y", alpha=.2)
-    figure.savefig(directory / "plot.png", dpi=170)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, comparisons, summary, settings):

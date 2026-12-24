@@ -93,6 +93,9 @@ def browser_job(record: dict, port: int) -> dict:
         {"name": name, "url": f"{origin}/api/jobs/{job_id}/artifacts/{name}"}
         for name in record["artifacts"] if name in ARTIFACTS and record["status"] == "completed"
     ]
+    if record["status"] == "completed" and record.get("figure_package") == "figures.zip":
+        result["figure_package"] = {"name": "figures.zip",
+                                    "url": f"{origin}/api/jobs/{job_id}/artifacts/figures.zip"}
     return result
 
 
@@ -1232,7 +1235,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     @server.tool(annotations=read_only)
     def get_job(job_id: str) -> dict[str, Any]:
-        """Get a job's status, available analysis summary, and result links."""
+        """Get job status, analysis summary and links. Offer figure_package when available for editable figures and English notes."""
         try:
             record = require_visible(job_id)
         except JobError as error:

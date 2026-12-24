@@ -12,11 +12,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .bed_input import bed_records
     from .plots import require_analysis_dependencies
     from .public_source import SourceError, download, write_record
     from .table_input import decoded_lines
 else:
+    from figure_export import save_figure
     from bed_input import bed_records
     from plots import require_analysis_dependencies
     from public_source import SourceError, download, write_record
@@ -242,8 +244,7 @@ def _plot(directory, summary, distances):
         ax.tick_params(axis="x", labelsize=9)
         ax.grid(axis="y", alpha=.19)
         ax.set_axisbelow(True)
-    figure.savefig(directory / "plot.png", dpi=160)
-    figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, record):

@@ -10,10 +10,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
+    from figure_export import save_figure
     from expression_matrix import MAX_GENES, MAX_MCP_BYTES, MAX_SAMPLES, MAX_TABLE_BYTES, MIN_PAIRED, paired_spearman, read_matrix, read_samples
     from public_source import write_record
     from table_input import delimited_rows
@@ -124,7 +126,6 @@ def _example_points(example, samples, rna, proteins):
 
 def _plot(directory, measured, example, points):
     import numpy as np
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator
@@ -152,9 +153,7 @@ def _plot(directory, measured, example, points):
     for axis in (histogram, example_axis):
         axis.grid(alpha=.18)
         axis.set_axisbelow(True)
-    figure.savefig(directory / "plot.png", dpi=170)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _csv(directory, name, header, rows):

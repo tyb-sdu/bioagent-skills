@@ -10,10 +10,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import merge_figure, save_figure
     from . import differential, pseudobulk, singlecell, spatial
     from .public_source import write_record
     from .singlecell_input import COLUMN, SAMPLE, SingleCellError, read_h5ad
 else:
+    from figure_export import merge_figure, save_figure
     import differential
     import pseudobulk
     import singlecell
@@ -181,6 +183,7 @@ def _fit(directory, genes, counts, eligible, donors, progress):
         fit = differential.fit_inputs(fit_dir, differential.Inputs(labels, genes, matrix, groups, contrast, design), progress)
     except differential.DifferentialError as error:
         return "model_unavailable", {"reason": str(error)}, len(by_donor), names
+    merge_figure(directory, fit_dir, "volcano")
     for source, target in (("differential.csv", "differential.csv"), ("plot.png", "volcano.png")):
         (fit_dir / source).replace(directory / target)
         names.append(target)
@@ -189,7 +192,6 @@ def _fit(directory, genes, counts, eligible, donors, progress):
 
 def _render(directory, records, result):
     import numpy as np
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -205,9 +207,7 @@ def _render(directory, records, result):
     axis.set(yticks=x, yticklabels=[pair[0][0] for pair in pair_rows], xlabel="QC-passing spots", title="Region coverage by section")
     axis.invert_yaxis()
     axis.legend(loc="lower right", frameon=False)
-    figure.savefig(directory / "plot.png", dpi=155)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
     coverage = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     rows = "".join("<tr>" + "".join(f"<td>{escape(str(item))}</td>" for item in row) + "</tr>" for row in records)
     settings, summary = result["settings"], result["summary"]

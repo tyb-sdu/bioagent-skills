@@ -127,7 +127,7 @@ def main(output):
         page.locator("#docking-shared-frame").check()
         page.locator("#preview").click()
         finish(page)
-        for filename in sorted(OUTPUTS):
+        for filename in sorted(OUTPUTS | {"figures.zip"}):
             download(page, output, filename)
         record = verify_record(output, pdb, sdf)
 
@@ -150,6 +150,7 @@ def main(output):
     assert mcp_result["status"] == "completed" and mcp_result["summary"]["input_contact_residues"] is None
     urls = {item["name"]: item["url"] for item in mcp_result["artifacts"]}
     assert urls.keys() == OUTPUTS
+    assert mcp_result["figure_package"]["url"].endswith(f'/{mcp_plan["id"]}/artifacts/figures.zip')
     credential = base64.b64encode(f"bioagent:{token}".encode("ascii")).decode("ascii")
     headers = {"Authorization": f"Basic {credential}"}
     with urlopen(Request(urls[POSES], headers=headers), timeout=10) as response:

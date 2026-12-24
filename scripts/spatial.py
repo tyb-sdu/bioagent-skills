@@ -8,10 +8,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import singlecell
     from .public_source import write_record
     from .singlecell_input import MAX_SPATIAL_UPLOAD_BYTES, SingleCellError, read_h5ad
 else:
+    from figure_export import save_figure
     import singlecell
     from public_source import write_record
     from singlecell_input import MAX_SPATIAL_UPLOAD_BYTES, SingleCellError, read_h5ad
@@ -113,8 +115,7 @@ def _draw(directory, number, label, xy, metrics, retained, y_axis, shared_limits
             ax.invert_yaxis()
     figure.suptitle(f"Spatial RNA QC · {label} · {len(x):,} spots", fontsize=15)
     stem = f"section-{number:02d}"
-    figure.savefig(directory / f"{stem}.png", dpi=155)
-    figure.savefig(directory / f"{stem}.svg")
+    save_figure(figure, directory / f"{stem}.png", directory / f"{stem}.svg")
     return stem
 
 

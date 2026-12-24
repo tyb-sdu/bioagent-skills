@@ -60,6 +60,14 @@ def wait_for_completed(store, record, timeout=90):
     assert record["status"] == "completed", record
     assert record["progress"] == 100, record
     assert set(record["artifacts"]) == set(record["plan"]["outputs"]), record
+    if any(name.endswith(".png") for name in record["artifacts"]):
+        assert record["figure_package"] == "figures.zip"
+        with ZipFile(store.artifact(job_id, "figures.zip")) as figures:
+            names = set(figures.namelist())
+            assert "figure-notes.txt" in names
+            assert record["plan"]["id"] in figures.read("figure-notes.txt").decode()
+            for ext in ("png", "svg", "pdf"):
+                assert any(name.endswith("." + ext) for name in names), names
     return record
 
 

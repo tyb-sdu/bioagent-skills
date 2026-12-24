@@ -10,9 +10,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
+    from figure_export import save_figure
     from public_source import write_record
     from table_input import delimited_rows
 
@@ -222,7 +224,6 @@ def _p_value(value):
 
 def _plot(directory, profiles, time, at_risk, test):
     import numpy as np
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator, PercentFormatter
@@ -239,7 +240,9 @@ def _plot(directory, profiles, time, at_risk, test):
         color, code, label = palette[index], profile["group_id"], profile["group"]
         legend = f"{code} · {label}" if label.isascii() else code
         duration, survival = profile["time"], profile["survival"]
-        curve.step(np.r_[0.0, duration], np.r_[1.0, survival], where="post", linewidth=2, color=color, label=legend)
+        style = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)), (0, (8, 2)))[index]
+        curve.step(np.r_[0.0, duration], np.r_[1.0, survival], where="post",
+                   linewidth=1.6, linestyle=style, color=color, label=f"{legend} (n = {profile['samples']})")
         censored = profile["censor_counts"] > 0
         curve.scatter(duration[censored], survival[censored], marker="+", color=color, s=36, zorder=3)
         for tick, count in zip(ticks, tick_risk[:, index]):
@@ -252,7 +255,7 @@ def _plot(directory, profiles, time, at_risk, test):
     curve.set(title=f"Kaplan–Meier survival\n{subtitle}", ylabel="Survival probability", ylim=(-.025, 1.035))
     curve.yaxis.set_major_formatter(PercentFormatter(1.0))
     curve.grid(axis="y", alpha=.23)
-    curve.legend(loc="upper right", framealpha=.92, fontsize=9, ncols=2)
+    curve.legend(loc="center left", bbox_to_anchor=(1, .5), frameon=False, fontsize=8)
     risk.set(title="Number at risk", xlabel="Follow-up time (input units)", xlim=(-.05 * end, 1.06 * end),
              xticks=ticks, yticks=range(len(profiles)), yticklabels=[profile["group_id"] for profile in profiles],
              ylim=(len(profiles) - .5, -.5))
@@ -261,9 +264,7 @@ def _plot(directory, profiles, time, at_risk, test):
     risk.set_axisbelow(True)
     for border in ("left", "right", "top"):
         risk.spines[border].set_visible(False)
-    figure.savefig(directory / "plot.png", dpi=175)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _write_csv(directory, name, fields, rows):

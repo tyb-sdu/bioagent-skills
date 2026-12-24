@@ -1,7 +1,13 @@
 """Two-group tests and volcano plots for log2 quantitative omics features."""
 
-from math import hypot, log10, sqrt
+from math import hypot, sqrt
 from statistics import mean, stdev
+
+
+if __package__:
+    from .figure_export import save_figure, volcano
+else:
+    from figure_export import save_figure, volcano
 
 
 MIN_REPLICATES, ALPHA = 3, .05
@@ -61,21 +67,6 @@ def save_volcano(tested, png, svg, *, title, empty_message):
     figure = Figure(figsize=(7.8, 4.8), layout="constrained")
     FigureCanvasAgg(figure)
     ax = figure.subplots()
-    for direction, label, color in (("up", "Higher in comparison", "#a42350"),
-                                    ("down", "Lower in comparison", "#147d86"),
-                                    ("none", "FDR > 0.05 or zero effect", "#7d8992")):
-        points = [row for row in tested if row["direction"] == direction]
-        if points:
-            ax.scatter([row["log2_fold_change"] for row in points],
-                       [-log10(max(row["fdr_bh"], 1e-300)) for row in points],
-                       s=18, alpha=.65, color=color, label=label, linewidths=0)
-    if tested:
-        ax.axhline(-log10(ALPHA), color="#606a74", linestyle=":", linewidth=1)
-        ax.axvline(0, color="#606a74", linestyle=":", linewidth=1)
-        ax.legend(frameon=False, fontsize=8)
-    else:
-        ax.text(.5, .5, empty_message, ha="center", va="center", transform=ax.transAxes)
-    ax.set(xlabel="Log2 fold change (comparison − reference)", ylabel="−log10(BH-adjusted p-value)", title=title)
-    ax.grid(alpha=.17)
-    figure.savefig(png, dpi=160)
-    figure.savefig(svg)
+    points = ((row["log2_fold_change"], row["fdr_bh"]) for row in tested)
+    volcano(ax, points, title, ALPHA, empty_message)
+    save_figure(figure, png, svg)

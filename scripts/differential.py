@@ -19,8 +19,10 @@ import socket
 from typing import Callable
 
 if __package__:
+    from .figure_export import save_figure, volcano
     from .expression import ExpressionError, MAX_MATRIX_BYTES, read_labeled_counts
 else:
+    from figure_export import save_figure, volcano
     from expression import ExpressionError, MAX_MATRIX_BYTES, read_labeled_counts
 
 
@@ -255,16 +257,10 @@ def plot_volcano(path: Path, rows: list[dict], *, title="Bulk RNA-seq differenti
     figure = Figure(figsize=(8, 5), layout="constrained")
     FigureCanvasAgg(figure)
     ax = figure.subplots()
-    for label, color in (("up", "#9e4330"), ("down", "#146b77"), ("not_significant", "#879291")):
-        points = [(r["log2FoldChange"], -math.log10(max(r["padj"], 1e-300))) for r in rows if r["status"] == label]
-        if points:
-            ax.scatter(*zip(*points), color=color, label=label.replace("_", " "), s=15, alpha=.75)
-    ax.axhline(-math.log10(ALPHA), color="#788", linestyle="--", linewidth=1)
-    ax.axvline(0, color="#788", linewidth=1)
-    ax.set(xlabel="log2 fold change (comparison / reference)", ylabel="-log10(BH adjusted p-value)", title=title)
-    ax.grid(alpha=.18)
-    ax.legend(frameon=False)
-    figure.savefig(path, dpi=140)
+    points = ((r["log2FoldChange"], r["padj"]) for r in rows
+              if r["status"] in ("up", "down", "not_significant"))
+    volcano(ax, points, title, ALPHA)
+    save_figure(figure, path)
 
 
 def render_report(job_dir: Path, contrast: dict, summary: dict, model: dict, *,

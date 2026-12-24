@@ -42,7 +42,7 @@ def download(output, plan, token):
         expect(status).to_have_text(re.compile("已完成|失败|已取消"), timeout=150_000)
         assert status.inner_text() == "已完成", page.locator("#job-message").inner_text()
         expect(page.locator("#result-plot")).to_be_visible()
-        for filename in ("report.html", "hsp90-case.zip", "run.json"):
+        for filename in ("report.html", "hsp90-case.zip", "run.json", "figures.zip"):
             link = page.locator(f'#result-links a[href$="/{filename}"]')
             expect(link).to_be_visible()
             response = page.request.get(ORIGIN + link.get_attribute("href"))
@@ -119,8 +119,13 @@ def main(output):
     assert plan["status"] == "pending" and plan["plan"]["id"] == WORKFLOW
     download(output, plan, token)
     summary = check_archive(output)
+    with ZipFile(output / "figures.zip") as figures:
+        assert figures.testzip() is None and figures.read("plot.pdf").startswith(b"%PDF")
+        assert b"RMSD" in figures.read("plot.svg") and b"2XHT" in figures.read("figure-notes.txt")
+        (output / "redocking.png").write_bytes(figures.read("plot.png"))
     result = asyncio.run(tool("get_job", {"job_id": plan["id"]}))
     assert result["status"] == "completed"
+    assert result["figure_package"]["url"] == f'{ORIGIN}/api/jobs/{plan["id"]}/artifacts/figures.zip'
     assert {item["name"] for item in result["artifacts"]} == OUTPUTS
     assert all(result["summary"][key] == value for key, value in summary.items())
 

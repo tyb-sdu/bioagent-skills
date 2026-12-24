@@ -13,9 +13,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .expression import require_analysis_dependencies
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     from expression import require_analysis_dependencies
     from public_source import write_record
 
@@ -208,7 +210,7 @@ def _pairs(samples, groups, psi, usable):
 
 def _plot(directory, sample_rows, psi, usable, pairs, events, with_support):
     import numpy as np
-    from matplotlib import colormaps, rc_context
+    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import PercentFormatter
@@ -255,9 +257,7 @@ def _plot(directory, sample_rows, psi, usable, pairs, events, with_support):
         axis.tick_params(axis="x", labelrotation=55 if len(labels) > 8 else 0, labelsize=8)
     agreement.tick_params(axis="y", labelsize=8)
     figure.colorbar(heat, ax=agreement, label="Median |ΔPSI|", shrink=.72)
-    figure.savefig(directory / "plot.png", dpi=160)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, record, sample_rows):

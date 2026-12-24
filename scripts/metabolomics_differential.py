@@ -9,10 +9,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import differential, intensity_statistics, metabolomics
     from .metabolomics import MetabolomicsError
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import differential
     import intensity_statistics
     import metabolomics
@@ -113,7 +115,7 @@ def prepare_plan(request, *, table=None, groups=None, comparison=None, reference
 
 def _heatmap(directory, tested, matrix, features, order, samples, contrast):
     import numpy as np
-    from matplotlib import colormaps, rc_context
+    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.colors import ListedColormap
     from matplotlib.figure import Figure
@@ -162,9 +164,7 @@ def _heatmap(directory, tested, matrix, features, order, samples, contrast):
         axis = figure.subplots()
         axis.text(.5, .5, "No features met the testing criteria", ha="center", va="center", transform=axis.transAxes)
         axis.set_axis_off()
-    figure.savefig(directory / "heatmap.png", dpi=160)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "heatmap.svg")
+    save_figure(figure, directory / "heatmap.png", directory / "heatmap.svg")
     return len(labels)
 
 

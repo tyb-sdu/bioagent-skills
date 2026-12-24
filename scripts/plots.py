@@ -17,6 +17,12 @@ from textwrap import fill
 import warnings
 
 
+if __package__:
+    from .figure_export import save_figure
+else:
+    from figure_export import save_figure
+
+
 WORKFLOW_ID = "scientific-table-plot"
 TITLE = "科研表格绘图"
 DEFAULT_REQUEST = "用教学表格绘制科研图"
@@ -26,7 +32,6 @@ MAX_TABLE_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 5_000
 MAX_GROUPS = 6
 CHARTS = {"scatter": "散点图", "line": "折线图", "box": "箱线图", "histogram": "直方图"}
-DEFAULT_TITLES = {"scatter": "Scatter plot", "line": "Line plot", "box": "Box plot", "histogram": "Histogram"}
 THEMES = {"paper": (6.4, 4.4, 10), "slides": (8.0, 4.8, 14)}
 COLORS = ("#146a8b", "#a7442e", "#237266", "#6653a0", "#816112", "#4e5866")
 MARKERS = ("o", "s", "^", "D", "P", "X")
@@ -280,19 +285,19 @@ def _render(directory: Path, data: PlotData, spec: dict) -> dict:
         FigureCanvasAgg(figure)
         axis = figure.subplots()
         axis.grid(axis="y", color="#dbe3e9", linewidth=0.65)
-        title = spec["title"] or DEFAULT_TITLES[spec["chart"]]
-        figure.suptitle(fill(title, 46), x=0.04, ha="left", fontweight="bold", fontsize=font_size * 1.32)
+        if spec["title"]:
+            figure.suptitle(fill(spec["title"], 46), x=0.04, ha="left", fontweight="bold", fontsize=font_size * 1.15)
         axis.set_xlabel(fill(spec["xlabel"] or spec["x"], 44))
         axis.set_ylabel(fill(spec["ylabel"] or spec["y"] or "Count", 36))
         detail = _draw(axis, data, spec["chart"], font_size)
         try:
-            for filename in OUTPUTS[:3]:
-                figure.savefig(directory / filename, dpi=300)
+            rendered = save_figure(figure, directory / "plot.png", directory / "figure.svg",
+                                   pdf=directory / "figure.pdf", slides=spec["theme"] == "slides")
         except UserWarning as error:
             if str(error).startswith("constrained_layout"):
                 raise PlotError("图中文字太密，请缩短标题、坐标标签或分组名称。") from error
             raise PlotError("计算主机缺少图中文字所需的字体。请使用受支持的字体或修改图中文字。") from error
-    return {"width_inches": width, "height_inches": height, "png_dpi": 300, **detail}
+    return {**rendered, **detail}
 
 
 def run_analysis(directory: Path, mode: str, progress: Callable[[int, str], None], *, spec: dict) -> list[str]:

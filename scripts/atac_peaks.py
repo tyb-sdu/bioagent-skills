@@ -8,9 +8,11 @@ import socket
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from .figure_export import save_figure
     from . import chip_peaks
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import chip_peaks
     from public_source import write_record
 
@@ -128,7 +130,7 @@ def _report(directory, lengths, summary, qvalue):
     overlap.yaxis.set_major_locator(MaxNLocator(integer=True))
     for axis in (length_plot, overlap):
         axis.spines[["top", "right"]].set_visible(False)
-    figure.savefig(directory / "plot.png", dpi=150)
+    save_figure(figure, directory / "plot.png")
 
     with (directory / LENGTHS).open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")

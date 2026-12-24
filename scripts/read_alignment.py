@@ -19,9 +19,11 @@ from zipfile import BadZipFile, ZipFile
 from zlib import error as ZlibError
 
 if __package__:
+    from .figure_export import save_figure
     from . import fastq_qc
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import fastq_qc
     from public_source import write_record
 
@@ -281,7 +283,7 @@ def _report(directory, stats, layout):
     axis.barh(["Primary reads"], [stats["unmapped"]], left=stats["mapped"], color="#aebac4", label="Unmapped")
     axis.set(xlim=(0, stats["reads"]), xlabel="Read count")
     axis.legend(frameon=False, loc="upper right")
-    figure.savefig(directory / "plot.png", dpi=150)
+    save_figure(figure, directory / "plot.png")
     chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     citations = " · ".join(f'<a href="{url}">{label}</a>' for label, url in CITATIONS.items())
     paired = (f'<li>正确配对的读段 {stats["properly_paired"]:,}</li>' if layout == "paired-end" else "")

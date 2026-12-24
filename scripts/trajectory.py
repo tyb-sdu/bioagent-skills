@@ -15,6 +15,12 @@ from pathlib import Path
 from typing import Callable
 
 
+if __package__:
+    from .figure_export import save_figure
+else:
+    from figure_export import save_figure
+
+
 WORKFLOW_ID = "trajectory-geometry"
 DEFAULT_REQUEST = "分析这条教学轨迹，给我一份报告"
 OUTPUTS = ("report.html", "metrics.csv", "plot.png", "run.json")
@@ -165,12 +171,12 @@ def _write_plot(path: Path, rows: list[tuple[int, float, float]]) -> None:
     figure = Figure(figsize=(8, 4.5), layout="constrained")
     FigureCanvasAgg(figure)
     axes = figure.subplots(2, 1, sharex=True)
-    for axis, values, label, color in zip(axes, (rmsd, gyration), ("RMSD (Å)", "Geometric radius (Å)"), ("#127b73", "#2c5a91")):
+    for axis, values, label, color in zip(axes, (rmsd, gyration), ("RMSD (Å)", "Radius of gyration (Å)"), ("#127b73", "#2c5a91")):
         axis.plot(frames, values, color=color, linewidth=2)
         axis.set_ylabel(label)
         axis.grid(alpha=0.22)
     axes[-1].set_xlabel("Frame index (0-based)")
-    figure.savefig(path, dpi=140)
+    save_figure(figure, path)
 
 
 def _write_report(job_dir: Path, rows: list[tuple[int, float, float]], metadata: dict) -> None:

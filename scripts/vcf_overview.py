@@ -16,9 +16,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from zlib import error as ZlibError
 
 if __package__:
+    from .figure_export import save_figure
     from .plots import require_analysis_dependencies
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     from plots import require_analysis_dependencies
     from public_source import write_record
 
@@ -278,8 +280,7 @@ def _plot(directory, counts):
         axis.yaxis.set_major_locator(MaxNLocator(integer=True))
         axis.grid(axis="y", alpha=.18)
         axis.set_axisbelow(True)
-    figure.savefig(directory / "plot.png", dpi=160)
-    figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, record, samples):

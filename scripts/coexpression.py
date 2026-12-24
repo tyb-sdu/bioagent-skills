@@ -11,11 +11,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import expression_matrix as matrix
     from .plots import require_analysis_dependencies as require_plot_dependencies
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
+    from figure_export import save_figure
     import expression_matrix as matrix
     from plots import require_analysis_dependencies as require_plot_dependencies
     from public_source import write_record
@@ -119,7 +121,6 @@ def _rank(raw, target_gene):
 
 
 def _plot(directory, target_gene, valid):
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator
@@ -150,9 +151,7 @@ def _plot(directory, target_gene, valid):
         axis.grid(axis=grid, alpha=.18)
         axis.set_axisbelow(True)
         axis.spines[["top", "right"]].set_visible(False)
-    figure.savefig(directory / "plot.png", dpi=175)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, target_gene, summary):

@@ -9,9 +9,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from .figure_export import save_figure
     from . import bam_coverage, read_alignment
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import bam_coverage
     import read_alignment
     from public_source import write_record
@@ -180,7 +182,7 @@ def _report(directory, summary):
     axis.barh(("SNP", "Short INDEL"), values, color=("#167972", "#687aaa"))
     axis.set(xlabel="Variant records", xlim=(0, max(1, max(values) * 1.12)))
     axis.xaxis.set_major_locator(MaxNLocator(integer=True))
-    figure.savefig(directory / "plot.png", dpi=150)
+    save_figure(figure, directory / "plot.png")
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>
 <style>body{{font:16px/1.6 system-ui;margin:32px auto;max-width:780px;padding:0 16px;color:#193442}}</style>

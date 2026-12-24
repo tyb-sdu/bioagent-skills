@@ -21,6 +21,7 @@ if __package__:
     from . import trajectory as analysis
     from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
+    from .figure_notes import BUNDLE, seal
 else:
     import trajectory as analysis
     import atac
@@ -67,6 +68,7 @@ else:
     import survival
     import vcf_overview
     from public_source import SourceError
+    from figure_notes import BUNDLE, seal
 
 
 JOB_ID = re.compile(r"[a-f0-9]{32}")
@@ -159,7 +161,7 @@ class JobStore:
 
     @staticmethod
     def _artifact_path(directory: Path, name: str) -> Path:
-        if name not in ARTIFACTS:
+        if name not in ARTIFACTS and name != BUNDLE:
             raise JobError("找不到该结果文件。")
         path = directory / name
         if path.is_symlink() or path.resolve() != path or not path.is_file():
@@ -680,9 +682,12 @@ class JobStore:
         """, (job_id, status, plan["request"], json.dumps(plan, ensure_ascii=False),
               100 if status == "completed" else 0, message, json.dumps(artifacts), now, now, now))
 
-    @staticmethod
-    def _record(db, row):
+    def _record(self, db, row):
         record = _public_record(row)
+        if record["status"] == "completed":
+            with suppress(JobError, OSError):
+                self._artifact_path(self._directory(record["id"]), BUNDLE)
+                record["figure_package"] = BUNDLE
         if record["plan"]["id"] == sequencing_batch.WORKFLOW_ID:
             samples = db.execute("""
                 SELECT sample_id, status, progress, message, result_ids
@@ -729,6 +734,7 @@ class JobStore:
                     raise RuntimeError("Unexpected batch sample outputs")
                 for name in artifacts:
                     self._artifact_path(source, name)
+                seal(source, plan)
                 target = self._directory(child_id)
                 source.rename(target)
                 moved.append((target, source))
@@ -1000,7 +1006,8 @@ class JobStore:
 
     def artifact(self, job_id: str, name: str) -> Path:
         record = self.get(job_id)
-        if record["status"] != "completed" or name not in record["artifacts"]:
+        if record["status"] != "completed" or not (
+                name in record["artifacts"] or (name == BUNDLE and record.get("figure_package") == BUNDLE)):
             raise JobError("找不到该结果文件。")
         return self._artifact_path(self._directory(job_id), name)
 
@@ -1173,6 +1180,7 @@ class JobStore:
                 raise RuntimeError("Analysis returned an unexpected result set")
             for name in artifacts:
                 self._artifact_path(directory, name)
+            seal(directory, plan)
             self._finish(job_id, "completed", completion, artifacts)
         except _JobCancelled:
             self._finish(job_id, "cancelled", "任务已取消。")
@@ -1189,7 +1197,7 @@ class JobStore:
             self._finish(job_id, "failed", str(error))
         except Exception:
             logger.exception("Unexpected analysis worker error for %s", job_id)
-            self._finish(job_id, "failed", "分析未完成，本机执行进程遇到了意外错误。")
+            self._finish(job_id, "failed", "计算主机执行失败。请将任务编号交给管理员查看日志。")
         finally:
             stopped.set()
             thread.join()

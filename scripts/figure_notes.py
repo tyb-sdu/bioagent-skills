@@ -1,0 +1,70 @@
+"""Interpretation notes for exported figures. The workflow owns the numeric results."""
+
+from zipfile import ZipFile
+
+if __package__:
+    from .figure_export import BUNDLE, _append
+else:
+    from figure_export import BUNDLE, _append
+
+NOTES = {
+    "trajectory-geometry": "RMSD compares each fitted frame with the reference. The radius of gyration uses equal weights. Frame number is not elapsed time.",
+    "expression-matrix-qc": "Library totals describe sequencing depth. Sample correlations use log1p counts per million. Similarity alone does not establish sample identity.",
+    "bulk-rnaseq-de": "Each point represents a tested gene. Positive log2 fold change denotes higher expression in the comparison group. Genes without adjusted P values are omitted.",
+    "scientific-table-plot": "Values retain the units of the selected columns. The run record identifies the axes, group sizes and any excluded rows.",
+    "geo-expression-import": "Each sample is classified by the fraction of missing feature values in the submitted matrix. Cut points are inclusive at the upper end.",
+    "human-gene-annotation": "The denominator is input rows, including repeated identifiers. An identifier with several HGNC matches contributes once to the multiple-match category.",
+    "geo-study-report": "The study record distinguishes descriptive comparisons of submitted values from inference on raw counts. A sample median is calculated over observed features.",
+    "human-singlecell-qc": "QC metrics describe individual cells. Distances in the two-dimensional embedding should not be interpreted as absolute expression differences.",
+    "human-spatial-qc": "Spot locations use the supplied coordinates. Scales for each QC metric are shared across sections of this run.",
+    "human-proteomics-qc": "Detection coverage and observed protein intensity describe different properties. Missing intensities are not measurements of zero abundance.",
+    "metabolomics-peak-qc": "Detection rates refer to measured features. Compare injection-order patterns within the same analytical batch.",
+    "human-methylation-qc": "Coverage and the distribution of observed beta values describe different aspects of sample quality. Detection statistics depend on availability of detection data.",
+    "bulk-splicing-qc": "Event coverage describes the fraction with observations. Compare inclusion values only where sufficient events were observed.",
+    "human-scatac-qc": "Read QC metrics alongside the supplied per-cell measurements. Missing TSS enrichment values do not indicate zero enrichment.",
+    "human-pathway-enrichment": "Interpret enrichment relative to the tested collection and analysis mode. Overlapping gene sets may share the same signal.",
+    "human-singlecell-clustering": "Points represent cells. Clusters reflect the selected graph and resolution. Marker-derived labels are provisional.",
+    "human-singlecell-pseudobulk": "The comparison uses counts aggregated by sample. Cells from the same sample are not independent biological replicates.",
+    "human-spatial-expression": "Coordinates locate measured spots in each section. A spatial association alone does not identify the cell type responsible for the signal.",
+    "human-spatial-region-comparison": "Coverage counts QC-passing spots per section. When available, differential results use paired donor profiles. Spot counts do not measure replication.",
+    "human-proteomics-differential": "Each point represents a protein with a valid test. Effects are differences on the log2 scale. Refer to the table for observed sample counts and confidence intervals.",
+    "human-vcf-overview": "Variant summaries describe the submitted records. Counts depend on filtering and the regions assessed.",
+    "human-peak-annotation": "Annotation classes and distance to the nearest transcription start site describe genomic position. Proximity does not establish regulatory function.",
+    "metabolomics-peak-differential": "Volcano points are tested features. The heatmap displays a selected subset and is not an independent validation. A feature is not necessarily an identified metabolite.",
+    "microbiome-community-overview": "Composition bars show group means. Diversity points represent samples and horizontal lines mark medians. Ordination describes between-sample dissimilarity.",
+    "transcriptome-proteome-overview": "Each correlation compares RNA and protein ranks across matched samples for one gene. The illustrated pair is an example from the same data.",
+    "survival-overview": "Kaplan–Meier estimates use the supplied follow-up units. Read the risk table alongside the curves, particularly where few individuals remain.",
+    "genomic-interval-overlap": "Interval fractions use each input set as its own denominator. Covered bases count the union within each set.",
+    "human-gwas-overview": "The Manhattan plot locates association signals. The quantile plot compares observed and expected P values. Correlated markers may represent one locus.",
+    "human-cnv-overview": "Fractions use observed segment lengths. Pooled sample-bases do not represent the fraction of individuals with an alteration.",
+    "target-gene-coexpression": "Spearman correlations describe rank association across samples. The strongest correlations are selected from the same distribution.",
+    "fastq-read-qc": "Lengths are measured in bases. Position-specific quality uses the reads that reach each position.",
+    "fastq-read-cleaning": "Read counts show retention. At each position, Q30 is the fraction of observed bases with Phred quality of at least 30.",
+    "short-read-alignment": "Alignment counts describe reads. Paired mates can have different alignment outcomes.",
+    "bam-coverage-qc": "Mean depth counts overlapping reads per reference base. Breadth is the fraction covered at least once.",
+    "germline-small-variants": "Counts refer to variant records in the analyzed region. They do not assess clinical significance.",
+    "bulk-rnaseq-gene-counts": "Assignment categories count reads for single-end input and fragments for paired-end input.",
+    "bulk-rnaseq-count-matrix": "Sample totals are sums of assigned counts before normalization. They measure library size rather than gene-specific change.",
+    "chipseq-narrow-peaks": "Peak counts depend on the supplied alignments, controls and calling settings. Counts alone do not measure enrichment strength.",
+    "bulk-atac-narrow-peaks": "Fragment length is measured in base pairs. FRiP is the fraction of eligible fragments overlapping peaks.",
+    "bulk-atac-consensus": "Each fraction refers to the fragments of one sample that overlap the shared consensus set.",
+    "bulk-atac-differential": "Each point represents a tested consensus interval. Positive effects indicate higher accessibility in the comparison group.",
+    "hsp90-structure-case": "Each point represents one predicted pose. RMSD is measured against the 2XHT ligand in the crystal frame. The highest-ranked pose and the closest pose can differ.",
+    "human-hsp90-ligand-docking": "Rank and score refer to predicted poses of the same input ligand. The docking score is not an experimental binding affinity.",
+}
+
+
+def seal(directory, plan):
+    path = directory / BUNDLE
+    if not path.is_file() or path.is_symlink():
+        return
+    with ZipFile(path) as archive:
+        names = sorted(archive.namelist())
+    workflow = plan["id"]
+    lines = [workflow, "Input: " + plan["input_mode"], "", NOTES[workflow]]
+    if workflow == "scientific-table-plot" and plan["plot"]["chart"] == "box":
+        lines.append("Boxes span the interquartile range. The line marks the median. Whiskers extend to the most extreme values within 1.5 interquartile ranges of the quartiles. All observations are shown.")
+    if plan["input_mode"] == "demo":
+        lines.insert(2, "Demonstration run.")
+    lines += ["", *names]
+    _append(directory, {"figure-notes.txt": ("\n".join(lines) + "\n").encode()})

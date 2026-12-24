@@ -12,9 +12,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import expression
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import expression
     from public_source import write_record
 
@@ -212,8 +214,7 @@ def _plot(directory, batches, profiles):
         for ax in (coverage, signal):
             ax.set_xlabel("Injection order")
             ax.grid(alpha=.17)
-    figure.savefig(directory / "plot.png", dpi=150)
-    figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, result):

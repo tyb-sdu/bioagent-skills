@@ -14,10 +14,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .bed_input import bed_records
     from .plots import require_analysis_dependencies
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     from bed_input import bed_records
     from plots import require_analysis_dependencies
     from public_source import write_record
@@ -185,7 +187,6 @@ def _compare(directory, rows_a, rows_b):
 
 
 def _plot(directory, summary, contigs):
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import EngFormatter, PercentFormatter
@@ -223,9 +224,7 @@ def _plot(directory, summary, contigs):
         axis.set_axisbelow(True)
         axis.grid(axis="x", alpha=.18)
         axis.spines[["top", "right"]].set_visible(False)
-    figure.savefig(directory / "plot.png", dpi=170)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, summary):

@@ -5,9 +5,11 @@ from heapq import heappush, heapreplace
 from importlib.metadata import version
 
 if __package__:
+    from .figure_export import save_figure
     from . import expression, plots
     from .public_source import SourceError
 else:
+    from figure_export import save_figure
     import expression
     import plots
     from public_source import SourceError
@@ -89,11 +91,8 @@ def _principal_components(features):
 
 
 def _save(figure, directory, name):
-    from matplotlib import rc_context
 
-    figure.savefig(directory / f"{name}.png", dpi=180, facecolor="white")
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / f"{name}.svg", facecolor="white")
+    save_figure(figure, directory / f"{name}.png", directory / f"{name}.svg")
     return [f"{name}.png", f"{name}.svg"]
 
 

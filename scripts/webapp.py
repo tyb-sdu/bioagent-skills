@@ -87,6 +87,7 @@ MAX_CREATE_BYTES = 4 * max((MAX_SPATIAL_UPLOAD_BYTES + 2) // 3 + (spatial_region
                            2 * ((fastq_qc.MAX_UPLOAD_BYTES + 2) // 3) + (read_alignment.MAX_REFERENCE_BYTES + 2) // 3) + 4096
 JOB_ROUTE = re.compile(r"/api/jobs/([0-9a-f]{32})(?:/(submit|cancel|retry|study|artifacts/([a-z0-9.-]+)))?")
 ARTIFACT_TYPES = {
+    "figures.zip": "application/zip",
     "report.html": "text/html; charset=utf-8",
     hsp90_case.ARCHIVE: "application/zip",
     ligand_docking.ARCHIVE: "application/zip",

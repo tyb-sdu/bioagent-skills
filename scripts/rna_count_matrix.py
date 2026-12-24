@@ -7,9 +7,11 @@ import re
 import socket
 
 if __package__:
+    from .figure_export import save_figure
     from . import differential, expression, fastq_qc, rna_counts
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import differential
     import expression
     import fastq_qc
@@ -165,7 +167,7 @@ def _render(directory, samples, totals, detected, genes):
     axis.barh(list(reversed(samples[:shown])), list(reversed(totals[:shown])), color="#227d73")
     axis.set(xlabel="Assigned reads or fragments")
     axis.spines[["top", "right"]].set_visible(False)
-    figure.savefig(directory / "plot.png", dpi=150)
+    save_figure(figure, directory / "plot.png")
 
     with (directory / SAMPLE_STATS).open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")

@@ -7,8 +7,10 @@ import re
 import socket
 
 if __package__:
+    from .import_figures import mapping_chart
     from .public_source import SourceError, download, write_record
 else:
+    from import_figures import mapping_chart
     from public_source import SourceError, download, write_record
 
 
@@ -132,6 +134,6 @@ def run_analysis(directory, mode, progress, *, file_format):
     report = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title><h1>{TITLE}</h1>'
               f"<p>{heading}</p><p>共 {summary['rows']} 行，唯一匹配 {summary['matched']} 行，"
               f"一对多 {summary['multiple']} 行，未匹配 {summary['unmatched']} 行。</p>"
-              f"<p>{LIMITS}</p><p>使用 feature_id 或 input_row 将结果关联回原表。一对多匹配逐条保留。</p></html>")
+              f"{mapping_chart(directory, summary)}<p>{LIMITS}</p><p>使用 feature_id 或 input_row 将结果关联回原表。一对多匹配逐条保留。</p></html>")
     (directory / "report.html").write_text(report, encoding="utf-8")
     return list(OUTPUTS)

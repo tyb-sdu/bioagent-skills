@@ -11,9 +11,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
+    from figure_export import save_figure
     from public_source import write_record
     from table_input import delimited_rows
 
@@ -244,7 +246,7 @@ def _summaries(profiles, taxa, labels, diversity, counts, distances):
 
 def _plot(directory, taxa, composition, groups, indexes, counts, diversity, points, ordination):
     import numpy as np
-    from matplotlib import colormaps, rc_context
+    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator, PercentFormatter
@@ -287,9 +289,7 @@ def _plot(directory, taxa, composition, groups, indexes, counts, diversity, poin
     for axis in (bars, pcoa, richness, shannon):
         axis.grid(axis="y", alpha=.18)
         axis.set_axisbelow(True)
-    figure.savefig(directory / "plot.png", dpi=165)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _csv(directory, name, header, rows):

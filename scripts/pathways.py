@@ -14,9 +14,11 @@ from textwrap import shorten
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import gene_annotation, study_enrichment as reference
     from .public_source import SourceError, download, write_record
 else:
+    from figure_export import save_figure
     import gene_annotation
     import study_enrichment as reference
     from public_source import SourceError, download, write_record
@@ -297,7 +299,6 @@ def _ranked(directory, terms, genes):
 
 
 def _plot(directory, rows, mode):
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -323,9 +324,7 @@ def _plot(directory, rows, mode):
         axis.text(.5, .5, "No eligible pathway results", ha="center", va="center", transform=axis.transAxes)
         axis.set_axis_off()
     axis.set_title("Over-representation analysis" if is_ora else "Preranked GSEA")
-    figure.savefig(directory / "plot.png", dpi=165)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, record):

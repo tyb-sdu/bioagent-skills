@@ -11,8 +11,10 @@ import socket
 import zlib
 
 if __package__:
+    from .import_figures import missing_chart
     from .public_source import SourceError, download, write_record
 else:
+    from import_figures import missing_chart
     from public_source import SourceError, download, write_record
 
 
@@ -104,7 +106,7 @@ def _sheet_text(value):
     return "'" + value if value.startswith(("=", "+", "-", "@")) else value
 
 
-def import_matrix(stream, directory, accession, platform, progress, *, allow_metadata_only=False):
+def import_matrix(stream, directory, accession, platform, progress, *, allow_metadata_only=False, missing_by_sample=None):
     records = _records(stream)
     fields = {"!Series_geo_accession", "!Sample_geo_accession", "!Sample_organism_ch1", "!Sample_title", "!Sample_platform_id"}
     if allow_metadata_only:
@@ -154,6 +156,8 @@ def import_matrix(stream, directory, accession, platform, progress, *, allow_met
 
     features = set()
     missing = 0
+    if missing_by_sample is not None:
+        missing_by_sample.extend([0] * count)
     with (directory / "expression.tsv").open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output, delimiter="\t", lineterminator="\n")
         writer.writerow(["feature_id", *sample_ids])
@@ -166,9 +170,11 @@ def import_matrix(stream, directory, accession, platform, progress, *, allow_met
             if len(features) > min(MAX_FEATURES, MAX_CELLS // count):
                 raise SourceError("表达矩阵的特征数或数据点数超过工作流上限。")
             values = [value.strip() for value in row[1:]]
-            for value in values:
+            for column, value in enumerate(values):
                 if value.upper() in ("", "NA", "NULL", "NAN"):
                     missing += 1
+                    if missing_by_sample is not None:
+                        missing_by_sample[column] += 1
                 else:
                     try:
                         if not math.isfinite(float(value)):
@@ -207,9 +213,11 @@ def run_analysis(directory, mode, progress, *, source):
     progress(10, "正在读取 GEO 表格。")
     content = download(source["url"], MAX_DOWNLOAD) if source else DEMO
     progress(40, "正在校验样本物种和矩阵结构。")
+    missing_by_sample = []
     try:
         with (gzip.GzipFile(fileobj=BytesIO(content)) if source else BytesIO(content)) as stream:
             summary = import_matrix(stream, directory, accession, source["platform"] if source else "", progress,
+                                    missing_by_sample=missing_by_sample,
                                     allow_metadata_only=bool(source and source.get("study_preview")))
     except (OSError, EOFError, UnicodeError, csv.Error, zlib.error) as error:
         raise SourceError("无法读取该 GEO 压缩表格，请核对下载文件。") from error
@@ -219,6 +227,7 @@ def run_analysis(directory, mode, progress, *, source):
     label = escape(accession) if source else "合成教学数据"
     report = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{TITLE}</title><h1>{TITLE}</h1>'
               f"<p>来源 {label} · 平台 {summary['platform']}</p><p>样本 {summary['samples']}，特征 {summary['features']}，"
-              f"缺失值 {summary['missing']}。</p><p>{LIMITS}</p><p>按样本编号核对 samples.tsv，然后填写 groups.tsv。</p></html>")
+              f"缺失值 {summary['missing']}。</p>"
+              f"{missing_chart(directory, summary['features'], missing_by_sample)}<p>{LIMITS}</p><p>按样本编号核对 samples.tsv，然后填写 groups.tsv。</p></html>")
     (directory / "report.html").write_text(report, encoding="utf-8")
     return list(OUTPUTS)

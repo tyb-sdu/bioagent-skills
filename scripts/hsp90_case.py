@@ -14,8 +14,10 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     from public_source import write_record
 
 
@@ -209,14 +211,23 @@ def _plot(path, rows):
     figure = Figure(figsize=(7.3, 3.9), layout="constrained")
     FigureCanvasAgg(figure)
     axis = figure.subplots()
+    closest = min(rows, key=lambda row: row[2])[0]
+    others = [(rmsd, score) for rank, score, rmsd in rows if rank not in (1, closest)]
+    if others:
+        axis.scatter(*zip(*others), color="#8294a4", s=27, label="Other poses")
     for rank, score, rmsd in rows:
-        axis.scatter(rmsd, score, color="#1c716b" if rank == 1 else "#8396ab", s=50)
-        axis.annotate(str(rank), (rmsd, score), xytext=(6, 2), textcoords="offset points", fontsize=8)
-    axis.axvline(RMSD_THRESHOLD, color="#99754e", linestyle="--", linewidth=1)
+        if rank == 1:
+            label = "Rank 1 (lowest RMSD)" if closest == 1 else "Rank 1"
+            axis.scatter(rmsd, score, color="#14618c", s=46, marker="D", label=label)
+        elif rank == closest:
+            axis.scatter(rmsd, score, color="#b34b0f", s=52, marker="^", label=f"Lowest RMSD (rank {rank})")
+    axis.axvline(RMSD_THRESHOLD, color="#52606c", linestyle="--", linewidth=.8,
+                 label=f"{RMSD_THRESHOLD:.1f} Å reference", zorder=0)
     axis.set(xlabel="Crystal-frame heavy-atom RMSD (Å)", ylabel="Vina score (kcal/mol)",
-             title="2XHT · C0Y redocking")
-    axis.grid(alpha=.15)
-    figure.savefig(path, dpi=150)
+             title="Human Hsp90α · 2XHT · C0Y redocking")
+    axis.set_xlim(left=0)
+    axis.legend(loc="upper center", bbox_to_anchor=(.5, -.18), frameon=False, ncols=4, fontsize=8)
+    save_figure(figure, path)
 
 
 def _report(directory, contacts, poses, summary):

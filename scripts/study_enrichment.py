@@ -9,9 +9,11 @@ import re
 from textwrap import shorten
 
 if __package__:
+    from .figure_export import save_figure
     from . import differential
     from .public_source import SourceError, download
 else:
+    from figure_export import save_figure
     import differential
     from public_source import SourceError, download
 
@@ -155,8 +157,7 @@ def _figure(directory, rows):
     axis.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, 1.01), frameon=False, ncols=2,
                 title="Point size represents hit count")
     figure.suptitle("GO biological process and Reactome")
-    figure.savefig(directory / "enrichment.png", dpi=200)
-    figure.savefig(directory / "enrichment.svg")
+    save_figure(figure, directory / "enrichment.png", directory / "enrichment.svg")
 
 
 def create_enrichment(directory):

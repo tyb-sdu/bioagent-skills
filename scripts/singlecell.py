@@ -11,9 +11,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .public_source import write_record
     from .singlecell_input import COLUMN, MAX_GENES, MAX_UPLOAD_BYTES, SingleCellError, read_h5ad
 else:
+    from figure_export import save_figure
     from public_source import write_record
     from singlecell_input import COLUMN, MAX_GENES, MAX_UPLOAD_BYTES, SingleCellError, read_h5ad
 
@@ -214,8 +216,7 @@ def _plot(directory, groups, qc_values, retained, coords):
                 ax.scatter(points[:, 0], points[:, 1], s=7, alpha=.65, linewidths=0, color=color, label=label)
         ax.set(xlabel="UMAP 1", ylabel="UMAP 2", xticks=[], yticks=[])
         ax.legend(loc="best", frameon=True, fontsize=7, ncol=2 if len(labels) > 6 else 1, markerscale=1.4)
-    figure.savefig(directory / "plot.png", dpi=180)
-    figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _render_report(directory, record, samples):

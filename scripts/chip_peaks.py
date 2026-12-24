@@ -9,9 +9,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from .figure_export import save_figure
     from . import bam_coverage, peak_annotation, read_alignment
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import bam_coverage
     import peak_annotation
     import read_alignment
@@ -206,7 +208,7 @@ def _report(directory, counts, treatment, control, plan):
         axis.text(.5, .55, "No peaks at the selected threshold", ha="center", transform=axis.transAxes)
     axis.set(ylabel="Narrow peaks", ylim=(0, max(1, max(counts.values(), default=0)) * 1.15))
     axis.yaxis.set_major_locator(MaxNLocator(integer=True))
-    figure.savefig(directory / "plot.png", dpi=150)
+    save_figure(figure, directory / "plot.png")
     unit = "片段" if plan["layout"] == "paired-end" else "读段"
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{TITLE}</title>

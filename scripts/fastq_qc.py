@@ -11,10 +11,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .plots import require_analysis_dependencies
     from .public_source import write_record
     from .table_input import GZIP_MAGIC, decoded_lines
 else:
+    from figure_export import save_figure
     from plots import require_analysis_dependencies
     from public_source import write_record
     from table_input import GZIP_MAGIC, decoded_lines
@@ -179,7 +181,6 @@ def write_csv(directory, name, fields, rows):
 
 
 def _plot(directory, lengths, cycles):
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator
@@ -209,9 +210,7 @@ def _plot(directory, lengths, cycles):
         axis.set_axisbelow(True)
         axis.grid(axis="y", alpha=.2)
         axis.spines[["top", "right"]].set_visible(False)
-    figure.savefig(directory / "plot.png", dpi=170)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, summary):

@@ -15,10 +15,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .plots import require_analysis_dependencies
     from .public_source import write_record
     from .table_input import streamed_table
 else:
+    from figure_export import save_figure
     from plots import require_analysis_dependencies
     from public_source import write_record
     from table_input import streamed_table
@@ -200,7 +202,6 @@ def _write_table(path, fields, rows, delimiter="\t"):
 
 
 def _plot(directory, groups, expected, observed, cutoff, threshold):
-    from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator
@@ -241,9 +242,7 @@ def _plot(directory, groups, expected, observed, cutoff, threshold):
         axis.spines[["top", "right"]].set_visible(False)
         axis.set_axisbelow(True)
         axis.grid(axis="y", alpha=.19)
-    figure.savefig(directory / "plot.png", dpi=175)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg", dpi=175)
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, summary, threshold, ranked):

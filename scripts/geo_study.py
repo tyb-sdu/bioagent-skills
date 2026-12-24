@@ -19,9 +19,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import zlib
 
 if __package__:
+    from .figure_export import merge_figure, save_figure
     from . import differential, expression, gene_annotation, geo_import, plots, study_diagnostics, study_enrichment
     from .public_source import SourceError, download, write_record
 else:
+    from figure_export import merge_figure, save_figure
     import differential
     import expression
     import gene_annotation
@@ -190,7 +192,7 @@ def _descriptive(source_dir, directory, selection, progress):
     axis.set(xlim=(-.5, 1.5), xticks=[0, 1], xticklabels=["Reference", "Comparison"],
              ylabel="Median of observed expression values", title="Expression overview by sample")
     axis.grid(axis="y", alpha=.22)
-    figure.savefig(directory / "plot.png", dpi=200)
+    save_figure(figure, directory / "plot.png")
     return {"features": features, "comparable": comparable, "samples_with_values": sum(bool(x) for x in by_sample.values())}, {}
 
 
@@ -262,10 +264,12 @@ def _raw_counts(directory, spec, selection, progress):
     shutil.copyfile(directory / "groups.tsv", working / "groups.tsv")
     expression.run_analysis(working, "counts-tsv", lambda n, message: progress(30 + n // 5, message))
     shutil.copyfile(working / "metrics.csv", directory / "sample-qc.csv")
+    merge_figure(directory, working, "sample-qc")
     shutil.copyfile(working / "plot.png", directory / "sample-qc.png")
     shutil.copyfile(working / "run.json", directory / "qc-run.json")
     differential.run_analysis(working, "bulk-tsv", lambda n, message: progress(50 + n // 3, message),
                               contrast={"comparison": "comparison", "reference": "reference"})
+    merge_figure(directory, working, "volcano")
     shutil.copyfile(working / "plot.png", directory / "plot.png")
     shutil.copyfile(working / "run.json", directory / "de-run.json")
     with (working / "differential.csv").open(encoding="utf-8", newline="") as source, \

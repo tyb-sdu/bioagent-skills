@@ -9,9 +9,11 @@ import socket
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from .figure_export import save_figure
     from . import fastq_qc
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import fastq_qc
     from public_source import write_record
 
@@ -172,7 +174,7 @@ def _plot(rows, output):
     breadth.xaxis.set_major_formatter(PercentFormatter(1))
     for axis in (depth, breadth):
         axis.spines[["top", "right"]].set_visible(False)
-    figure.savefig(output, dpi=150)
+    save_figure(figure, output)
 
 
 def _report(directory, total):

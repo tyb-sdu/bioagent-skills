@@ -14,9 +14,11 @@ from statistics import median
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .expression import require_analysis_dependencies
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     from expression import require_analysis_dependencies
     from public_source import write_record
 
@@ -223,7 +225,7 @@ def _csv(path, fields, rows):
 
 def _plot(directory, cells, samples, thresholds):
     import numpy as np
-    from matplotlib import colormaps, rc_context
+    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import PercentFormatter
@@ -273,9 +275,7 @@ def _plot(directory, cells, samples, thresholds):
                 xticklabels=[row[1] for row in samples], ylim=(0, 1.04))
     outcome.yaxis.set_major_formatter(PercentFormatter(1))
     outcome.legend(loc="upper center", bbox_to_anchor=(.5, -.12), frameon=False, ncols=4, fontsize=8)
-    figure.savefig(directory / "plot.png", dpi=155)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, record, samples):

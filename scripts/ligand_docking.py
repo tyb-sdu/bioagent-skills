@@ -12,9 +12,11 @@ from subprocess import TimeoutExpired
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from . import hsp90_case as hsp90
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     import hsp90_case as hsp90
     from public_source import write_record
 
@@ -200,10 +202,12 @@ def _report(directory, scores, input_contacts, top_contacts):
     fig = Figure(figsize=(7.3, 3.9), layout="constrained")
     FigureCanvasAgg(fig)
     axis = fig.subplots()
-    axis.scatter(rank, scores, color="#1c716b")
+    if len(rank) > 1:
+        axis.scatter(rank[1:], scores[1:], color="#657c90", s=28)
+    axis.scatter(rank[0], scores[0], color="#14618c", s=44, marker="D")
     axis.set(xticks=rank, xlabel="Pose rank", ylabel="Vina score (kcal/mol)", title="Human Hsp90α · predicted poses")
     axis.grid(alpha=.18)
-    fig.savefig(directory / "plot.png", dpi=150)
+    save_figure(fig, directory / "plot.png")
 
     image = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     table = "".join(f"<tr><td>{i}</td><td>{score:.3f}</td></tr>" for i, score in zip(rank, scores, strict=True))

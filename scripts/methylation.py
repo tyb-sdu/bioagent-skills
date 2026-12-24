@@ -13,9 +13,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
+    from .figure_export import save_figure
     from .expression import require_analysis_dependencies
     from .public_source import write_record
 else:
+    from figure_export import save_figure
     from expression import require_analysis_dependencies
     from public_source import write_record
 
@@ -162,7 +164,7 @@ def _write_csv(path, header, rows):
 
 def _plot(directory, samples, beta, usable, sample_rows, with_detection):
     import numpy as np
-    from matplotlib import colormaps, rc_context
+    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import PercentFormatter
@@ -201,9 +203,7 @@ def _plot(directory, samples, beta, usable, sample_rows, with_detection):
     quality.xaxis.set_major_formatter(PercentFormatter(1))
     for axis in (histogram, quality):
         axis.grid(alpha=.18)
-    figure.savefig(directory / "plot.png", dpi=150)
-    with rc_context({"svg.fonttype": "none"}):
-        figure.savefig(directory / "figure.svg")
+    save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 
 def _report(directory, summary, samples):
