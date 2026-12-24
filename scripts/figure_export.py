@@ -52,7 +52,7 @@ def _typography(figure, slides):
         for loc in ("left", "center", "right"):
             title = axis.get_title(loc=loc)
             if title:
-                axis.set_title(title, loc=loc, fontsize=16 if slides else 8, fontweight=600,
+                axis.set_title(title, loc=loc, fontsize=16 if slides else 8, fontweight="semibold",
                                color="#152f43", pad=7, linespacing=1.25)
         if not slides:
             for label in (axis.xaxis.label, axis.yaxis.label):
@@ -63,12 +63,12 @@ def _typography(figure, slides):
                     label.set_fontsize(6.75)
     for label in figure.texts:
         if label.get_fontweight() in ("bold", "semibold") or label.get_fontsize() >= 8:
-            label.set_fontweight(600)
+            label.set_fontweight("semibold")
     for text in figure.findobj(Text):
         weight = text.get_fontweight()
         strong = weight in ("bold", "semibold", "demibold", "heavy") or isinstance(weight, int) and weight >= 600
         text.set_fontfamily(list(dict.fromkeys([semibold if strong else regular, *text.get_fontfamily(), "DejaVu Sans"])))
-        text.set_fontweight(600 if strong else 400)
+        text.set_fontweight("semibold" if strong else "normal")
         if isinstance(text.get_color(), str) and text.get_color() in ("black", "k", "#000000"):
             text.set_color(INK)
 
