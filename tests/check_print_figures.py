@@ -128,8 +128,8 @@ TITLES = {
     "bam-coverage-qc-plot": "Alignment coverage",
     "human-vcf-overview-plot": "Genetic variants",
     "bulk-atac-consensus-plot": "Consensus peaks",
-    "human-spatial-qc-section-01": "Spatial transcriptomics · Section 1",
-    "human-spatial-qc-section-02": "Spatial transcriptomics · Section 2",
+    "human-spatial-qc-section-01": "Spatial transcriptomics, section 1",
+    "human-spatial-qc-section-02": "Spatial transcriptomics, section 2",
 }
 
 
@@ -173,7 +173,9 @@ def gallery(output, keys):
             assert book.extract_font(faces[0][0])[3] == serif.read_bytes(), title
             title_spans = [s for s in spans if s["size"] >= 20 and s["bbox"][1] < 55]
             heading_text = "".join(s["text"] for s in title_spans)
-            assert " ".join(heading_text.split()) == title, (title, heading_text, title_spans)
+            # The embedded font maps space and hyphen to their nonbreaking equivalents.
+            heading_text = " ".join(heading_text.split()).translate(str.maketrans("‑‐", "--"))
+            assert heading_text == title, (title, heading_text, title_spans)
             assert keys[index] not in page.get_text(), title
             pix = page.get_pixmap(dpi=144)
             picture = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
