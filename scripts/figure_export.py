@@ -31,6 +31,7 @@ def _paper(figure):
             spine.set_edgecolor(INK)
         # Keep intentional tick lengths (e.g. zero in matrices and risk tables).
         ax.tick_params(which="major", labelsize=6.5, width=.55, pad=2)
+        ax.set_axisbelow(True)
         for grid in ax.get_xgridlines() + ax.get_ygridlines():
             grid.set_linewidth(.4)
             grid.set_color("#b7c3cd")
@@ -47,7 +48,9 @@ def _paper(figure):
                     points.set_rasterized(True)
     for text in figure.findobj(Text):
         size = text.get_fontsize()
-        text.set_fontsize(max(5.5, min(8, size * min(1, scale ** .5))))
+        # Tick labels may be regenerated at draw time. Keep their nominal 6.5 pt size.
+        if size != 6.5:
+            text.set_fontsize(max(5.5, min(8, size * min(1, scale ** .5))))
         if isinstance(text.get_color(), str) and text.get_color() in ("black", "k", "#000000"):
             text.set_color(INK)
     for ax in figure.axes:

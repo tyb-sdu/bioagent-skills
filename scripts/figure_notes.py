@@ -86,6 +86,9 @@ def seal(directory, plan):
     raw = (directory / "run.json").read_bytes()
     record = json.loads(raw)
     counts = _counts(record)
+    if workflow == "human-gene-annotation" and record["summary"]["rows"] != sum(
+            record["summary"][key] for key in ("matched", "multiple", "unmatched")):
+        raise ValueError("Annotation categories do not sum to the number of input rows")
     lines = [workflow, "Input: " + plan["input_mode"], "", NOTES[workflow]]
     if counts:
         lines.extend(["", "  |  ".join(counts)])

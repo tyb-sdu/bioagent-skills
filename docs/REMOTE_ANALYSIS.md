@@ -65,7 +65,7 @@ Gene_C	3	10
 
 在网页选择「科研表格绘图」，上传含表头的 UTF-8 CSV 或 TSV。文件上限 2 MiB，支持至多 5,000 行、48 列和 6 组。散点和折线使用两个数值列，可增选类别列。箱线图用一个类别和一个数值，展示中位数、四分位数、1.5 倍四分位距内的最远观测及叠加的原始点。直方图用一列数值和等宽区间，记录每箱边界和频数。可把轨迹 `metrics.csv` 的帧编号和 RMSD 列画为折线，或从 `differential.csv` 选择平均计数和 log₂ 倍数变化列画散点。选择跳过缺失时，计划和报告都会记录跳过数量。
 
-绘图版式有「论文」和「演示」。每项任务提供 300 DPI PNG、SVG、PDF、HTML 预览和含输入 SHA-256、列名、绘图参数及 Matplotlib 版本的 `run.json`。SVG 保留文字，打开时需要相应字体。PDF 嵌入所用字形。中文标题和标签需要计算主机安装适用字体，例如 Noto Sans CJK SC。 [Matplotlib 导出文档](https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.savefig.html) · [科研图中的原始观测展示](https://doi.org/10.1371/journal.pbio.1002128)
+绘图版式有「论文」和「演示」。论文版默认 183 mm 宽、450 dpi，演示版 300 dpi。每项绘图任务提供 PNG、SVG、PDF、HTML 预览和含输入 SHA-256、列名、绘图参数及 Matplotlib 版本的 `run.json`。SVG 保留文字，打开时需要相应字体。PDF 嵌入所用字形。中文标题和标签需要计算主机安装适用字体，例如 Noto Sans CJK SC。 [Matplotlib 导出文档](https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.savefig.html) · [科研图中的原始观测展示](https://doi.org/10.1371/journal.pbio.1002128)
 
 绘图工作流借鉴了两个开源 Skill 的设计原则。K-Dense Scientific Visualization（MIT）强调记录数据选择和缺失值，以及颜色和点形配合使用。Nature Figure（Apache-2.0）提供了按用途选版式和审查导出文件的思路。BioAgent 的指令和渲染器独立实现，沿用项目的 MIT 许可。 [K-Dense Scientific Visualization](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-visualization) · [Nature Skills](https://github.com/Yuan1z0825/nature-skills)
 

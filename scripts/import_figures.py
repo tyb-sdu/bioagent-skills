@@ -44,7 +44,7 @@ def _counts(directory, title, unit, rows):
                       transform=axis.get_yaxis_transform())
         axis.set_yticks(range(len(rows)), [name for name, _, _ in rows])
         axis.invert_yaxis()
-        axis.set(title=title, xlabel=f"{unit} (% of {total:,})", xlim=(0, 100))
+        axis.set(title=title, xlabel=f"{unit} (%, n = {total:,})", xlim=(0, 100))
         axis.set_xticks(range(0, 101, 20))
         axis.tick_params(axis="y", length=0)
         save_figure(fig, directory / "plot.png")

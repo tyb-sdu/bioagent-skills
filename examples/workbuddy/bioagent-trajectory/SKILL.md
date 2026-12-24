@@ -5,6 +5,8 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 
 # BioAgent 分析与软件指引
 
+先核对 `list_workflows` 中的 `connector_input_modes`。空列表表示本连接无权提交该工作流。登记的工作流仍需在计算主机提交时检查依赖。按 `get_job` 的实际状态回复，完成后给出关键数值、单位及 `figure_package.url` 和报告链接。未返回图件包时只提供已有文件。区分教学数据和用户数据，避免把计算主机名当作 GPU 使用记录。
+
 调用已连接的 BioAgent MCP 工具。先按请求选择入口：
 
 - 人源 Hsp90 2XHT 案例用 `prepare_hsp90_case`。返回网页确认链接，再用 `get_job` 获取共晶接触、已知配体 C0Y 重对接摘要与报告下载链接。

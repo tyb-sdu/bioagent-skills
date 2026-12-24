@@ -251,6 +251,8 @@ def _plot(directory, cells, samples, thresholds):
             axis.scatter(*selected.T, color=colormaps["tab20"](index), label=plot_id, s=10, alpha=.43, linewidths=0)
         axis.set(title=f"{label} vs fragment depth", xlabel="High-quality fragments", ylabel=label,
                  xscale="symlog", xlim=(0, None))
+        # A mathtext exponent at column width can shrink below 5 pt.
+        axis.xaxis.set_major_formatter(lambda value, _: f"{value:g}")
         handles, legend = axis.get_legend_handles_labels()
         if handles:
             axis.legend(handles, legend, loc="best", frameon=False, fontsize=7, ncols=min(3, len(handles)))

@@ -1,0 +1,21 @@
+# Figure and reporting standards
+
+## Reading a result
+
+Download **图件包** from a completed web job, or follow `figure_package.url` in the MCP `get_job` response. The same authenticated job route serves all downloads. Keep `run.json` and the underlying result tables with the figures. The last line of `figure-notes.txt` identifies the corresponding run record by SHA-256. Counts refer to that run. A matching digest identifies a file but does not establish the validity of a scientific claim.
+
+* The catalog contains 43 analysis workflows and one batch coordinator. Availability depends on the connector mode, inputs and software installed on the host. The coordinator links to individual sample results. Metadata-only GEO records have no expression missingness plot.
+* A figure archive contains matching PNG, SVG and PDF files for each rendered plot. Study reports can contain multiple plots, and spatial analyses may have one set per section. GEO import and identifier annotation can run without Matplotlib and then supply an SVG alone. Older jobs keep their original downloads.
+* Generated labels and notes use English. User-specified names and units remain as submitted. Where a plot uses a compact identifier, consult its output table for the mapping. Chinese web instructions and HTML reports remain available.
+* Print figures target 183 mm width and 450 dpi. Tall pages above 10 inches and the separate slide preset use 300 dpi. SVG keeps labels as text. PDF embeds TrueType glyphs. Dense point clouds may use raster layers beneath vector axes and labels.
+* Check sample identity, missing data, contrast direction, replication and the units before interpreting an effect. The workflow-specific notes explain the denominator or reference. Inspect the actual labels at final reproduction size, especially for custom names and densely populated panels.
+
+## Evidence behind the defaults
+
+The [Nature figure specifications](https://research-figure-guide.nature.com/figures/preparing-figures-our-specifications/) and [export guidance](https://research-figure-guide.nature.com/figures/building-and-exporting-figure-panels/) inform page width, text size and editable lettering. These are working defaults. A journal may require other dimensions, resolution or file types.
+
+Small-sample distributions show individual observations where possible, following [Weissgerber et al., PLOS Biology, 2015](https://doi.org/10.1371/journal.pbio.1002128). Directional volcano plots use distinct shapes and hues. Continuous measurements and categorical labels use different encodings, following [Crameri et al., Nature Communications, 2020](https://doi.org/10.1038/s41467-020-19160-7). The survival panel retains censor marks and a time-aligned risk table. [KMunicate, BMJ Open, 2019](https://doi.org/10.1136/bmjopen-2019-030215) also discusses uncertainty intervals and extended risk tables, which this overview does not implement.
+
+## Verification
+
+GitHub Actions exercises job submission, browser downloads, MCP responses and existing numerical reference tests. The print-artwork job independently reads exported PDFs and SVGs, checks text size, page boundaries, PNG resolution and archive integrity on selected examples, and publishes contact sheets for visual review. The structure package separately checks the browser and MCP paths against public 2XHT data. Automated checks cannot establish that arbitrary user labels will fit, that a method suits a particular study or that a figure is ready for submission.
