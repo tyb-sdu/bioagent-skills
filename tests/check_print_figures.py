@@ -166,8 +166,14 @@ def gallery(output, keys):
             title = TITLES[keys[index]]
             spans = [span for block in page.get_text("dict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE)["blocks"]
                      for line in block.get("lines", []) for span in line["spans"]]
-            assert any("SourceSerif4" in s["font"].replace(" ", "") and s["text"] == title
-                       and s["size"] >= 20 for s in spans), title
+            # Resource names used for text extraction vary across PDF readers.
+            # Verify the embedded TrueType program as well as the visible heading.
+            faces = [font for font in page.get_fonts() if font[4] == "SerifTitle"]
+            assert len(faces) == 1 and "SourceSerif4" in faces[0][3].replace(" ", ""), (title, faces)
+            assert book.extract_font(faces[0][0])[3] == serif.read_bytes(), title
+            title_spans = [s for s in spans if s["size"] >= 20 and s["bbox"][1] < 55]
+            heading_text = "".join(s["text"] for s in title_spans)
+            assert " ".join(heading_text.split()) == title, (title, heading_text, title_spans)
             assert keys[index] not in page.get_text(), title
             pix = page.get_pixmap(dpi=144)
             picture = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
