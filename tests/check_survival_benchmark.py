@@ -26,10 +26,11 @@ setwd(commandArgs(trailingOnly = TRUE)[1])
 options(digits = 17)
 
 reference <- function(data, prefix) {
-    fit <- survfit(Surv(time, event) ~ group, data = data, timefix = FALSE)
+    fit <- survfit(Surv(time, event) ~ group, data = data, timefix = FALSE, conf.type = "log-log")
     groups <- rep(sub("^group=", "", names(fit$strata)), fit$strata)
     estimates <- data.frame(group = groups, time = fit$time, at_risk = fit$n.risk,
-                            events = fit$n.event, censored = fit$n.censor, survival = fit$surv)
+                            events = fit$n.event, censored = fit$n.censor, survival = fit$surv,
+                            lower = fit$lower, upper = fit$upper)
     write.csv(estimates, paste0(prefix, "-curve.csv"), row.names = FALSE)
     test <- survdiff(Surv(time, event) ~ group, data = data, rho = 0)
     df <- length(test$n) - 1L
@@ -101,6 +102,22 @@ def verify_archive(path, reference, prefix, followup, groups):
             other = expected[key]
             assert isclose(float(row["survival"]), float(other["survival"]), rel_tol=0, abs_tol=1e-12), key
             assert all(int(row[name]) == int(other[name]) for name in ("at_risk", "events", "censored")), key
+        import numpy as np
+        for group in {key[0] for key in expected}:
+            data = [expected[key] for key in sorted(expected) if key[0] == group]
+            profile = {k: np.array([float(x[col]) for x in data]) for k, col in
+                       (("time", "time"), ("survival", "survival"), ("risk", "at_risk"),
+                        ("event_counts", "events"), ("censor_counts", "censored"))}
+            for bound, column in zip(survival._confidence(profile), ("lower", "upper")):
+                for value, source in zip(bound, data):
+                    if 0 < float(source["survival"]) < 1:
+                        assert isclose(value, float(source[column]), abs_tol=1e-10)
+                    else:
+                        assert np.isnan(value)
+            ticks = np.r_[0, profile["time"], profile["time"][-1] + 1]
+            counts = survival._followup_counts(profile, ticks)
+            assert np.all(np.sum(counts, axis=0) == profile["risk"][0])
+            assert np.array_equal(counts[0][1:-1], profile["risk"])
         result = next(csv.DictReader(archive.read(survival.TEST_CSV).decode().splitlines()))
         assert result["status"] == "tested" and int(result["df"]) == int(test["df"])
         for field in ("chi_square", "p_value"):

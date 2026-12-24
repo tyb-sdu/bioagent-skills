@@ -12,11 +12,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import CATEGORIES, INK, REPORT_STYLE, save_figure
     from . import expression
     from .public_source import write_record
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import CATEGORIES, INK, REPORT_STYLE, save_figure
     import expression
     from public_source import write_record
 
@@ -205,50 +205,85 @@ def _plot(directory, values, sample_rows, correlation, coordinates, variance):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    figure = Figure(figsize=(11, 8), layout="constrained")
+    from matplotlib.colors import to_rgba
+    figure = Figure(figsize=(7.2, 5.65), layout="constrained")
     FigureCanvasAgg(figure)
     missing, distribution, similarity, pca = figure.subplots(2, 2).ravel()
     n = len(sample_rows)
-    ticks = list(range(1, n + 1))
+    ticks = np.arange(1, n + 1)
     labels = [f"S{i}" for i in ticks]
     groups = sorted({row[1] for row in sample_rows})
-    palette = {name: colormaps["tab20"](index) for index, name in enumerate(groups)}
+    palette = dict(zip(groups, (*CATEGORIES, "#b4458f", "#397d83")))
     colors = [palette[row[1]] for row in sample_rows]
-    missing.bar(ticks, [100 * row[4] for row in sample_rows], color=colors)
-    missing.set(title="Missing abundance values", ylabel="Missing (%)", ylim=(0, 100))
+    shapes = ("o", "s", "^", "D", "v", "P", "X", "h", "<", ">", "p", "*")
+    markers = dict(zip(groups, shapes))
+    rates = [100 * row[4] for row in sample_rows]
+    upper = max(5, max(rates) * 1.22)
+    missing.vlines(ticks, 0, rates, color=colors, linewidth=2.2 if n <= 12 else 1.15)
+    for x, y, row, color in zip(ticks, rates, sample_rows, colors):
+        missing.scatter(x, y, s=40 if n <= 12 else 16, color=color, marker=markers[row[1]],
+                        zorder=3, edgecolors="white", linewidths=.55)
+        if n <= 8:
+            missing.annotate(f"{y:.1f}%", (x, y), xytext=(0, 6), textcoords="offset points",
+                             ha="center", color=color, fontsize=7, fontweight="semibold")
+    missing.set(title="Missing protein measurements", ylabel="Missing values (%)",
+                ylim=(-.035 * upper, upper), xlim=(.5, n + .5))
     boxes = [col[np.isfinite(col)] for col in values.T]
     small = sum(map(len, boxes)) <= 250
-    distribution.boxplot(boxes, tick_labels=labels, showfliers=not small,
-                         flierprops={"markersize": 1.5, "markeredgewidth": .35, "alpha": .55})
-    if small:
-        for tick, observed, color in zip(ticks, boxes, colors):
-            offset = ((np.arange(len(observed)) * 53 % 101) / 100 - .5) * .28
-            distribution.scatter(tick + offset, observed, color=color, alpha=.8, s=12, linewidths=0, zorder=3)
-    distribution.set(title="Observed abundance", ylabel="Log₂ abundance")
+    artists = distribution.boxplot(boxes, tick_labels=labels, showfliers=not small, patch_artist=True,
+                                   widths=.52, medianprops={"color": INK, "linewidth": 1.6},
+                                   flierprops={"markersize": 1.5, "markeredgewidth": .35, "alpha": .55})
+    for i, (tick, observed, color) in enumerate(zip(ticks, boxes, colors)):
+        artists["boxes"][i].set(facecolor=to_rgba(color, .22), edgecolor=color, linewidth=1)
+        for key in ("whiskers", "caps"):
+            for line in artists[key][2*i:2*i+2]:
+                line.set_color(color)
+        if small:
+            offset = ((np.arange(len(observed)) * 53 % 101) / 100 - .5) * .37
+            distribution.scatter(tick + offset, observed, color=color, edgecolors="white",
+                                 linewidths=.4, s=19 if n <= 12 else 8, zorder=3)
+    distribution.set(title="Observed protein abundance", ylabel="Log₂ abundance")
+    step = max(1, (n + 15) // 16)
     for axis in (missing, distribution):
-        axis.set(xticks=ticks, xticklabels=labels)
-        axis.tick_params(axis="x", labelsize=8, labelrotation=55 if n > 9 else 0)
-        axis.grid(axis="y", alpha=.2)
-        axis.set_axisbelow(True)
-    heat = similarity.imshow(np.ma.masked_invalid(correlation), vmin=-1, vmax=1,
+        axis.set(xticks=ticks[::step], xticklabels=labels[::step])
+        axis.tick_params(axis="x", labelrotation=55 if n > 9 else 0)
+        axis.grid(axis="y")
+    heat = similarity.imshow(np.ma.masked_invalid(correlation), vmin=-1, vmax=1, interpolation="nearest",
                              cmap=colormaps["RdBu_r"].with_extremes(bad="#e2e5e7"))
-    similarity.set(title="Pairwise Pearson correlation", xticks=range(n), xticklabels=labels,
-                   yticks=range(n), yticklabels=labels)
-    similarity.tick_params(axis="both", labelsize=7)
+    similarity.set(title="Pairwise Pearson correlation", xticks=range(0, n, step), xticklabels=labels[::step],
+                   yticks=range(0, n, step), yticklabels=labels[::step])
+    similarity.tick_params(axis="both", length=0)
     similarity.tick_params(axis="x", labelrotation=55 if n > 9 else 0)
-    figure.colorbar(heat, ax=similarity, label="Pearson r", shrink=.8)
-    pca.set_title("Sample PCA · complete proteins")
+    if n <= 8:
+        for i, j in np.ndindex((n, n)):
+            r = correlation[i, j]
+            similarity.text(j, i, f"{r:.2f}" if np.isfinite(r) else "NA", ha="center", va="center",
+                            color="white" if abs(r) > .65 else INK, fontsize=7 if n <= 6 else 6)
+        similarity.set_xticks(np.arange(.5, n - 1), minor=True)
+        similarity.set_yticks(np.arange(.5, n - 1), minor=True)
+        similarity.tick_params(which="minor", length=0)
+        similarity.grid(which="minor", color="white", linewidth=.8)
+    bar = figure.colorbar(heat, ax=similarity, label="Pearson r", shrink=.84, pad=.05, ticks=[-1, -.5, 0, .5, 1])
+    bar.outline.set_visible(False)
+    bar.ax.tick_params(labelsize=7, length=2)
+    pca.set_title("PCA of complete proteins")
     if coordinates is not None:
-        for name in groups:
+        for g, name in enumerate(groups):
             selected = [i for i, row in enumerate(sample_rows) if row[1] == name]
-            pca.scatter(*coordinates[selected].T, c=[palette[name]], label=name, s=34)
-        pca.margins(.14)
+            label = name if len(name) <= 12 else f"G{g + 1} · {name[:6]}…"
+            pca.scatter(*coordinates[selected].T, color=palette[name], marker=markers[name], label=label,
+                        edgecolors="white", linewidths=.65, s=54, zorder=3)
+        pca.margins(.18)
         pca.set(xlabel=f"PC1 ({variance[0]:.1%})", ylabel=f"PC2 ({variance[1]:.1%})")
-        pca.legend(frameon=False, fontsize=7, ncols=2 if len(groups) > 5 else 1)
-        pca.grid(alpha=.15)
+        pca.axhline(0, color="#96a4b3", linewidth=.65, linestyle="--")
+        pca.axvline(0, color="#96a4b3", linewidth=.65, linestyle="--")
     else:
+        for name in groups:
+            pca.scatter([], [], color=palette[name], marker=markers[name], label=name[:12])
         pca.text(.5, .5, "Insufficient complete observations for two PCs", ha="center", va="center", transform=pca.transAxes)
         pca.set_axis_off()
+    pca.legend(loc="upper center", bbox_to_anchor=(.5, -.23), frameon=False, fontsize=7, ncols=min(3, len(groups)),
+               handletextpad=.2, columnspacing=.65, markerscale=.85)
     save_figure(figure, directory / "plot.png", directory / "figure.svg")
 
 

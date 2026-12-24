@@ -64,9 +64,9 @@ def save_volcano(tested, png, svg, *, title, empty_message):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    figure = Figure(figsize=(7.8, 4.8), layout="constrained")
+    figure = Figure(figsize=(7.2, 3.75), layout="constrained")
     FigureCanvasAgg(figure)
-    ax = figure.subplots()
-    points = ((row["log2_fold_change"], row["fdr_bh"]) for row in tested)
-    volcano(ax, points, title, ALPHA, empty_message)
+    points = ((row["log2_fold_change"], row["fdr_bh"], row.get("protein_id") or row["feature_id"],
+               row["ci95_lower"], row["ci95_upper"]) for row in tested)
+    volcano(figure, points, title, ALPHA, empty_message)
     save_figure(figure, png, svg)

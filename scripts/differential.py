@@ -254,12 +254,11 @@ def plot_volcano(path: Path, rows: list[dict], *, title="Bulk RNA-seq differenti
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    figure = Figure(figsize=(8, 5), layout="constrained")
+    figure = Figure(figsize=(7.2, 3.75), layout="constrained")
     FigureCanvasAgg(figure)
-    ax = figure.subplots()
-    points = ((r["log2FoldChange"], r["padj"]) for r in rows
+    points = ((r["log2FoldChange"], r["padj"], r["feature_id"], None, None) for r in rows
               if r["status"] in ("up", "down", "not_significant"))
-    volcano(ax, points, title, ALPHA)
+    volcano(figure, points, title, ALPHA)
     save_figure(figure, path)
 
 

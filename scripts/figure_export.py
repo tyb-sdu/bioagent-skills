@@ -8,9 +8,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 BUNDLE = "figures.zip"
 PAPER_WIDTH = 183 / 25.4
 PAPER_DPI = 450
-INK = "#253342"
-BLUE = "#14618c"
-ORANGE = "#b34b0f"
+INK = "#142239"
+BLUE = "#1453a1"
+ORANGE = "#cc401f"
+CATEGORIES = (BLUE, ORANGE, "#007761", "#734aa4", "#a96900", "#ae3876",
+              "#0086a6", "#5d712e", "#854433", "#516182")
 
 
 FONT_DIR = Path(__file__).with_name("fonts")
@@ -44,6 +46,8 @@ def _typography(figure, slides):
     from matplotlib.text import Text
 
     regular, semibold = _typefaces()
+    panels = [a for a in figure.axes if a.get_label() != "<colorbar>" and
+              (a.get_title() or a.get_title(loc="left"))]
     for axis in figure.axes:
         title = axis.get_title()
         if title and not axis.get_title(loc="left"):
@@ -52,15 +56,17 @@ def _typography(figure, slides):
         for loc in ("left", "center", "right"):
             title = axis.get_title(loc=loc)
             if title:
-                axis.set_title(title, loc=loc, fontsize=16 if slides else 8, fontweight="semibold",
-                               color="#152f43", pad=7, linespacing=1.25)
+                if not slides and loc == "left" and 2 <= len(panels) <= 26 and axis in panels:
+                    title = chr(97 + panels.index(axis)) + "    " + title
+                axis.set_title(title, loc=loc, fontsize=16 if slides else (7.5 if loc == "right" else 8.5),
+                               fontweight="semibold", color=INK, pad=7, linespacing=1.2)
         if not slides:
             for label in (axis.xaxis.label, axis.yaxis.label):
                 label.set_fontsize(7.5)
             legend = axis.get_legend()
             if legend is not None:
                 for label in legend.get_texts():
-                    label.set_fontsize(6.75)
+                    label.set_fontsize(7)
     for label in figure.texts:
         if label.get_fontweight() in ("bold", "semibold") or label.get_fontsize() >= 8:
             label.set_fontweight("semibold")
@@ -91,19 +97,19 @@ def _paper(figure):
             spine.set_linewidth(.6)
             spine.set_edgecolor(INK)
         # Keep intentional tick lengths (e.g. zero in matrices and risk tables).
-        ax.tick_params(which="major", labelsize=7, width=.55, pad=2, labelcolor="#364b5a")
+        ax.tick_params(which="major", labelsize=7, width=.55, pad=2, color=INK)
         ax.set_axisbelow(True)
         for grid in ax.get_xgridlines() + ax.get_ygridlines():
             grid.set_linewidth(.4)
             grid.set_color("#b7c3cd")
             grid.set_alpha(.42)
         for line in ax.lines:
-            line.set_linewidth(max(.5, min(1.45, line.get_linewidth() * scale)) if line.get_linewidth() else 0)
+            line.set_linewidth(max(.5, min(1.8, line.get_linewidth() * scale ** .65)) if line.get_linewidth() else 0)
             line.set_markersize(line.get_markersize() * min(1, scale ** .5))
         for points in ax.collections:
             if isinstance(points, PathCollection):
                 if points.get_sizes().size:
-                    points.set_sizes(points.get_sizes() * min(1, scale))
+                    points.set_sizes(points.get_sizes() * min(1, scale ** .6))
                 # Bound the size of large vector files without sampling away points.
                 if len(points.get_offsets()) > 5000:
                     points.set_rasterized(True)
@@ -132,35 +138,76 @@ def merge_figure(directory, source, stem):
     archive.unlink()
 
 
-def volcano(axis, points, title, alpha, empty="No estimable effects"):
-    """Draw only tested effects, emphasizing sign by shape as well as color."""
+def volcano(figure, points, title, alpha, empty="No estimable effects"):
+    """Pair the complete set of tested contrasts with a ranked, named subset."""
     from math import log10
+    from matplotlib.ticker import MaxNLocator
 
     groups = {0: [], -1: [], 1: []}
+    ranked = []
     capped = False
-    for effect, adjusted in points:
+    for effect, adjusted, feature, lo, hi in points:
         sign = (1 if effect > 0 else -1) if adjusted <= alpha and effect != 0 else 0
         capped |= adjusted < 1e-300
         groups[sign].append((effect, -log10(max(adjusted, 1e-300))))
+        ranked.append((adjusted, -abs(effect), feature, effect, lo, hi, sign))
+    if not ranked:
+        axis = figure.subplots()
+        axis.set(title=title, xticks=[], yticks=[])
+        axis.text(.5, .5, empty, ha="center", va="center", transform=axis.transAxes)
+        return
+
+    axis, effects = figure.subplots(1, 2, width_ratios=(1.42, 1))
     axis.set(xlabel="Log₂ fold change (comparison / reference)",
              ylabel="−log₁₀(BH-adjusted P)" + (" · capped at 300" if capped else ""), title=title)
-    if not any(groups.values()):
-        axis.text(.5, .5, empty, ha="center", va="center", transform=axis.transAxes)
-        axis.set(xticks=[], yticks=[])
-        return
-    for key, name, color, shape in ((0, "Other tested", "#7d8994", "o"), (-1, "Lower", BLUE, "v"),
-                                    (1, "Higher", ORANGE, "^")):
+    styles = {0: ("Other", "#63758b", "o"), -1: ("Lower", BLUE, "v"), 1: ("Higher", ORANGE, "^")}
+    small = len(ranked) <= 80
+    for key, (name, color, shape) in styles.items():
         rows = groups[key]
         if rows:
-            axis.scatter(*zip(*rows), marker=shape, s=14 if key else 8, linewidths=0, color=color,
-                         alpha=.8 if key else .48, label=f"{name} ({len(rows):,})")
-    axis.axvline(0, color="#667581", linewidth=.6, zorder=0)
-    axis.axhline(-log10(alpha), color=INK, linestyle="--", linewidth=.8,
-                 label=f"Adjusted P = {alpha:g}", zorder=0)
-    largest = max(abs(x) for group in groups.values() for x, _ in group) or 1
-    axis.set_xlim(-1.06 * largest, 1.06 * largest)
-    axis.legend(loc="upper center", bbox_to_anchor=(.5, -.16), frameon=False, fontsize=8, ncols=4,
-                handletextpad=.45, columnspacing=1.2)
+            size = (46 if key else 24) if small else (13 if key else 6)
+            axis.scatter(*zip(*rows), marker=shape, s=size, linewidths=.45 if small else 0,
+                         edgecolors="white", color=color, alpha=.96 if key else (.78 if small else .42),
+                         label=f"{name} ({len(rows):,})", zorder=3 if key else 2)
+    axis.axvline(0, color="#7a899c", linewidth=.65, zorder=0)
+    threshold = -log10(alpha)
+    axis.axhline(threshold, color=INK, linestyle=(0, (4, 3)), linewidth=.85, zorder=0)
+    largest = max(abs(row[3]) for row in ranked) or 1
+    top = max(threshold, max(y for group in groups.values() for _, y in group))
+    axis.set(xlim=(-1.12 * largest, 1.12 * largest), ylim=(-.04 * top, 1.09 * top))
+    axis.legend(loc="upper center", bbox_to_anchor=(.5, -.18), frameon=False, ncols=3,
+                handletextpad=.25, columnspacing=.9, handlelength=1.1)
+    selected = sorted(ranked)[:8]
+    has_ci = all(row[4] is not None and row[5] is not None for row in selected)
+    labels = []
+    bound = 0
+    for i, (_, _, name, effect, lo, hi, sign) in enumerate(selected):
+        if not name.isascii() or not name.isprintable():
+            name = f"Rank {i + 1}"
+        elif len(name) > 20:
+            name = f"{i + 1}  {name[:8]}…{name[-7:]}"
+        labels.append(name)
+        _, color, shape = styles[sign]
+        if i % 2 == 0:
+            effects.axhspan(i - .5, i + .5, facecolor="#edf2f7", zorder=0)
+        if has_ci:
+            effects.hlines(i, lo, hi, color=color, linewidth=1.55, zorder=2)
+            effects.vlines([lo, hi], i - .09, i + .09, color=color, linewidth=.95, zorder=2)
+        bound = max(bound, abs(effect), abs(lo or 0), abs(hi or 0))
+        effects.scatter(effect, i, color=color, marker=shape, s=45, edgecolors="white",
+                        linewidths=.55, zorder=3)
+    bound = (bound or 1) * 1.13
+    effects.axvline(0, color=INK, linewidth=.8, zorder=1)
+    effects.set(yticks=range(len(labels)), yticklabels=labels, ylim=(len(labels) - .5, -.5),
+                xlim=(-bound, bound), title="Features ranked by adjusted P",
+                xlabel="Log₂ fold change" + (" (95% CI)" if has_ci else ""))
+    effects.xaxis.set_major_locator(MaxNLocator(nbins=5))
+    effects.spines["left"].set_visible(False)
+    effects.tick_params(axis="y", length=0)
+    for label in effects.get_yticklabels():
+        label.set_parse_math(False)
+    effects.text(.5, -.215, f"BH threshold   ·   adjusted P ≤ {alpha:g}",
+                 transform=effects.transAxes, ha="center", va="top", fontsize=7, color=INK)
 
 
 def save_figure(figure, png, svg=None, *, pdf=None, slides=False):

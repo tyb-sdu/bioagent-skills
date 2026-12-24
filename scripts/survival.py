@@ -10,11 +10,11 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import CATEGORIES, INK, REPORT_STYLE, save_figure
     from .public_source import write_record
     from .table_input import delimited_rows
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import CATEGORIES, INK, REPORT_STYLE, save_figure
     from public_source import write_record
     from table_input import delimited_rows
 
@@ -36,6 +36,7 @@ TEST_MESSAGES = {
 }
 SOURCES = {
     "Kaplan and Meier (1958)": "https://doi.org/10.1080/01621459.1958.10501452",
+    "KMunicate (2019)": "https://doi.org/10.1136/bmjopen-2019-030215",
     "Mantel (1966)": "https://pubmed.ncbi.nlm.nih.gov/5910392/",
     "R survival::survdiff": "https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survdiff.html",
 }
@@ -222,46 +223,89 @@ def _p_value(value):
     return "< 1e-300" if value == 0 else f"= {value:.4g}"
 
 
-def _plot(directory, profiles, time, at_risk, test):
+def _confidence(profile):
+    """Greenwood pointwise log-log bounds, undefined at S=0 or S=1."""
+    import numpy as np
+    from statistics import NormalDist
+
+    n, d, s = profile["risk"], profile["event_counts"], profile["survival"]
+    greenwood = np.cumsum(np.divide(d, n * (n - d), where=n > d, out=np.zeros_like(s, dtype=float)))
+    mask = (s > 0) & (s < 1)
+    lo, hi = np.full_like(s, np.nan), np.full_like(s, np.nan)
+    h = -np.log(s[mask])
+    margin = NormalDist().inv_cdf(.975) * np.sqrt(greenwood[mask]) / h
+    lo[mask], hi[mask] = np.exp(-h * np.exp(margin)), np.exp(-h * np.exp(-margin))
+    return lo, hi
+
+
+def _followup_counts(profile, ticks):
+    """Disjoint counts immediately before t, including ties in the risk set."""
+    import numpy as np
+
+    positions = np.searchsorted(profile["time"], ticks, side="left")
+    return (np.r_[profile["risk"], 0][positions],
+            np.r_[0, np.cumsum(profile["event_counts"])][positions],
+            np.r_[0, np.cumsum(profile["censor_counts"])][positions])
+
+
+def _plot(directory, profiles, time, test):
     import numpy as np
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import MaxNLocator, PercentFormatter
 
-    palette = ("#246c93", "#bb5936", "#2c8061", "#7955a3", "#a46b12", "#a74470")
-    figure = Figure(figsize=(9.2, 5.9 + len(profiles) * .13), layout="constrained")
+    groups = len(profiles)
+    figure = Figure(figsize=(7.2, 3.7 + .57 * groups), layout="constrained")
     FigureCanvasAgg(figure)
-    curve, risk = figure.subplots(2, 1, sharex=True, height_ratios=(4, .65 + .25 * len(profiles)))
+    curve, risk = figure.subplots(2, 1, sharex=True, height_ratios=(2.62, .56 * groups))
     end = max(float(time[-1]), 1e-9) if time[-1] else 1.0
-    ticks = MaxNLocator(nbins=5).tick_values(0.0, end)
-    ticks = ticks[(ticks >= 0.0) & (ticks <= end)]
-    tick_risk = np.vstack((at_risk, np.zeros(len(profiles), dtype=int)))[np.searchsorted(time, ticks)]
+    ticks = MaxNLocator(nbins=6).tick_values(0.0, end)
+    ticks = np.r_[ticks[(ticks >= 0) & (ticks < .9 * end)], end]
+    labels = []
     for index, profile in enumerate(profiles):
-        color, code, label = palette[index], profile["group_id"], profile["group"]
-        legend = f"{code} · {label}" if label.isascii() else code
+        color, code, label = CATEGORIES[index], profile["group_id"], profile["group"]
+        legend = f"{code} · {label}" if label.isascii() and len(label) <= 16 else code
         duration, survival = profile["time"], profile["survival"]
         style = ("-", "--", "-.", ":", (0, (5, 2, 1, 2, 1, 2)), (0, (8, 2)))[index]
-        curve.step(np.r_[0.0, duration], np.r_[1.0, survival], where="post",
-                   linewidth=1.6, linestyle=style, color=color, label=f"{legend} (n = {profile['samples']})")
+        if groups == 2:
+            lo, hi = _confidence(profile)
+            # Extend a valid interval up to (but not beyond) the final event.
+            valid = np.flatnonzero(np.isfinite(lo))
+            if len(valid):
+                x = np.r_[duration[valid], duration[-1]]
+                curve.fill_between(x, np.r_[lo[valid], lo[valid[-1]]], np.r_[hi[valid], hi[valid[-1]]],
+                                   step="post", color=color, alpha=.15, linewidth=0)
+        curve.step(np.r_[0., duration], np.r_[1., survival], where="post",
+                   linewidth=1.75, linestyle=style, color=color, label=f"{legend} (n = {profile['samples']})")
         censored = profile["censor_counts"] > 0
-        curve.scatter(duration[censored], survival[censored], marker="+", color=color, s=36, zorder=3)
-        for tick, count in zip(ticks, tick_risk[:, index]):
-            risk.text(tick, index, str(count), color=color, ha="center", va="center", fontsize=10)
-
-    if test["status"] == "tested":
-        subtitle = f"Global log-rank P {_p_value(test['p_value'])}   ·   + Right-censored"
-    else:
-        subtitle = "Global log-rank unavailable   ·   + Right-censored"
-    curve.set(title=f"Kaplan–Meier survival\n{subtitle}", ylabel="Survival probability", ylim=(-.025, 1.035))
+        curve.scatter(duration[censored], survival[censored], marker="+", color=color, s=55,
+                      linewidths=1.4, zorder=3)
+        row = 3 * index
+        risk.axhspan(row - .5, row + .5, color=color, alpha=.115, lw=0)
+        labels.extend([f"{code}    At risk", "Events", "Censored"])
+        for j, values in enumerate(_followup_counts(profile, ticks)):
+            for tick, count in zip(ticks, values):
+                risk.text(tick, row + j, str(count), color=color if j == 0 else INK,
+                          fontweight="semibold" if j == 0 else "normal",
+                          ha="center", va="center", fontsize=8 if j == 0 else 7)
+    statistic = (f"Global log-rank P {_p_value(test['p_value'])}" if test["status"] == "tested"
+                 else "Global log-rank unavailable")
+    curve.set(title="Kaplan–Meier survival", ylabel="Survival probability", ylim=(-.035, 1.04),
+              yticks=np.linspace(0, 1, 5))
+    curve.set_title(statistic, loc="right")
     curve.yaxis.set_major_formatter(PercentFormatter(1.0))
-    curve.grid(axis="y", alpha=.23)
-    curve.legend(loc="center left", bbox_to_anchor=(1, .5), frameon=False, fontsize=8)
-    risk.set(title="Number at risk", xlabel="Follow-up time (input units)", xlim=(-.05 * end, 1.06 * end),
-             xticks=ticks, yticks=range(len(profiles)), yticklabels=[profile["group_id"] for profile in profiles],
-             ylim=(len(profiles) - .5, -.5))
+    curve.grid(axis="y")
+    curve.legend(loc="upper left", bbox_to_anchor=(1, 1), frameon=False, handlelength=2.8,
+                 title="+  Right-censored" + ("\nShading: pointwise 95% CI" if groups == 2 else ""),
+                 alignment="left", title_fontsize=7, labelspacing=.9)
+    risk.set(title="Follow-up counts", xlabel="Follow-up time (input units)",
+             xlim=(-.045 * end, 1.045 * end), xticks=ticks, yticks=range(3 * groups),
+             yticklabels=labels, ylim=(3 * groups - .5, -.5))
+    risk.set_title("Cumulative exits before each time", loc="right")
     risk.tick_params(axis="y", length=0)
-    risk.grid(axis="x", alpha=.17)
-    risk.set_axisbelow(True)
+    for index, label in enumerate(risk.get_yticklabels()[::3]):
+        label.set_color(CATEGORIES[index])
+        label.set_fontweight("semibold")
     for border in ("left", "right", "top"):
         risk.spines[border].set_visible(False)
     save_figure(figure, directory / "plot.png", directory / "figure.svg")
@@ -295,6 +339,7 @@ img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{text-align:
 分组表独有 {summary["groups_only"]} 个，仅使用匹配样本。</p>
 <p>{result}</p>
 <img alt="Kaplan–Meier 生存曲线、右删失标记和在险人数" src="data:image/png;base64,{png}">
+<p>表中各列按该时点之前统计，三行相加等于该组总人数。两组比较时，阴影表示生存概率在 0 与 1 之间时的逐点 95% 置信区间（Greenwood 方差，双对数变换），不代表整条曲线的同时置信带。</p>
 <table><caption>各组随访概况</caption><thead><tr><th>分组</th><th>样本</th><th>事件</th><th>右删失</th>
 <th>中位生存时长</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 <p>中位时长取估计生存概率首次降至 50% 或以下的时点。时长沿用随访表单位。</p>
@@ -329,7 +374,7 @@ def run_analysis(directory, mode, progress):
                   zip(profile["time"], profile["risk"], profile["event_counts"], profile["censor_counts"], profile["survival"]))
     _write_csv(directory, CURVE_CSV, fields, curve_rows)
     _write_csv(directory, TEST_CSV, TEST_FIELDS, [[test[field] for field in TEST_FIELDS]])
-    _plot(directory, profiles, time, at_risk, test)
+    _plot(directory, profiles, time, test)
     _report(directory, summary, group_summary, test)
     write_record(directory, record)
     with ZipFile(directory / ARCHIVE, "w", compression=ZIP_DEFLATED) as archive:
