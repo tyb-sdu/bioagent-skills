@@ -194,7 +194,8 @@ def volcano(figure, points, title, alpha, empty="No estimable effects"):
             effects.hlines(i, lo, hi, color=color, linewidth=1.55, zorder=2)
             effects.vlines([lo, hi], i - .09, i + .09, color=color, linewidth=.95, zorder=2)
         bound = max(bound, abs(effect), abs(lo or 0), abs(hi or 0))
-        effects.text(1.025, i, f"{effect:+.2f}", color=color, va="center",
+        estimate = f"{effect:+.2f}" if abs(effect) >= .005 else ("0.00" if effect == 0 else f"{effect:+.2g}")
+        effects.text(1.025, i, estimate, color=color, va="center",
                      transform=effects.get_yaxis_transform(), fontsize=7, fontweight="semibold")
         effects.scatter(effect, i, color=color, marker=shape, s=30 if has_ci else 45, edgecolors="white",
                         linewidths=.55, zorder=3)

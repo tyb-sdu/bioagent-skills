@@ -228,7 +228,7 @@ def _plot(directory, cells, samples, thresholds):
     shapes = ("o", "s", "^", "D", "v", "P", "X", "h", "<", ">", "p", "*")
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
-    from matplotlib.ticker import PercentFormatter
+    from matplotlib.ticker import MaxNLocator, PercentFormatter
 
     figure = Figure(figsize=(10.8, 7.4), layout="constrained")
     FigureCanvasAgg(figure)
@@ -239,6 +239,12 @@ def _plot(directory, cells, samples, thresholds):
     grouped = defaultdict(list)
     for sample, _, *metrics in cells:
         grouped[sample].append(metrics)
+    # Keep both panels on the same scale, including the screening threshold.
+    depths = [row[2] for row in cells if row[3] is not None or row[4] is not None]
+    if thresholds["min_fragments"] is not None:
+        depths.append(thresholds["min_fragments"])
+    maximum = max(depths + [1])
+    log_depth = maximum > 40 * max(1, min(depths, default=1))
     rng = np.random.default_rng(53)
     for axis, label, col, key in scatter:
         for index, (sample, plot_id, *_) in enumerate(samples):
@@ -252,8 +258,12 @@ def _plot(directory, cells, samples, thresholds):
             axis.scatter(*selected.T, color=CATEGORIES[index], label=plot_id, marker=shapes[index],
                          s=42 if sparse else 10, alpha=.94 if sparse else .52, linewidths=.55 if sparse else 0,
                          edgecolors="white", zorder=3)
-        axis.set(title=f"{label} vs fragment depth", xlabel="High-quality fragments", ylabel=label,
-                 xscale="symlog")
+        axis.set(title=f"{label} vs fragment depth", xlabel="High-quality fragments", ylabel=label)
+        if log_depth:
+            axis.set(xscale="symlog", xlim=(-.15, maximum * 1.4), xlabel="High-quality fragments (symlog)")
+        else:
+            axis.set_xlim(-.025 * maximum, maximum * 1.05)
+            axis.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
         # A mathtext exponent at column width can shrink below 5 pt.
         axis.xaxis.set_major_formatter(lambda value, _: f"{value:g}")
         handles, legend = axis.get_legend_handles_labels()
