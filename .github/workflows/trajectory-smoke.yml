@@ -7,6 +7,7 @@ on:
       - 'scripts/fonts/**'
       - 'scripts/figure_export.py'
       - 'tests/check_print_figures.py'
+      - 'tests/check_matrix_reference.py'
       - 'scripts/figure_notes.py'
       - 'scripts/import_figures.py'
       - 'scripts/hsp90_case.py'
@@ -108,6 +109,22 @@ permissions:
   contents: read
 
 jobs:
+  matrix-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=:all: ".[study,plots,expression,mcp]"
+      - name: Check expression QC, histogram, HGNC and public GEO import and study
+        run: python tests/check_matrix_reference.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrix-reference
+          path: ${{ runner.temp }}/matrix-reference.json
+          if-no-files-found: error
   print-artwork:
     runs-on: ubuntu-latest
     timeout-minutes: 8

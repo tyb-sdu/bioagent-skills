@@ -10,6 +10,7 @@ on:
       - 'scripts/webapp.py'
       - 'scripts/web_ui.html'
       - 'tests/check_deseq2_reference.py'
+      - 'tests/check_matrix_reference.py'
       - 'pyproject.toml'
       - '.github/workflows/method-reference.yml'
   workflow_dispatch:

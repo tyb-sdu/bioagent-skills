@@ -18,6 +18,7 @@ on:
       - 'scripts/mcp_server.py'
       - 'pyproject.toml'
       - 'tests/check_hsp90_package.py'
+      - 'tests/check_matrix_reference.py'
       - 'tests/check_ligand_docking_package.py'
   workflow_dispatch:
 
