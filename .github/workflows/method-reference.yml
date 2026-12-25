@@ -10,6 +10,10 @@ on:
       - 'scripts/webapp.py'
       - 'scripts/web_ui.html'
       - 'tests/check_deseq2_reference.py'
+      - 'scripts/proteomics_differential.py'
+      - 'scripts/intensity_statistics.py'
+      - 'tests/check_protein_reference.R'
+      - 'tests/check_proteomics_differential_benchmark.py'
       - 'tests/check_matrix_reference.py'
       - 'pyproject.toml'
       - '.github/workflows/method-reference.yml'
@@ -19,6 +23,27 @@ permissions:
   contents: read
 
 jobs:
+  protein-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare identical CPTAC protein groups with R and limma
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends r-bioc-limma r-cran-statmod
+          python -m pip install --only-binary=:all: ".[expression,study]"
+          python tests/check_proteomics_differential_benchmark.py
+          Rscript tests/check_protein_reference.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CPTAC-method-reference
+          path: ${{ runner.temp }}/proteomics-differential-benchmark/
+          if-no-files-found: error
+
   deseq2:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
