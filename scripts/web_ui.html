@@ -268,7 +268,7 @@
             <label for="spatial-map-genes">绘图基因（选填，最多 6 个）
               <input class="workflow" id="spatial-map-genes" type="text" maxlength="600" autocomplete="off">
             </label>
-            <p class="help">用逗号或空格分隔基因 ID 或符号。留空时绘制空间变异排名靠前的基因。</p>
+            <p class="help">用逗号或空格分隔基因 ID 或符号。预先指定的合格基因另做 999 次位置置换复核。留空时自动选图，仅做全切片筛查。</p>
           </div>
           <div class="files" id="spatial-region-options" hidden>
             <label for="spatial-region-column">obs 中的区域标签列
@@ -300,6 +300,7 @@
                   <option value="custom">上传自定义标记面板</option>
                 </select>
               </label>
+              <p class="help">PBMC 面板会核对 T 与 NK 候选冲突。结果包提供候选分差及标记共检记录，未定群保留空标签。</p>
               <div id="singlecell-panel-file" hidden>
                 <label for="singlecell-markers">标记面板 TSV（最多 64 KiB）
                   <input id="singlecell-markers" type="file" accept=".tsv">
@@ -353,6 +354,10 @@
             <label for="protein-reference">参考组
               <input class="workflow" id="protein-reference" type="text" maxlength="32">
             </label>
+            <label for="protein-margin">最小绝对 log₂ 倍数变化
+              <input class="workflow" id="protein-margin" type="number" min="0" max="10" step="any" value="0">
+            </label>
+            <p class="help">在看结果前确定阈值。0 表示检验有无变化，1 表示检验变化是否超过两倍或降至一半以下。未达检验条件的蛋白仍会列出。</p>
           </div>
           <div class="files" id="metabolomics-files" hidden>
             <label for="peak-table">峰面积 TSV（最多 4 MiB）
@@ -1891,6 +1896,10 @@
               if (!groups) throw new Error('请选择样本分组 TSV。');
               data.comparison = byId('protein-comparison').value.trim();
               data.reference = byId('protein-reference').value.trim();
+              data.min_abs_log2fc = byId('protein-margin').valueAsNumber;
+              if (!Number.isFinite(data.min_abs_log2fc) || data.min_abs_log2fc < 0 || data.min_abs_log2fc > 10) {
+                throw new Error('请输入 0 至 10 的最小绝对 log₂ 倍数变化。');
+              }
               if (!data.comparison || !data.reference || data.comparison === data.reference) {
                 throw new Error('请输入不同的比较组和参考组。');
               }

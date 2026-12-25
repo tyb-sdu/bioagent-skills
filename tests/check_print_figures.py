@@ -36,6 +36,7 @@ def inspect_artwork(bundle, key, output):
             "human-proteomics-qc-plot": ("Pearson", "PCA", "Log₂ abundance", "Missing values"),
             "metabolomics-peak-differential-volcano": ("95% CI", "Features ranked", "adjusted P"),
             "human-proteomics-differential-plot": ("95% CI", "Features ranked", "adjusted P"),
+            "human-proteomics-differential-coverage": ("Testing eligibility", "Observed samples", "Too few pairs"),
         }
         assert all(term in text for term in expected.get(label, ())), label
         if label == "human-scatac-qc-plot":
@@ -75,7 +76,8 @@ def main():
                        jobs.proteomics, jobs.proteomics_differential, jobs.metabolomics, jobs.coexpression,
                        jobs.cnv, jobs.interval_overlap, jobs.multiomics, jobs.atac, jobs.splicing,
                        jobs.methylation, jobs.peak_annotation, jobs.rna_count_matrix, jobs.fastq_clean,
-                       jobs.bam_coverage, jobs.vcf_overview, jobs.atac_consensus, jobs.spatial):
+                       jobs.bam_coverage, jobs.vcf_overview, jobs.atac_consensus, jobs.spatial,
+                       jobs.spatial_expression, jobs.singlecell_cluster):
             options = {"plot_options": {"chart": "box"}} if module is jobs.plots else {}
             key = module.WORKFLOW_ID
             item = store.create(module.DEFAULT_REQUEST, workflow_id=key, **options)
@@ -114,6 +116,10 @@ TITLES = {
     "geo-study-report-heatmap": "Gene expression across samples",
     "human-proteomics-qc-plot": "Protein abundance and sample quality",
     "human-proteomics-differential-plot": "Differential protein abundance",
+    "human-proteomics-differential-coverage": "Protein detection and eligibility",
+    "human-singlecell-clustering-plot": "Cell clusters and candidate identities",
+    "human-spatial-expression-expression-01": "Spatial expression, section 1",
+    "human-spatial-expression-expression-02": "Spatial expression, section 2",
     "metabolomics-peak-qc-plot": "Metabolomics quality control",
     "target-gene-coexpression-plot": "Gene co-expression",
     "human-cnv-overview-plot": "Copy number variation",

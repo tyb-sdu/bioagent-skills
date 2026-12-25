@@ -540,6 +540,11 @@ class Handler(BaseHTTPRequestHandler):
                     required = {"request", "table", "scale"}
                     if workflow == proteomics_differential.WORKFLOW_ID:
                         required |= {"groups", "comparison", "reference"}
+                        if "min_abs_log2fc" in payload:
+                            required.add("min_abs_log2fc")
+                            if type(payload["min_abs_log2fc"]) not in (float, int):
+                                raise RequestError(400, "最小绝对 log₂ 倍数变化须为数值。")
+                            job_args["protein_min_abs_log2fc"] = payload["min_abs_log2fc"]
                         if set(payload) != required:
                             raise RequestError(400, "请上传蛋白丰度和分组 TSV，选择强度尺度并填写比较组和参考组。")
                         job_args.update(comparison=payload["comparison"], reference=payload["reference"])

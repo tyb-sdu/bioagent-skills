@@ -12,13 +12,13 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE, save_figure
+    from .figure_export import CATEGORIES, REPORT_STYLE, save_figure
     from . import singlecell
     from .gene_annotation import SYMBOL
     from .public_source import write_record
     from .singlecell_input import SingleCellError, read_h5ad
 else:
-    from figure_export import REPORT_STYLE, save_figure
+    from figure_export import CATEGORIES, REPORT_STYLE, save_figure
     import singlecell
     from gene_annotation import SYMBOL
     from public_source import write_record
@@ -37,7 +37,8 @@ METHOD = "先进行质控、归一化及 PCA，再对 UMAP 使用的邻居图做
 LIMITS = "面板标签属于探索性注释。无适用标记或证据冲突时保留未定状态。群标记用于描述表达差异。"
 SOURCES = {**singlecell.SOURCES, "Leiden 方法": "https://doi.org/10.1038/s41598-019-41695-z",
            "Seurat PBMC3k 标记": "https://satijalab.org/seurat/articles/pbmc3k_tutorial",
-           "Scanpy PBMC3k 教学": "https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html"}
+           "Scanpy PBMC3k 教学": "https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html",
+           "Allen Institute · T cell markers": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cell-type-descriptions/cd8-t-cells-gdt-cells-and-mait-cells/"}
 PBMC = {
     "T cell": ("CD3D", "CD3E", "TRAC"),
     "B cell": ("MS4A1", "CD79A", "CD79B", "CD19"),
@@ -163,7 +164,8 @@ def _symbol_index(symbols):
     return {symbol: index for index, symbol in enumerate(normalized) if counts[symbol] == 1}, counts
 
 
-def _annotation(cluster, size, panel, symbol_index, symbol_counts, inside, difference):
+def _annotation(cluster, subset, panel, symbol_index, symbol_counts, inside, difference):
+    size = subset.shape[0]
     rows, candidates = [], []
     for label, markers in panel.items():
         unique = [symbol for symbol in markers if symbol in symbol_index]
@@ -180,11 +182,26 @@ def _annotation(cluster, size, panel, symbol_index, symbol_counts, inside, diffe
         rows.append((cluster, label, ";".join(unique), ";".join(missing), ";".join(ambiguous),
                      ";".join(supporting), score, int(eligible)))
     candidates.sort(key=lambda entry: (-entry[0], entry[1]))
+    top = candidates[0][1] if candidates else ""
+    second = candidates[1][1] if len(candidates) > 1 else ""
+    gap = candidates[0][0] - candidates[1][0] if second else None
+    label, reason, co_detected = top, "panel", None
     if not candidates:
-        return "", "too_small" if size < MIN_TYPE_CELLS else "insufficient_evidence", rows
-    if len(candidates) > 1 and candidates[0][0] - candidates[1][0] < MIN_MARGIN:
-        return "", "ambiguous", rows
-    return candidates[0][1], "candidate", rows
+        reason = "too_small" if size < MIN_TYPE_CELLS else "insufficient_evidence"
+    elif gap is not None and gap < MIN_MARGIN:
+        label, reason = "", "ambiguous"
+        # Only resolve a two-way PBMC conflict with independent same-cell evidence.
+        # CD8B is outside both scoring panels. Missing/duplicated genes cannot break a tie.
+        required = ("CD3D", "CD3E", "CD8B", "GNLY")
+        if (panel is PBMC and len(candidates) == 2 and (top, second) == ("T cell", "NK cell")
+                and gap > 0 and all(symbol in symbol_index for symbol in required)):
+            d, e, cd8b, gnly = (symbol_index[symbol] for symbol in required)
+            co_detected = int((subset[:, d] > 0).multiply(subset[:, cd8b] > 0).nnz)
+            if (all(inside[j] >= MIN_DETECTION and difference[j] >= MIN_DETECTION_DELTA for j in (d, e, cd8b))
+                    and difference[gnly] < MIN_DETECTION_DELTA and co_detected / size >= MIN_DETECTION):
+                label, reason = top, "pbmc_cd3d_cd8b"
+    decision = (cluster, top, second, gap, co_detected, size, reason)
+    return label, "candidate" if label else reason, rows, decision
 
 
 def _literal(value):
@@ -197,7 +214,7 @@ def _summaries(matrix, clusters, samples, genes, symbols, mt, panel):
     total = np.asarray(matrix.sum(axis=0)).ravel()
     detections = matrix.getnnz(axis=0)
     symbol_index, symbol_counts = _symbol_index(symbols)
-    summary, markers, evidence, composition = [], [], [], []
+    summary, markers, evidence, composition, decisions = [], [], [], [], []
     for cluster in dict.fromkeys(clusters):
         mask = clusters == cluster
         inside_n, outside_n = int(mask.sum()), int((~mask).sum())
@@ -219,26 +236,26 @@ def _summaries(matrix, clusters, samples, genes, symbols, mt, panel):
                                 float(mean_in[gene]), float(mean_out[gene]), float(effect[gene]),
                                 float(inside[gene]), float(outside[gene]), float(delta_fraction[gene])))
             if panel:
-                label, status, details = _annotation(cluster, inside_n, panel, symbol_index, symbol_counts, inside, delta_fraction)
+                label, status, details, decision = _annotation(cluster, subset, panel, symbol_index, symbol_counts, inside, delta_fraction)
                 evidence.extend(details)
+                decisions.append(decision)
         summary.append((cluster, inside_n, len(by_sample), len(picked), label, status))
         composition.extend((cluster, sample, count, count / inside_n) for sample, count in by_sample)
-    return sorted(summary), markers, evidence, composition
+    return sorted(summary), markers, evidence, composition, sorted(decisions)
 
 
-def _plot(directory, coords, clusters, summary):
+def _plot(directory, coords, clusters, summary, panel):
     import numpy as np
-    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
     figure = Figure(figsize=(11.5, 5.7), layout="constrained")
     FigureCanvasAgg(figure)
-    axes = figure.subplots(1, 2)
-    colors = colormaps["tab20"].colors
+    axes = figure.subplots(1, 2 if panel else 1, squeeze=False).ravel()
+    colors = CATEGORIES
     mapping = {cluster: label for cluster, _, _, _, label, _ in summary}
     types = sorted(set(mapping.values()) - {""})
-    type_ids = {label: f"T{index:02d}" for index, label in enumerate(types, 1)}
+    type_ids = {label: label if panel is PBMC else f"T{index:02d}" for index, label in enumerate(types, 1)}
     for index, (axis, title) in enumerate(zip(axes, ("Leiden clusters", "Cell-type candidates"))):
         axis.set(title=title, xlabel="UMAP 1", ylabel="UMAP 2", xticks=[], yticks=[])
         if coords is None or clusters is None:
@@ -252,17 +269,28 @@ def _plot(directory, coords, clusters, summary):
             axis.scatter(*points.T, color=color, s=9, alpha=.68, linewidths=0, label=label)
         axis.set_aspect("equal", adjustable="box")
         if len(groups) <= 20:
-            axis.legend(loc="upper center", bbox_to_anchor=(.5, -.08), ncols=min(4, len(groups)), frameon=False, fontsize=8)
+            axis.legend(loc="upper center", bbox_to_anchor=(.5, -.10), ncols=min(2 if index else 4, len(groups)),
+                        frameon=False, fontsize=8, columnspacing=.85, handletextpad=.25)
     save_figure(figure, directory / "plot.png", directory / "figure.svg")
     return type_ids
 
 
-def _report(directory, record, clusters, type_ids):
+def _report(directory, record, clusters, type_ids, decisions):
     chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     counts = record["summary"]
+    notes = {cluster: (f"{top} / {second}，差 {gap:.1%}" if second else top or "—")
+             + (f"，CD3D 与 CD8B 共检 {joint}/{size}" if joint is not None else "")
+             for cluster, top, second, gap, joint, size, reason in decisions}
+    display = {key: key if code == key else f"{code} {key}" for key, code in type_ids.items()}
     plot_rows = "".join("<tr>" + "".join(f"<td>{escape(str(value))}</td>" for value in
-                        (cluster, n, samples, markers, " ".join((type_ids[label], label)) if label in type_ids else "—", status))
+                        (cluster, n, samples, markers, display.get(label, "—"), status, notes.get(cluster, "—")))
                         + "</tr>" for cluster, n, samples, markers, label, status in clusters)
+    coverage = ("本次未请求细胞类型注释。" if record["settings"]["panel"] == "none" else
+                f'其中 {counts["annotated_cells"]} 个细胞获得群候选标签，{counts["ambiguous_cells"]} 个细胞所在群存在未解决的标记冲突。')
+    rule = ("仅在内置 PBMC 面板中，若仅 T 和 NK 合格、T 略高且分差小于 7 个百分点，"
+            "还要求 CD3D、CD3E 和 CD8B 均富集，CD3D 与 CD8B 在至少 15% 的群内细胞共同检出，"
+            "且 GNLY 检出率增幅低于 10 个百分点，才保留 T 候选。此规则仍需外部队列验证。"
+            if record["settings"]["panel"] == "pbmc" else "")
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
     note = {"too_few_cells": "质控保留细胞不足 12 个。", "too_few_variable_genes": "有效变化的非线粒体基因不足。",
             "nonfinite_embedding": "UMAP 坐标不可用。", "computed": ""}[record["embedding"]["status"]]
@@ -271,13 +299,13 @@ def _report(directory, record, clusters, type_ids):
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1000px;padding:0 16px;color:#18313e}}
 img{{width:100%;height:auto}}th,td{{text-align:left;padding:.4rem .55rem;border-bottom:1px solid #d4dbe1}}table{{border-collapse:collapse}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{counts["samples"]} 个样本，共 {counts["cells"]} 个细胞。质控后保留 {counts["retained"]} 个，
-得到 {counts["clusters"]} 个群，其中 {counts["annotated_clusters"]} 个群有候选类型。{note}</p>
+得到 {counts["clusters"]} 个群。{coverage}{note}</p>
 <p>Leiden 分辨率 {record["settings"]["resolution"]:g}。{PANEL_LABELS[record["settings"]["panel"]]}。</p>
 <img alt="按 Leiden 群和候选细胞类型着色的 UMAP" src="data:image/png;base64,{chart}">
-<table><thead><tr><th>群</th><th>细胞数</th><th>样本数</th><th>标记数</th><th>候选类型</th><th>状态</th></tr></thead>
+<table><thead><tr><th>群</th><th>细胞数</th><th>样本数</th><th>标记数</th><th>候选类型</th><th>状态</th><th>合格候选与分差</th></tr></thead>
 <tbody>{plot_rows}</tbody></table>
 <p>标记按群内与群外平均 log1p 表达差排序，并报告两边的检出比例。可用逐群样本构成检查样本偏倚。
-类型注释要求多个标记同时支持，候选类型分数接近时标为不明确。一个群的标签统一用于该群细胞。</p>
+类型注释要求多个标记同时支持。分差为前两类的平均检出率差之差，不代表分类概率。一个群的标签统一用于该群细胞。</p><p>{rule}</p>
 <h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
 
 
@@ -305,8 +333,9 @@ def run_analysis(directory, mode, progress, *, settings):
     coords, embed, graph = singlecell.fit_embedding(normalized, feature_mask=~mt, keep_graph=True)
     progress(62, "正在执行 Leiden 聚类和逐群标记分析。")
     clusters = _cluster(graph, settings["resolution"]) if graph is not None else None
-    summaries, markers, evidence, composition = (_summaries(normalized, clusters, samples[retained], genes, symbols, mt, panel)
-                                                  if clusters is not None else ([], [], [], []))
+    summaries, markers, evidence, composition, decisions = (
+        _summaries(normalized, clusters, samples[retained], genes, symbols, mt, panel)
+        if clusters is not None else ([], [], [], [], []))
     labels = {cluster: (label, status) for cluster, _, _, _, label, status in summaries}
     rows = [(index + 1, sample, int(retained[index]), "", "", "no_cluster" if retained[index] else "excluded_qc", "", "")
             for index, sample in enumerate(samples)]
@@ -325,15 +354,20 @@ def run_analysis(directory, mode, progress, *, settings):
     writer(directory / "annotation-evidence.csv", ("cluster", "cell_type", "mapped_symbols", "missing_symbols", "duplicate_symbols",
            "supporting_symbols", "mean_detection_delta", "eligible"), evidence)
     writer(directory / "cluster-samples.csv", ("cluster", "sample_id", "cells", "fraction_of_cluster"), composition)
+    writer(directory / "annotation-decisions.csv", ("cluster", "leading_type", "runner_up", "score_gap",
+           "cd3d_cd8b_codetected", "cells", "decision_rule"), decisions)
     writer(directory / "annotation-panel.csv", ("cell_type", "gene_symbol"),
            ((label, marker) for label, entries in panel.items() for marker in entries))
     progress(87, "正在打包聚类坐标、标记基因和注释依据。")
-    type_ids = _plot(directory, coords, clusters, summaries)
+    type_ids = _plot(directory, coords, clusters, summaries, panel)
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "settings": settings,
               "source_sha256": hashes, "embedding": embed,
               "summary": {"cells": int(counts.shape[0]), "genes": int(counts.shape[1]), "samples": len(groups),
                           "retained": int(retained.sum()), "clusters": len(summaries),
-                          "annotated_clusters": sum(bool(row[4]) for row in summaries), "marker_rows": len(markers)},
+                          "annotated_clusters": sum(bool(row[4]) for row in summaries), "marker_rows": len(markers),
+                          "annotated_cells": sum(row[1] for row in summaries if row[4]),
+                          "ambiguous_cells": sum(row[1] for row in summaries if row[5] == "ambiguous"),
+                          "tie_resolved_cells": sum(row[5] for row in decisions if row[6] == "pbmc_cd3d_cd8b")},
               "annotation": {"min_cells": MIN_TYPE_CELLS, "min_supporting_markers": MIN_SUPPORTING_MARKERS,
                              "min_detection": MIN_DETECTION, "min_detection_delta": MIN_DETECTION_DELTA,
                              "min_score": MIN_SCORE, "min_margin": MIN_MARGIN},
@@ -342,9 +376,9 @@ def run_analysis(directory, mode, progress, *, settings):
               "versions": {name: version(name) for name in ("h5py", "scikit-learn", "umap-learn", "igraph", "leidenalg")},
               "citations": SOURCES}
     write_record(directory, record)
-    _report(directory, record, summaries, type_ids)
+    _report(directory, record, summaries, type_ids, decisions)
     with ZipFile(directory / "cell-clustering.zip", "w", compression=ZIP_DEFLATED) as archive:
         for name in (*OUTPUTS[:-1], "figure.svg", "cell-qc.csv", "sample-qc.csv", "cluster-summary.csv",
-                     "annotation-evidence.csv", "annotation-panel.csv", "cluster-samples.csv"):
+                     "annotation-evidence.csv", "annotation-panel.csv", "annotation-decisions.csv", "cluster-samples.csv"):
             archive.write(directory / name, name)
     return list(OUTPUTS)

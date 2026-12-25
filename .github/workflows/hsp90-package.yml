@@ -76,7 +76,7 @@ jobs:
                   (directory / "plot.pdf").write_bytes(data)
           PY
       - name: Package the tested source
-        run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.68.0.tar.gz" HEAD
+        run: git archive --prefix=bioagent-skills/ --format=tar.gz --output="${RUNNER_TEMP}/bioagent-hsp90-0.69.0.tar.gz" HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: hsp90-case-results
@@ -95,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: bioagent-hsp90-self-hosted
-          path: ${{ runner.temp }}/bioagent-hsp90-0.68.0.tar.gz
+          path: ${{ runner.temp }}/bioagent-hsp90-0.69.0.tar.gz
           if-no-files-found: error
       - name: Show container logs on failure
         if: failure()

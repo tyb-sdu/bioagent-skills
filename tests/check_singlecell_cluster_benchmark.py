@@ -1,6 +1,7 @@
 """Check clustering and transparent label candidates on public human PBMC 3k counts."""
 
 import csv
+from collections import Counter
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -13,6 +14,7 @@ import tempfile
 from zipfile import ZipFile
 
 import h5py
+import anndata
 import numpy as np
 from bioagent_skills import singlecell
 from scipy.io import mmread
@@ -28,6 +30,57 @@ SOURCE = ("https://cf.10xgenomics.com/samples/cell-exp/1.1.0/pbmc3k/"
           "pbmc3k_filtered_gene_bc_matrices.tar.gz")
 DATASET = "https://www.10xgenomics.com/datasets/3-k-pbm-cs-from-a-healthy-donor-1-standard-1-1-0"
 ROOT = "filtered_gene_bc_matrices/hg19/"
+REFERENCE = ("https://raw.githubusercontent.com/chanzuckerberg/cellxgene/"
+             "68dfbcc2eb675e96c6a5e2a6b7a0d3465ccf46bc/example-dataset/pbmc3k.h5ad")
+LINEAGE = {"CD4 T cells": "T cell", "CD8 T cells": "T cell", "NK cells": "NK cell",
+           "CD14+ Monocytes": "Monocyte", "FCGR3A+ Monocytes": "Monocyte", "B cells": "B cell",
+           "Dendritic cells": "Dendritic cell", "Megakaryocytes": "Platelet"}
+
+
+def compare_annotations(output, root, archive, barcodes, summary):
+    raw = download(REFERENCE, 32 * 1024 * 1024)
+    path = root / "reference.h5ad"
+    path.write_bytes(raw)
+    obs = anndata.read_h5ad(path).obs
+    assert obs.index.is_unique and len(obs) == 2638 and len(set(barcodes)) == len(barcodes)
+    reference = dict(zip(obs.index, obs["louvain"].astype(str)))
+    assert set(reference.values()) == set(LINEAGE), set(reference.values())
+    assert set(reference) <= set(barcodes)
+    decisions = {row["cluster"]: row for row in csv.DictReader(archive.read("annotation-decisions.csv").decode().splitlines())}
+    cells = list(csv.DictReader(archive.read("cell-clusters.csv").decode().splitlines()))
+    assert len(cells) == len(barcodes) and {int(c["cell_index"]) for c in cells} == set(range(1, len(cells) + 1))
+    confusion, previous = Counter(), Counter()
+    for cell in cells:
+        barcode = barcodes[int(cell["cell_index"]) - 1]
+        if cell["retained"] != "1" or barcode not in reference:
+            continue
+        ref = reference[barcode]
+        prediction = cell["cell_type_candidate"] or "Unassigned"
+        decision = decisions[cell["cluster"]]
+        # Replay the original abstention rule on exactly the same clustering.
+        old = ("Unassigned" if decision["score_gap"] and float(decision["score_gap"]) < .07 else prediction)
+        previous[ref, old] += 1
+        confusion[ref, prediction] += 1
+    def metrics(table):
+        total = sum(table.values())
+        assigned = sum(n for (_, pred), n in table.items() if pred != "Unassigned")
+        agree = sum(n for (label, pred), n in table.items() if pred == LINEAGE[label])
+        return dict(matched=total, assigned=assigned, agree=agree, disagree=assigned-agree,
+                    coverage=assigned/total, concordance_assigned=agree/assigned, concordance_all=agree/total)
+    before, after = metrics(previous), metrics(confusion)
+    assert after["matched"] >= 2500 and after["concordance_assigned"] >= .85, after
+    assert after["agree"] >= before["agree"]
+    assert after["assigned"] - before["assigned"] <= summary["tie_resolved_cells"]
+    with (output / "reference-confusion.csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("scanpy_label", "broad_lineage", "prediction", "previous_cells", "current_cells"))
+        for ref, pred in sorted(confusion.keys() | previous.keys()):
+            writer.writerow((ref, LINEAGE[ref], pred, previous[ref, pred], confusion[ref, pred]))
+    result = {"reference": REFERENCE, "sha256": sha256(raw).hexdigest(), "before": before, "after": after,
+              "lineage_mapping": LINEAGE, "unmatched_retained": summary["retained"] - after["matched"],
+              "scope": "Same-donor PBMC3k tutorial labels, broad lineage agreement only. Not independent validation."}
+    (output / "annotation-check.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(json.dumps(result))
 
 
 def counts_to_h5ad(raw, output):
@@ -61,7 +114,7 @@ def counts_to_h5ad(raw, output):
                 table.attrs["encoding-version"] = "0.2.0"
 
 
-    return counts, symbols
+    return counts, symbols, barcodes
 
 
 def main(output):
@@ -69,7 +122,7 @@ def main(output):
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         h5ad = root / "pbmc3k.h5ad"
-        counts, symbols = counts_to_h5ad(raw, h5ad)
+        counts, symbols, barcodes = counts_to_h5ad(raw, h5ad)
         assert h5ad.stat().st_size <= MAX_UPLOAD_BYTES
         table = h5ad.read_bytes()
         settings = {"counts_source": "X", "sample_column": "sample_id", "gene_symbols": "gene_symbol",
@@ -115,6 +168,7 @@ def main(output):
             assert any(typed.get(row["cluster"]) == "B cell" and row["gene_symbol"] in ("CD79A", "MS4A1") for row in markers)
             (output / "report.html").write_bytes(archive.read("report.html"))
             print(json.dumps(summary, sort_keys=True), flush=True)
+            compare_annotations(output, root, archive, barcodes, summary)
         shutil.copyfile(path, output / "cell-clustering.zip")
     (output / "source.json").write_text(json.dumps({"dataset": DATASET, "source_archive": SOURCE,
         "license": "https://creativecommons.org/licenses/by/4.0/", "credit": "10x Genomics",

@@ -180,7 +180,17 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and 6 <= counts["samples"] <= proteomics.MAX_SAMPLES
                     and counts["tested"] + counts["insufficient_observations"] + counts["zero_variance"] == counts["proteins"]
                     and counts["up"] + counts["down"] <= counts["tested"]):
-                return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts}
+                extra = {}
+                if "exclusions" in record:
+                    reasons = {key: record["exclusions"][key] for key in proteomics_differential.EXCLUSIONS}
+                    margin = record["contrast"]["min_abs_log2fc"]
+                    if (type(margin) not in (int, float) or not 0 <= margin <= 10
+                            or not all(type(v) is int and v >= 0 for v in reasons.values())
+                            or reasons["zero_variance"] != counts["zero_variance"]
+                            or sum(reasons.values()) + counts["tested"] != counts["proteins"]):
+                        return None
+                    extra = {"min_abs_log2fc": margin, "exclusions": reasons}
+                return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts, **extra}
         if workflow_id == vcf_overview.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in vcf_overview.SUMMARY_FIELDS}
             if (all(type(value) is int and 0 <= value <= vcf_overview.MAX_RECORDS for value in counts.values())
@@ -436,6 +446,13 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
         if workflow_id == singlecell_cluster.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in ("cells", "genes", "samples", "retained", "clusters",
                                                               "annotated_clusters", "marker_rows")}
+            if "annotated_cells" in record["summary"]:
+                counts.update({key: record["summary"][key] for key in
+                               ("annotated_cells", "ambiguous_cells", "tie_resolved_cells")})
+                if (not all(type(v) is int for v in counts.values())
+                        or counts["tie_resolved_cells"] > counts["annotated_cells"]
+                        or counts["annotated_cells"] + counts["ambiguous_cells"] > counts["retained"]):
+                    return None
             if (all(type(value) is int and value >= 0 for value in counts.values())
                     and 0 < counts["cells"] <= 10000 and 0 < counts["genes"] <= 40000 and 0 < counts["samples"] <= 20
                     and counts["annotated_clusters"] <= counts["clusters"] <= counts["retained"] <= counts["cells"]
@@ -459,6 +476,15 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["retained"] <= counts["spots"] <= 10000 and 1 <= counts["sections"] <= 20
                     and counts["genes_mapped"] <= spatial_expression.MAX_MAP_GENES
                     and counts["significant"] <= counts["tested"] <= 800000):
+                if "permutation_check" in record:
+                    check = record["permutation_check"]
+                    values = {k: check[k] for k in ("requested", "tested", "significant")}
+                    if (not all(type(v) is int for v in values.values())
+                            or not 0 <= values["significant"] <= values["tested"] <= values["requested"]
+                            or values["requested"] > counts["genes_mapped"] * counts["sections"]
+                            or values["tested"] > counts["tested"]):
+                        return None
+                    counts["permutation_check"] = values
                 return {"compute_host": host, **counts}
         if workflow_id == spatial_regions.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in ("sections", "paired_sections", "paired_donors",
@@ -660,13 +686,17 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     @server.tool(annotations=planning)
     def prepare_proteomics_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
-                                        comparison: str | None = None, reference: str | None = None) -> dict[str, Any]:
-        """Prepare a paired demo or reuse a completed uploaded proteomics QC job. Provide sample_id/group TSV, with optional pair_id, and the two group labels. Approve real plans in the browser."""
+                                        comparison: str | None = None, reference: str | None = None,
+                                        min_abs_log2fc: float = 0.0) -> dict[str, Any]:
+        """Prepare a paired demo or reuse an uploaded QC job with sample_id/group TSV and optional pair_id. Prespecify the |log2 FC| null margin (0–10, default 0). Reports include reasons for exclusion. Approve real plans in the browser."""
+        if not 0 <= min_abs_log2fc <= 10:
+            raise ToolError("最小绝对 log₂ 倍数变化须为 0 至 10。")
         if source_job_id is None:
             if any(value is not None for value in (groups_tsv, comparison, reference)):
                 raise ToolError("分析自带数据时请提供已完成的蛋白组质控任务编号。")
             return browser_job(store.create(proteomics_differential.DEFAULT_REQUEST,
-                                            workflow_id=proteomics_differential.WORKFLOW_ID), port)
+                                            workflow_id=proteomics_differential.WORKFLOW_ID,
+                                            protein_min_abs_log2fc=min_abs_log2fc), port)
         if allow_teaching_submit:
             raise ToolError("真实任务请使用默认审阅连接，或从网页上传蛋白丰度和分组 TSV。")
         if groups_tsv is None or len(groups_tsv) > proteomics.MAX_GROUP_BYTES:
@@ -674,7 +704,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         try:
             job = store.create(proteomics_differential.TITLE, workflow_id=proteomics_differential.WORKFLOW_ID,
                                groups=groups_tsv.encode("utf-8"), comparison=comparison, reference=reference,
-                               protein_qc_parent=source_job_id)
+                               protein_qc_parent=source_job_id, protein_min_abs_log2fc=min_abs_log2fc)
             return browser_job(job, port)
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
@@ -1009,7 +1039,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
 
     @server.tool(annotations=planning)
     def prepare_spatial_expression(source_job_id: str | None = None, genes: list[str] | None = None) -> dict[str, Any]:
-        """Prepare expression maps and section-wise Moran tests. Supply up to six map genes, or omit to plot top-ranked genes. A completed uploaded spatial QC job requires browser approval."""
+        """Prepare section-wise Moran screens. Prespecify up to six genes for maps and a separate 999-permutation check where eligible, or omit for automatic maps only. Uploaded QC jobs require browser approval."""
         if source_job_id is not None and allow_teaching_submit:
             raise ToolError("真实任务请使用默认审阅连接，或从网页上传 H5AD。")
         try:

@@ -14,6 +14,9 @@ from zipfile import ZipFile
 import h5py
 import numpy as np
 from scipy.sparse import csr_matrix
+from scipy.stats import norm
+from esda import Moran
+from libpysal.weights import WSP
 
 from bioagent_skills import singlecell, spatial, spatial_expression
 from bioagent_skills.public_source import download
@@ -24,6 +27,45 @@ from check_trajectory_workflow import SmokeJobStore, wait_for_completed
 DATASET = "https://www.10xgenomics.com/datasets/human-lymph-node-1-standard-1-1-0"
 BASE = "https://cf.10xgenomics.com/samples/spatial-exp/1.1.0/V1_Human_Lymph_Node/V1_Human_Lymph_Node_"
 GENES = ["MS4A1", "CD3D", "LTB"]
+
+
+def verify_panel(archive, counts, coords, names, rows, output):
+    checks = list(csv.DictReader(archive.read("spatial-permutations.csv").decode().splitlines()))
+    assert [r["gene_symbol"] for r in checks] == GENES
+    graph, _ = spatial_expression.neighbor_graph(coords)
+    linked = graph.getnnz(axis=1) > 0
+    graph = graph[linked][:, linked]
+    weights = WSP(graph).to_W(silence_warnings=True)
+    digest = {}
+    for row in checks:
+        symbol = row["gene_symbol"]
+        assert row["status"] == "tested" and int(row["permutations"]) == 999
+        col = np.flatnonzero(names == symbol).item()
+        values = np.log1p(10000. * counts[linked, col].toarray().ravel() / np.asarray(counts[linked].sum(axis=1)).ravel())
+        reference = Moran(values, weights, transformation="B", permutations=0)
+        screen = next(r for r in rows if r["gene_symbol"] == symbol)
+        assert np.isclose(reference.I, float(row["moran_i"]), atol=1e-10)
+        assert np.isclose(reference.z_rand, float(screen["randomization_z"]), atol=1e-9)
+        assert np.isclose(norm.sf(reference.z_rand), float(screen["p_positive"]), atol=1e-12)
+        rng = np.random.default_rng(int(row["seed"]))
+        z = values - values.mean()
+        observed = z @ (graph @ z)
+        hits = 0
+        for _ in range(999):
+            p = rng.permutation(z)
+            hits += int(p @ (graph @ p) >= observed - 1e-10)
+        assert int(row["exceedances"]) == hits and float(row["p_permutation"]) == (hits+1)/1000
+        digest[symbol] = {"I": float(reference.I), "p_permutation": (hits+1)/1000, "panel_bh": float(row["panel_fdr_bh"])}
+    assert digest["MS4A1"]["panel_bh"] < .05
+    # Random-label controls on the real geometry, preserving sparse expression.
+    rng = np.random.default_rng(751)
+    controls = np.column_stack([rng.permutation(values) for _ in range(256)])
+    i, mean, var = spatial_expression.moran_statistics(controls, graph)
+    rates = float((norm.sf((i - mean)/np.sqrt(var)) <= .05).mean())
+    assert rates < .12 and abs(float(i.mean()) - mean) < .005, rates
+    digest["random_label_controls"] = {"gene": GENES[-1], "draws": 256, "nominal_0.05_rate": rates}
+    (output / "moran-check.json").write_text(json.dumps(digest, indent=2), encoding="utf-8")
+    print(json.dumps(digest))
 
 
 def _h5ad(path, counts, ids, names, coords):
@@ -108,6 +150,7 @@ def main(output):
             rows = list(csv.DictReader(archive.read("spatial-genes.csv").decode().splitlines()))
             marker = next(row for row in rows if row["gene_symbol"] == "MS4A1")
             assert float(marker["moran_i"]) > 0 and float(marker["fdr_bh"]) < .05, marker
+            verify_panel(archive, counts, coords, names, rows, output)
             for row in csv.DictReader(archive.read("spot-expression.csv").decode().splitlines()):
                 if row["retained"] == "1" and int(row["raw_count"]) > 0:
                     i, j = int(row["spot_index"]) - 1, int(row["gene_index"]) - 1

@@ -138,7 +138,7 @@ jobs:
           python-version: '3.12'
       - name: Install print inspection dependencies
         run: |
-          python -m pip install --only-binary=:all: ".[plots,study,expression,fastq-clean,read-alignment,spatial,mcp]" "pymupdf>=1.25,<2"
+          python -m pip install --only-binary=:all: ".[plots,study,expression,fastq-clean,read-alignment,spatial,singlecell-cluster,mcp]" "pymupdf>=1.25,<2"
       - run: python tests/check_print_figures.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -643,7 +643,7 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent single-cell clustering dependencies
         run: |
-          python -m pip install --only-binary=:all: ".[singlecell-cluster]"
+          python -m pip install --only-binary=:all: ".[singlecell-cluster]" "anndata>=0.11,<0.13"
       - name: Validate clustering and annotation on public PBMC3k
         run: python tests/check_singlecell_cluster_benchmark.py
       - name: Upload public PBMC3k analysis
@@ -689,7 +689,7 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent spatial dependencies
         run: |
-          python -m pip install --only-binary=:all: ".[spatial]"
+          python -m pip install --only-binary=:all: ".[spatial]" "esda==2.8.0"
       - name: Validate spatial expression on public human lymph node Visium
         run: python tests/check_spatial_expression_benchmark.py
       - name: Upload the public Visium spatial report

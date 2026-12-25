@@ -1,6 +1,7 @@
 """Exercise protein-level Welch analysis with CPTAC Study 6 UPS1 spike-ins."""
 
 import csv
+from collections import Counter
 from hashlib import sha256
 from io import StringIO
 import json
@@ -12,7 +13,7 @@ from statistics import median
 import tempfile
 from zipfile import ZipFile
 
-from scipy.stats import ttest_ind
+from scipy.stats import ttest_ind, t
 
 from bioagent_skills import proteomics
 from bioagent_skills.proteomics_differential import WORKFLOW_ID
@@ -29,6 +30,42 @@ PUBLICATION = "https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/"
 
 def tsv(rows):
     return ("\n".join("\t".join(row) for row in rows) + "\n").encode()
+
+
+def check_results(result, log_values, spikes, margin):
+    expected = {}
+    for protein, row in result.items():
+        values = log_values[protein]
+        a, b = ([x for x in side if x is not None] for side in (values[3:], values[:3]))
+        assert float(row["min_abs_log2fc"]) == margin
+        assert isclose(float(row["comparison_fraction"]), len(a)/3)
+        assert isclose(float(row["reference_fraction"]), len(b)/3)
+        if min(len(a), len(b)) < 3:
+            assert row["exclusion_reason"] and not any(row[k] for k in ("p_value", "fdr_bh", "direction"))
+            continue
+        if len(set(a)) == len(set(b)) == 1:
+            assert row["status"] == "zero_variance" and not row["p_value"]
+            continue
+        ref = ttest_ind(a, b, equal_var=False)
+        ci = ref.confidence_interval()
+        assert row["status"] == "tested" and not row["exclusion_reason"]
+        assert isclose(float(row["ci95_lower"]), ci.low, abs_tol=1e-10)
+        assert isclose(float(row["ci95_upper"]), ci.high, abs_tol=1e-10)
+        shifted = ttest_ind([x - (margin if ref.statistic >= 0 else -margin) for x in a], b, equal_var=False)
+        p = min(1., 2*t.sf(shifted.statistic if ref.statistic >= 0 else -shifted.statistic, shifted.df))
+        assert isclose(float(row["p_value"]), p, rel_tol=1e-8, abs_tol=1e-12)
+        expected[protein] = p
+    q = 1.
+    for rank, protein in reversed(list(enumerate(sorted(expected, key=expected.get), 1))):
+        q = min(q, expected[protein]*len(expected)/rank)
+        assert isclose(float(result[protein]["fdr_bh"]), q, rel_tol=1e-8, abs_tol=1e-12)
+    calls = {p for p in expected if result[p]["direction"] in ("up", "down")}
+    true_up = sum(result[p]["direction"] == "up" for p in calls & spikes)
+    return {"margin": margin, "tested": len(expected), "spike_groups_present": len(spikes),
+            "tested_spikes": len(expected.keys() & spikes), "spikes_up": true_up,
+            "spikes_down": len(calls & spikes) - true_up, "non_spike_calls": len(calls - spikes),
+            "non_spike_fraction_of_calls": len(calls-spikes)/len(calls) if calls else None,
+            "sensitivity_among_testable": true_up/len(expected.keys() & spikes)}
 
 
 def main(output):
@@ -91,18 +128,31 @@ def main(output):
             measured = [result[protein] for protein in sorted(spikes) if result[protein]["status"] == "tested"]
             effects = [float(row["log2_fold_change"]) for row in measured]
             assert len(effects) >= 5 and median(effects) > .5, effects
-            sentinel = measured[0]
-            values = log_values[sentinel["protein_id"]]
-            reference = ttest_ind(values[3:], values[:3], equal_var=False)
-            assert isclose(float(sentinel["p_value"]), reference.pvalue, rel_tol=1e-10)
-            assert isclose(float(sentinel["ci95_upper"]), reference.confidence_interval().high, rel_tol=1e-10)
+            assert {"coverage.png", "coverage.svg"} <= set(archive.namelist())
+            baseline = check_results(result, log_values, spikes, 0.)
+            reasons = Counter(r["exclusion_reason"] for r in result.values())
+            assert all(reasons[key] == count for key, count in record["exclusions"].items())
+            assert sum(record["exclusions"].values()) + baseline["tested"] == len(rows)
         output.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, output / path.name)
+        margin = log2(1.5)
+        threshold = store.create("CPTAC 6D vs 6C, 1.5-fold margin", workflow_id=WORKFLOW_ID,
+                                 table=matrix, groups=groups, abundance_scale="linear",
+                                 comparison="CD", reference="CC", protein_min_abs_log2fc=margin)
+        wait_for_completed(store, store.submit(threshold["id"]))
+        with ZipFile(store.artifact(threshold["id"], path.name)) as archive:
+            alt = {r["protein_id"]: r for r in csv.DictReader(archive.read("protein-differential.csv").decode().splitlines())}
+            assert alt.keys() == result.keys()
+            sensitivity = check_results(alt, log_values, spikes, margin)
+            assert sensitivity["tested"] == baseline["tested"]
+            (output / "margin-1.5x.csv").write_bytes(archive.read("protein-differential.csv"))
     summary = {"source": SOURCE, "source_sha256": sha256(raw).hexdigest(), "publication": PUBLICATION,
                "reference": "6C (2.22 fmol/μL UPS1)", "comparison": "6D (6.67 fmol/μL UPS1)", "samples": SAMPLES,
                "preparation": "Published MaxLFQ columns; remove reverse and site-only hits, retain UPS1 in mixed groups.",
                "proteins": len(rows), "tested": record["summary"]["tested"], "spike_ins_tested": len(effects),
-               "spike_in_median_log2_fold_change": median(effects)}
+               "spike_in_median_log2_fold_change": median(effects), "baseline": baseline,
+               "sensitivity_analysis": sensitivity, "exclusions": record["exclusions"],
+               "scope": "Triplicate technical runs in a yeast background. Non-spike calls are a diagnostic, not an estimate of biological FDR."}
     (output / "source.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary))
 

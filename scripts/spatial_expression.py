@@ -35,10 +35,12 @@ MAX_MAP_GENES, AUTO_MAP_GENES = 6, 3
 MIN_CONNECTED, MIN_DETECTED, MIN_FRACTION = 20, 10, .05
 NEIGHBORS, RADIUS_FACTOR = 6, 1.5
 CHUNK_GENES, ALPHA = 64, .05
+PERMUTATIONS, SEED = 999, 31709
 GENE_QUERY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:+\-]{0,95}")
-METHOD = "按切片绘制 log1p 归一化表达，使用近邻图和 Moran’s I 检验正向空间自相关。"
+METHOD = "按切片绘制表达图并用 Moran’s I 筛查正向空间自相关。预先指定的合格基因另做 999 次位置置换。"
 LIMITS = "适用于有组织内点位坐标的原始计数。统计结果是单切片探索性候选，不推断处理组或供体间效应。"
 SOURCES = {**spatial.SOURCES, "Squidpy 空间组学方法": "https://doi.org/10.1038/s41592-021-01358-2",
+           "Phipson & Smyth · permutation p values": "https://doi.org/10.2202/1544-6115.1585",
            "PySAL Moran’s I 随机化矩": "https://pysal.org/esda/stable/user-guide/global_morans_i.html"}
 STAT_FIELDS = ("section", "gene_index", "gene_id", "gene_symbol", "connected_spots", "detected_spots",
                "moran_i", "null_expected_i", "randomization_z", "p_positive", "fdr_bh")
@@ -149,7 +151,24 @@ def moran_statistics(matrix, graph):
     return observed, expected, variance
 
 
-def _test_section(normalized, xy, mt):
+def _permutation_tail(values, graph, seed):
+    """Right tail on a fixed graph. Permutation preserves column means and energies."""
+    import numpy as np
+
+    centered = values - values.mean(axis=0)
+    def numerator(x):
+        return np.einsum("ij,ij->j", x, graph @ x)
+    observed = numerator(centered)
+    # Count ties conservatively even if floating-point reduction order changes.
+    tolerance = 1e-12 * numerator(np.abs(centered))
+    rng = np.random.default_rng(seed)
+    hits = np.zeros(len(observed), dtype=int)
+    for _ in range(PERMUTATIONS):
+        hits += numerator(centered[rng.permutation(len(centered))]) >= observed - tolerance
+    return hits, (hits + 1) / (PERMUTATIONS + 1)
+
+
+def _test_section(normalized, xy, mt, requested=(), seed=SEED):
     import numpy as np
     from scipy.stats import false_discovery_control, norm
 
@@ -159,7 +178,7 @@ def _test_section(normalized, xy, mt):
     record = {"retained": graph.shape[0], "connected": n, "edges": graph.nnz // 2, "radius": radius,
               "tested": 0, "significant": 0, "status": "too_few_connected_spots"}
     if n < MIN_CONNECTED:
-        return record, []
+        return record, [], {}
     cells = normalized[linked].tocsc()
     graph = graph[linked][:, linked]
     detections = cells.getnnz(axis=0)
@@ -175,11 +194,20 @@ def _test_section(normalized, xy, mt):
         rows.extend((int(gene), int(detections[gene]), float(i), expected, float(score), float(probability))
                     for gene, i, score, probability, valid in zip(columns, observed, z, p, typed) if valid)
     if not rows:
-        return {**record, "status": "no_eligible_genes"}, []
+        return {**record, "status": "no_eligible_genes"}, [], {}
     q = false_discovery_control([row[-1] for row in rows], method="bh")
     results = sorted(((*row, float(fdr)) for row, fdr in zip(rows, q)), key=lambda row: (row[-1], -row[2], row[0]))
+    checks = {}
+    if requested:
+        index = {row[0]: row for row in results}
+        columns = [j for j in requested if j in index]
+        if columns:
+            hits, p = _permutation_tail(cells[:, columns].toarray(), graph, seed)
+            adjusted = false_discovery_control(p, method="bh")
+            for j, h, pv, qv in zip(columns, hits, p, adjusted):
+                checks[j] = (index[j][2], index[j][-1], int(h), float(pv), float(qv))
     return {**record, "tested": len(results), "significant": sum(row[-1] <= ALPHA for row in results),
-            "status": "tested"}, results
+            "status": "tested"}, results, checks
 
 
 def _csv_cell(value):
@@ -219,7 +247,7 @@ def _draw(directory, index, label, coords, retained, maps, values, maxima, y_axi
     return stem
 
 
-def _report(directory, record):
+def _report(directory, record, checks):
     rows, figures = [], []
     for section in record["sections"]:
         name = escape(section["section"])
@@ -230,6 +258,16 @@ def _report(directory, record):
         figures.append(f'<h3>{name}</h3><img alt="{name} 的空间表达图" src="data:image/png;base64,{png}">')
     links = "".join(f'<li><a href="{url}">{escape(name)}</a></li>' for name, url in SOURCES.items())
     genes = "、".join(escape(item["label"]) for item in record["maps"]) or "暂无可绘制基因"
+    check_rows = []
+    for section, _, gene_id, symbol, status, _, _, observed, screen, _, p, q in checks:
+        values = ([f"{v:.4g}" for v in (observed, screen, p, q)] if status == "tested" else ["不符合检验条件", "—", "—", "—"])
+        check_rows.append("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in (section, symbol or gene_id, *values)) + "</tr>")
+    panel = ("<h2>指定基因的位置置换复核</h2><p>固定邻接图，随机交换有近邻点位的表达向量 999 次，"
+             "以大于或等于观测值的次数加 1 后除以 1,000，最小 p 为 0.001。"
+             "置换 BH 仅覆盖该切片中指定且合格的基因。两列校正值的比较范围不同，复核使用同一切片。</p>"
+             "<table><thead><tr><th>切片</th><th>基因</th><th>Moran’s I</th><th>全切片 BH</th>"
+             "<th>置换 p</th><th>指定基因 BH</th></tr></thead><tbody>" + "".join(check_rows) + "</tbody></table>"
+             if checks else "<p>未预先指定基因。自动选图使用本次筛查排名，未另做置换检验。</p>")
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:1100px;padding:0 16px;color:#18313e}}
@@ -242,7 +280,7 @@ img{{width:100%;height:auto}}table{{border-collapse:collapse}}th,td{{padding:.35
 孤立点仍可绘图，统计只使用有邻居的点位。少于 20 个连通点位时仅绘图。</p>
 <p>Moran’s I 检验的上尾 p 值由随机化均值和方差作正态近似。BH 校正在每张切片内覆盖所有实际检验。
 疏松或不均匀的点位布局可能影响近似精度，统计结果适合筛查候选。导出表保留零假设期望值、I、p 与 FDR。</p>
-<h2>切片表达图</h2>{''.join(figures)}<h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
+{panel}<h2>切片表达图</h2>{''.join(figures)}<h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
 
 
 def run_analysis(directory, mode, progress, *, settings, parent=None):
@@ -262,20 +300,28 @@ def run_analysis(directory, mode, progress, *, settings, parent=None):
     retained = ~np.logical_or.reduce(list(exclusions.values()))
     kept = singlecell.log_normalize(counts[retained], totals[retained])
     labels = sorted(set(samples))
-    sections, best = [], {}
+    sections, best, checks = [], {}, []
     with (directory / "spatial-genes.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(STAT_FIELDS)
         for i, label in enumerate(labels):
             progress(19 + 52 * i // len(labels), f"正在分析第 {i + 1} 张切片的空间自相关。")
             mask = label == samples
-            info, stats = _test_section(kept[mask[retained]], xy[mask & retained], mt)
+            info, stats, verified = _test_section(kept[mask[retained]], xy[mask & retained], mt, selected, SEED + i)
+            for col in selected:
+                status = "tested" if col in verified else ("ineligible_gene" if stats else info["status"])
+                checks.append((label, col + 1, _csv_cell(ids[col]), _csv_cell(symbols[col]), status,
+                               SEED + i, PERMUTATIONS if col in verified else 0, *verified.get(col, (None,) * 5)))
             for col, *result in stats:
                 writer.writerow((label, col + 1, _csv_cell(ids[col]), _csv_cell(symbols[col]), info["connected"], *result))
             sections.append({"section": label, "spots": int(mask.sum()), **info})
             for col, _, effect, _, _, _, fdr in stats[:AUTO_MAP_GENES]:
                 score = (fdr, -effect, col)
                 best[col] = min(best.get(col, score), score)
+    if checks:
+        singlecell.write_table(directory / "spatial-permutations.csv",
+                               ("section", "gene_index", "gene_id", "gene_symbol", "status", "seed", "permutations",
+                                "moran_i", "screen_fdr_bh", "exceedances", "p_permutation", "panel_fdr_bh"), checks)
     if not selected:
         selected = sorted(best, key=best.get)[:AUTO_MAP_GENES]
     names = [(symbols[col].strip() or ids[col])[:48] for col in selected]
@@ -304,6 +350,10 @@ def run_analysis(directory, mode, progress, *, settings, parent=None):
                "significant": sum(section["significant"] for section in sections)}
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "source_job_id": parent,
               "source_sha256": source_hash, "summary": summary, "settings": settings, "sections": sections,
+              "permutation_check": {"requested": len(checks), "tested": sum(row[4] == "tested" for row in checks),
+                                    "significant": sum(row[-1] is not None and row[-1] <= ALPHA for row in checks),
+                                    "permutations": PERMUTATIONS, "seed_base": SEED,
+                                    "family": "BH across eligible prespecified genes within each section"},
               "maps": [{"gene_index": col + 1, "gene_id": str(ids[col]), "label": name, "vmin": 0, "vmax": float(limit)}
                        for col, name, limit in zip(selected, names, maxima)],
               "method": {"normalization_target": 10000, "neighbors": NEIGHBORS, "radius_factor": RADIUS_FACTOR,
@@ -312,9 +362,11 @@ def run_analysis(directory, mode, progress, *, settings, parent=None):
                          "multiple_testing": "Benjamini-Hochberg per section", "alpha": ALPHA},
               "versions": {name: version(name) for name in ("numpy", "scipy", "matplotlib", "h5py")}, "citations": SOURCES}
     write_record(directory, record)
-    _report(directory, record)
+    _report(directory, record, checks)
     with ZipFile(directory / "spatial-expression.zip", "w", compression=ZIP_DEFLATED) as archive:
         files = [f"{item['figure']}.{suffix}" for item in sections for suffix in ("png", "svg")]
+        if checks:
+            files.append("spatial-permutations.csv")
         for name in ("report.html", "spatial-genes.csv", "spot-expression.csv", "run.json", *files):
             archive.write(directory / name, name)
     return list(OUTPUTS)

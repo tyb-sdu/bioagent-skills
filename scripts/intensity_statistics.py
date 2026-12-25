@@ -16,7 +16,7 @@ FIELDS = ("status", "n_comparison_observed", "n_reference_observed", "n_complete
           "p_value", "fdr_bh", "direction")
 
 
-def compare_log2(comparison, reference, *, paired=False):
+def compare_log2(comparison, reference, *, paired=False, min_abs_log2fc=0.0):
     import numpy as np
     from scipy.stats import t
 
@@ -44,8 +44,11 @@ def compare_log2(comparison, reference, *, paired=False):
     if not se:
         return {**row, "status": "zero_variance"}
     half_width = float(t.ppf(.975, df)) * se
+    # Invert the two-sided t interval. Reject only if it clears the entire
+    # interval null [-margin, margin] on either side (Welch df are approximate).
+    p = 1.0 if abs(effect) <= min_abs_log2fc else float(2 * t.sf((abs(effect) - min_abs_log2fc) / se, df))
     return {**row, "status": "tested", "ci95_lower": effect - half_width, "ci95_upper": effect + half_width,
-            "p_value": float(2 * t.sf(abs(effect / se), df))}
+            "p_value": p}
 
 
 def adjust_p_values(rows):

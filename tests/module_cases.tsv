@@ -14,11 +14,11 @@ human-methylation-qc	甲基化质控	methylation-public	methylation_benchmark	�
 bulk-splicing-qc	剪接质控	splicing-public	splicing_benchmark	公开	rMATS 教学数据，核对支持度和首对样本的绝对 PSI 差中位数
 human-scatac-qc	单细胞 ATAC 质控	atac-public	atac_benchmark	公开	10x PBMC 条形码表，逐细胞片段数与 FRiP
 human-pathway-enrichment	通路富集	pathway-reference	pathway_benchmark	混合	公开 GO、Reactome、HGNC 与构造的基因列表，验证 ORA 概率和 GSEA 方向
-human-singlecell-clustering	单细胞聚类与注释	singlecell-cluster-public	singlecell_cluster_benchmark	公开	PBMC3k 细胞数守恒、T/B 候选及标记支持，未评估全类型准确率
+human-singlecell-clustering	单细胞聚类与注释	singlecell-cluster-public	singlecell_cluster_benchmark	公开	PBMC3k 按条形码核对 Scanpy 教学标签，报告大类一致、冲突和未定计数，非独立验证
 human-singlecell-pseudobulk	单细胞伪批量	pseudobulk-public	pseudobulk_benchmark	公开	GSE96583 八对供体 B 细胞，验证配对和预期标记方向
-human-spatial-expression	空间表达	spatial-expression-public	spatial_expression_benchmark	公开	人淋巴结 Visium，核对 MS4A1 空间信号、点位计数与归一化
+human-spatial-expression	空间表达	spatial-expression-public	spatial_expression_benchmark	公开	人淋巴结 Visium，PySAL 复算指定基因的 Moran’s I 和随机化 z 值，复核置换结果与随机对照
 human-spatial-region-comparison	组织区域比较	spatial-regions-public	spatial_regions_benchmark	公开	DLPFC 三供体配对，验证聚合和预期差异基因方向
-human-proteomics-differential	蛋白差异丰度	proteomics-differential-public	proteomics_differential_benchmark	公开	CPTAC UPS1 加标，验证观测数、方向及代表蛋白的 Welch 检验和区间
+human-proteomics-differential	蛋白差异丰度	proteomics-differential-public	proteomics_differential_benchmark	公开	CPTAC UPS1 加标，逐蛋白核对排除原因、Welch 区间和两种预设幅度下的 p 值与 BH 校正，报告加标和背景命中
 human-vcf-overview	VCF 概览	vcf-overview-public	vcf_overview_benchmark	公开	1000 Genomes 线粒体片段，23 条记录中的 19 个变异与样本基因型
 human-peak-annotation	峰注释	peak-annotation-public	peak_annotation_benchmark	公开	10x PBMC 与 GENCODE v47，独立核对最近转录本、方向和距离
 metabolomics-peak-differential	代谢组差异	trajectory	metabolomics_benchmark	公开	MTBLS79 同批次 8 对 8，逐特征核对 Welch 检验与 BH

@@ -197,6 +197,7 @@ async def check_demo(store):
                 with ZipFile(store.artifact(demo["id"], artifact)) as archive:
                     rows = list(csv.DictReader(archive.read("spatial-genes.csv").decode().splitlines()))
                     assert {row["section"] for row in rows} == {"S01", "S02"}
+                    assert "spatial-permutations.csv" not in archive.namelist()
                     patterns = [row for row in rows if row["gene_symbol"] in ("DEMO_X", "DEMO_Y")]
                     assert len(patterns) == 4 and all(float(row["moran_i"]) > .5 and float(row["fdr_bh"]) < .05 for row in patterns)
             if tool == "prepare_spatial_region_comparison":
@@ -700,6 +701,10 @@ def check_proteomics_differential_upload(store, request):
     groups = "\n".join("\t".join(line.split("\t")[:2]) for line in workflow.DEMO_GROUPS.decode().splitlines())
     payload = {"workflow": workflow.WORKFLOW_ID, "request": "Compare protein abundance", "scale": "log2",
                "table": table, "groups": encode(groups.encode()), **design}
+    for bad in (-1, 11, True, None, "0.5"):
+        request("POST", "/api/jobs", {**payload, "min_abs_log2fc": bad}, expected=(400,))
+    prespecified = json.loads(request("POST", "/api/jobs", {**payload, "min_abs_log2fc": 1.0}))
+    assert prespecified["plan"]["contrast"]["min_abs_log2fc"] == 1
     request("POST", "/api/jobs", {**payload, "groups": encode(b"sample_id\tgroup\nA1\tcontrol\n")}, expected=(400,))
     bad_pairs = workflow.DEMO_GROUPS.replace(b"B2\ttreatment\tD2", b"B2\ttreatment\tD1")
     request("POST", "/api/jobs", {**payload, "groups": encode(bad_pairs)}, expected=(400,))
@@ -732,13 +737,14 @@ def check_proteomics_differential_upload(store, request):
 
     args = {"source_job_id": qc["id"], "groups_tsv": workflow.DEMO_GROUPS.decode(), **design}
     asyncio.run(call("prepare_proteomics_differential", args, teaching=True, error=True))
-    child = asyncio.run(call("prepare_proteomics_differential", args))
+    child = asyncio.run(call("prepare_proteomics_differential", {**args, "min_abs_log2fc": .5}))
     assert child["status"] == "pending" and child["plan"]["source_job_id"] == qc["id"]
     assert child["plan"]["scale"] == "log2" and child["plan"]["contrast"]["pairs"] == 4
     base = f"/api/jobs/{child['id']}"
     wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
     result = asyncio.run(call("get_job", {"job_id": child["id"]}))
     assert result["summary"]["model"] == "paired" and result["summary"]["tested"] == 4
+    assert result["summary"]["min_abs_log2fc"] == .5 and result["summary"]["exclusions"]["too_few_pairs"] == 1
     with ZipFile(BytesIO(request("GET", base + "/artifacts/proteomics-differential.zip"))) as archive:
         assert archive.testzip() is None and {"sample-design.csv", "figure.svg"} <= set(archive.namelist())
         record = json.loads(archive.read("run.json"))
@@ -750,7 +756,8 @@ def check_proteomics_differential_upload(store, request):
         assert few["status"] == "insufficient_observations" and few["fdr_bh"] == ""
         partial = rows["P_PARTIAL"]
         expected = ttest_rel([3.1, 4.3, 4.7], [1, 2, 2.5])
-        assert partial["n_complete_pairs"] == "3" and isclose(float(partial["p_value"]), expected.pvalue)
+        shifted = ttest_rel([2.6, 3.8, 4.2], [1, 2, 2.5])
+        assert partial["n_complete_pairs"] == "3" and isclose(float(partial["p_value"]), shifted.pvalue)
         assert isclose(float(partial["ci95_upper"]), expected.confidence_interval().high)
         assert rows["P_UP"]["direction"] == "up" and rows["P_DOWN"]["direction"] == "down"
 
@@ -1219,6 +1226,9 @@ def check_spatial_expression_upload(store, request, raw, settings, qc_job):
         samples.append(5 / dense.sum() * (values @ dense @ values) / (values @ values))
     assert np.isclose(expected, np.mean(samples)) and np.isclose(variance[0], np.var(samples))
     assert np.isclose(observed[0], samples[0])
+    # Every possible shuffle is tied for a complete graph.
+    hits, tail = spatial_expression._permutation_tail(vector[:, None], csr_matrix(np.ones((5, 5))-np.eye(5)), 42)
+    assert hits[0] == 999 and tail[0] == 1
 
     base_payload = {"workflow": spatial_expression.WORKFLOW_ID, "request": "Map markers",
                     "h5ad": base64.b64encode(raw).decode()}
@@ -1234,6 +1244,8 @@ def check_spatial_expression_upload(store, request, raw, settings, qc_job):
         run = json.loads(archive.read("run.json"))
         assert run["summary"] == {"spots": 6, "retained": 3, "sections": 2, "genes_mapped": 1, "tested": 0, "significant": 0}
         assert run["maps"][0]["gene_id"] == "Feature2"
+        checks = list(csv.DictReader(archive.read("spatial-permutations.csv").decode().splitlines()))
+        assert len(checks) == 2 and all(c["status"] == "too_few_connected_spots" and not c["p_permutation"] for c in checks)
         assert request("GET", path + "/artifacts/spot-expression.csv") == archive.read("spot-expression.csv")
         items = list(csv.DictReader(archive.read("spot-expression.csv").decode().splitlines()))
         assert items[0]["raw_count"] == "" and items[2]["raw_count"] == "3"
@@ -1252,6 +1264,7 @@ def check_spatial_expression_upload(store, request, raw, settings, qc_job):
     wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
     result = asyncio.run(call("get_job", {"job_id": prepared["id"]}))
     assert result["summary"]["retained"] == 3 and result["summary"]["genes_mapped"] == 1
+    assert result["summary"]["permutation_check"] == {"requested": 2, "tested": 0, "significant": 0}
 
 
 def check_clustering_upload(store, request, source_id):
@@ -1275,6 +1288,7 @@ def check_clustering_upload(store, request, source_id):
     wait_for_completed(store, json.loads(request("POST", base + "/submit", {})))
     result = asyncio.run(call("get_job", {"job_id": reuse["id"]}))
     assert result["summary"]["clusters"] == 0 and result["summary"]["retained"] == 3
+    assert result["summary"]["annotated_cells"] == 0 and result["summary"]["tie_resolved_cells"] == 0
 
     count, samples, _, _, symbols = singlecell_cluster.demo_counts()
     obs = pd.DataFrame({"sample_id": samples}, index=[f"BC{i}" for i in range(len(samples))])
@@ -1300,6 +1314,7 @@ def check_clustering_upload(store, request, source_id):
         assert summary["source_sha256"]["panel"] == hashlib.sha256(markers).hexdigest()
         clusters = list(csv.DictReader(archive.read("cluster-summary.csv").decode().splitlines()))
         assert any(row["status"] == "ambiguous" and row["cell_type_candidate"] == "" for row in clusters), clusters
+        assert summary["summary"]["ambiguous_cells"] > 0 and not summary["summary"]["tie_resolved_cells"]
         assert any(row["cell_type_candidate"] == "B cell" for row in clusters), clusters
         cells = list(csv.DictReader(archive.read("cell-clusters.csv").decode().splitlines()))
         assert cells[0]["annotation_status"] == "excluded_qc" and cells[0]["cell_type_candidate"] == ""

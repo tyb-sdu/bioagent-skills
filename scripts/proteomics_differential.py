@@ -9,12 +9,12 @@ import socket
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from .figure_export import REPORT_STYLE
+    from .figure_export import REPORT_STYLE, BLUE, ORANGE, save_figure
     from . import differential, intensity_statistics, proteomics
     from .expression import ExpressionError
     from .public_source import write_record
 else:
-    from figure_export import REPORT_STYLE
+    from figure_export import REPORT_STYLE, BLUE, ORANGE, save_figure
     import differential
     import intensity_statistics
     import proteomics
@@ -36,6 +36,7 @@ SOURCES = {
     "Welch t-test": "https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html",
     "Paired t-test": "https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html",
     "Proteomics missing values benchmark": "https://doi.org/10.1038/s41598-017-03650-8",
+    "Interval null hypothesis · McCarthy & Smyth": "https://doi.org/10.1093/bioinformatics/btp053",
     "Benjamini–Hochberg correction": "https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.false_discovery_control.html",
 }
 DEMO = b"""protein_id	A1	B3	B1	A3	A2	B2	A4	B4
@@ -56,7 +57,11 @@ B2	treatment	D2
 B3	treatment	D3
 B4	treatment	D4
 """
-FIELDS = ("protein_id", *intensity_statistics.FIELDS)
+FIELDS = ("protein_id", *intensity_statistics.FIELDS, "detection_pattern", "comparison_fraction",
+          "reference_fraction", "exclusion_reason", "min_abs_log2fc")
+EXCLUSIONS = {"neither": "两组均未检出", "comparison_only": "仅比较组检出", "reference_only": "仅参考组检出",
+              "too_few_per_group": "至少一组观测不足", "too_few_pairs": "两侧观测数足够，完整配对不足",
+              "zero_variance": "标准误为零"}
 
 
 def describe_workflows():
@@ -98,7 +103,13 @@ def _design(samples, groups, comparison, reference):
     return contrast, ordered, [mapping[sample] for sample in samples]
 
 
-def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=None, reference=None):
+def _margin(value):
+    if type(value) not in (int, float) or not 0 <= value <= 10:
+        raise ExpressionError("最小绝对 log₂ 倍数变化须为 0 至 10 的数值。")
+    return float(value)
+
+
+def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=None, reference=None, min_abs_log2fc=0.0):
     demo = matrix is None
     if demo:
         if any(value is not None for value in (groups, scale, comparison, reference)):
@@ -110,18 +121,73 @@ def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=No
         raise ExpressionError("请选择线性强度或已取 log₂ 的强度。")
     samples = proteomics._header(proteomics._table(matrix, proteomics.MAX_TABLE_BYTES))
     contrast, _, _ = _design(samples, groups, comparison, reference)
+    contrast["min_abs_log2fc"] = _margin(min_abs_log2fc)
     return {"id": WORKFLOW_ID, "title": TITLE, "engine": "SciPy", "request": request,
             "input_mode": "demo" if demo else "abundance-tsv", "outputs": list(OUTPUTS), "scale": scale, "contrast": contrast,
             "input_summary": f"{'内置教学数据' if demo else '蛋白丰度与分组 TSV'} · {len(samples)} 个样本",
             "method": (f"{comparison} 相对 {reference}。{proteomics.SCALE[scale]}。"
                        f"{METHODS[contrast['model']]}，逐蛋白报告有效观测数、log₂ 倍数变化与 95% 置信区间，"
-                       "在实际检验的蛋白中做 BH 多重校正。"),
+                       f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。仅在实际检验的蛋白中做 BH 校正。"),
             "limitations": LIMITATIONS, "compute": "计算主机 CPU"}
+
+
+def _diagnose(row, contrast):
+    a, b = row["n_comparison_observed"], row["n_reference_observed"]
+    pattern = ("both" if a and b else "comparison_only" if a else "reference_only" if b else "neither")
+    reason = ""
+    if row["status"] == "zero_variance":
+        reason = "zero_variance"
+    elif row["status"] == "insufficient_observations":
+        reason = (pattern if pattern != "both" else "too_few_per_group" if min(a, b) < MIN_REPLICATES else "too_few_pairs")
+    row.update(detection_pattern=pattern, comparison_fraction=a / contrast["n_comparison"],
+               reference_fraction=b / contrast["n_reference"], exclusion_reason=reason,
+               min_abs_log2fc=contrast["min_abs_log2fc"])
+
+
+def _coverage_figure(directory, rows, contrast):
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.ticker import MaxNLocator
+    from matplotlib.colors import LogNorm
+
+    figure = Figure(figsize=(8.2, 3.65), layout="constrained")
+    FigureCanvasAgg(figure)
+    axis, bars = figure.subplots(1, 2, width_ratios=(1, 1.18))
+    counts = np.zeros((contrast["n_comparison"] + 1, contrast["n_reference"] + 1), dtype=int)
+    for row in rows:
+        counts[row["n_comparison_observed"], row["n_reference_observed"]] += 1
+    heat = axis.imshow(np.ma.masked_equal(counts, 0), cmap="viridis", origin="lower", aspect="auto",
+                       interpolation="nearest", norm=LogNorm(vmin=1, vmax=max(2, counts.max())))
+    axis.set(title="Observed samples", xlabel="Reference group", ylabel="Comparison group")
+    for scale in (axis.xaxis, axis.yaxis):
+        scale.set_major_locator(MaxNLocator(nbins=6, integer=True))
+    if max(counts.shape) <= 8:
+        for i, j in zip(*np.nonzero(counts)):
+            axis.text(j, i, f"{counts[i,j]:,}", ha="center", va="center", fontsize=8,
+                      color="white" if heat.norm(counts[i,j]) < .53 else "#162434")
+    else:
+        figure.colorbar(heat, ax=axis, label="Proteins", shrink=.8)
+    reasons = Counter(row["exclusion_reason"] for row in rows)
+    values = [reasons[key] for key in ("", *EXCLUSIONS)]
+    bars.barh(range(len(values)), values, color=[BLUE, "#8796a8", ORANGE, "#007761", "#8796a8", "#8796a8", "#8796a8"], height=.65)
+    bars.set_yticks(range(len(values)), ["Tested", "Neither group", "Comparison only", "Reference only",
+                                         "Too few samples", "Too few pairs", "Zero SE"])
+    bars.invert_yaxis()
+    bars.set(title="Testing eligibility", xlabel="Proteins", xlim=(0, max(values) * 1.25))
+    bars.xaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
+    for i, n in enumerate(values):
+        bars.text(n + .02 * max(values), i, f"{n:,}", va="center", fontsize=8)
+    save_figure(figure, directory / "coverage.png", directory / "coverage.svg")
 
 
 def _report(directory, record):
     summary, contrast = record["summary"], record["contrast"]
     chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
+    coverage = base64.b64encode((directory / "coverage.png").read_bytes()).decode("ascii")
+    reasons = "，".join(f"{label} {record['exclusions'][key]} 个" for key, label in EXCLUSIONS.items()
+                       if record["exclusions"][key]) or "所有蛋白均可检验"
+    margin = contrast["min_abs_log2fc"]
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
     observation = ("配对设计中，组均值、变化量和检验均使用该蛋白两侧都有观测的配对。"
                    if contrast["model"] == "paired" else "独立设计按蛋白使用每组的有效观测。")
@@ -131,10 +197,13 @@ def _report(directory, record):
 img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{escape(contrast["comparison"])}（{contrast["n_comparison"]} 个样本）相对
 {escape(contrast["reference"])}（{contrast["n_reference"]} 个样本）。{METHODS[contrast["model"]]}。</p>
-<p>{summary["proteins"]} 个蛋白中检验了 {summary["tested"]} 个。
+<p>{summary["proteins"]} 个蛋白中检验了 {summary["tested"]} 个（{summary["tested"]/summary["proteins"]:.1%}）。
+检验的零假设为 |log₂ FC| ≤ {margin:g}。以预先指定的幅度为边界，按双侧 t 置信区间反演计算 p 值。
 BH 校正后 FDR ≤ {ALPHA:.0%}，丰度较高 {summary["up"]} 个，丰度较低 {summary["down"]} 个。
 观测数不足 {summary["insufficient_observations"]} 个，检验标准误为零 {summary["zero_variance"]} 个。</p>
 <img alt="横轴为 log₂ 倍数变化、纵轴为负 log₁₀ 校正 p 值的火山图" src="data:image/png;base64,{chart}">
+<h2>检出覆盖和排除原因</h2><p>{reasons}。仅一组检出时不推断变化方向。图中左侧按两组检出样本数统计蛋白，右侧按互斥原因统计。</p>
+<img alt="两组检出样本数和蛋白检验资格" src="data:image/png;base64,{coverage}">
 <p>{proteomics.SCALE[record["scale"]]}。{observation}
 检验至少需要每组 3 个观测或 3 个完整配对。CSV 保留所有蛋白及检验状态。
 95% 置信区间为逐蛋白的区间。图上将极小的校正 p 值截到 10⁻³⁰⁰。</p>
@@ -151,11 +220,16 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
         with (directory / GROUP_NAME).open("rb") as stream:
             groups = stream.read(proteomics.MAX_GROUP_BYTES + 1)
     samples, proteins, values = proteomics._read(raw, scale)
+    margin = _margin(contrast.get("min_abs_log2fc", 0.0))
     contrast, (a, b), metadata = _design(samples, groups, contrast["comparison"], contrast["reference"])
+    contrast["min_abs_log2fc"] = margin
     paired = contrast["model"] == "paired"
     progress(30, "正在按蛋白比较两组的观测丰度。")
-    rows = [{"protein_id": protein, **intensity_statistics.compare_log2(cmp, ref, paired=paired)}
+    rows = [{"protein_id": protein, **intensity_statistics.compare_log2(cmp, ref, paired=paired, min_abs_log2fc=margin)}
             for protein, cmp, ref in zip(proteins, values[:, a], values[:, b])]
+    for row in rows:
+        _diagnose(row, contrast)
+    reasons = Counter(row["exclusion_reason"] for row in rows)
     tested = intensity_statistics.adjust_p_values(rows)
     statuses = Counter(row["status"] for row in rows)
     directions = Counter(row["direction"] for row in tested)
@@ -165,10 +239,14 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
     proteomics._csv(directory / OUTPUTS[2], FIELDS, ([row[key] for key in FIELDS] for row in rows))
     proteomics._csv(directory / "sample-design.csv", ("sample_id", "group", "pair_id"),
                     ((sample, item["group"], item.get("pair_id")) for sample, item in zip(samples, metadata)))
+    title = f"Protein abundance · |log₂ FC| > {margin:g}" if margin else "Protein differential abundance"
     intensity_statistics.save_volcano(tested, directory / "plot.png", directory / "figure.svg",
-                                     title="Protein differential abundance", empty_message="No proteins met the testing criteria")
+                                     title=title, empty_message="No proteins met the testing criteria")
+    _coverage_figure(directory, rows, contrast)
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "scale": scale,
               "contrast": contrast, "summary": summary, "min_replicates": MIN_REPLICATES,
+              "exclusions": {key: reasons[key] for key in EXCLUSIONS},
+              "test": "Two-sided t interval inversion for |log2 FC| above the prespecified margin, no variance moderation",
               "fdr_threshold": ALPHA, "zero_is_missing": scale == "linear", "imputation": False,
               "source_sha256": {"protein": sha256(raw).hexdigest(), "groups": sha256(groups).hexdigest()},
               "source_job_id": parent, "versions": {name: version(name) for name in ("numpy", "scipy", "matplotlib")},
@@ -176,6 +254,6 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
     write_record(directory, record)
     _report(directory, record)
     with ZipFile(directory / OUTPUTS[3], "w", compression=ZIP_DEFLATED) as archive:
-        for name in (*OUTPUTS[:3], "run.json", "figure.svg", "sample-design.csv"):
+        for name in (*OUTPUTS[:3], "run.json", "figure.svg", "sample-design.csv", "coverage.png", "coverage.svg"):
             archive.write(directory / name, name)
     return list(OUTPUTS)

@@ -25,11 +25,11 @@ NOTES = {
     "bulk-splicing-qc": "Event coverage describes the fraction with observations. Compare inclusion values only where sufficient events were observed.",
     "human-scatac-qc": "Read QC metrics alongside the supplied per-cell measurements. Missing TSS enrichment values do not indicate zero enrichment.",
     "human-pathway-enrichment": "Interpret enrichment relative to the tested collection and analysis mode. Overlapping gene sets may share the same signal.",
-    "human-singlecell-clustering": "Points represent cells. Clusters reflect the selected graph and resolution. Marker-derived labels are provisional.",
+    "human-singlecell-clustering": "Points represent cells. Labels apply to entire clusters and are provisional. The decision table records competing candidates and any PBMC co-detection check.",
     "human-singlecell-pseudobulk": "The comparison uses counts aggregated by sample. Cells from the same sample are not independent biological replicates.",
-    "human-spatial-expression": "Coordinates locate measured spots in each section. A spatial association alone does not identify the cell type responsible for the signal.",
+    "human-spatial-expression": "Each point is a measured spot. Each gene uses a common colour scale across sections. Only eligible prespecified genes receive the separate permutation check.",
     "human-spatial-region-comparison": "Coverage counts QC-passing spots per section. When available, differential results use paired donor profiles. Spot counts do not measure replication.",
-    "human-proteomics-differential": "Each point represents a protein with a valid test. Effects are differences on the log2 scale. The ranked panel shows up to eight proteins by adjusted P, breaking ties by absolute effect and identifier. Intervals are nominal 95% CIs without selection adjustment.",
+    "human-proteomics-differential": "Each point represents a tested protein. The ranked panel shows up to eight proteins by adjusted P, breaking ties by absolute effect and identifier. Intervals are nominal 95% CIs without selection adjustment. The coverage map counts proteins by observed samples per group. Exclusions are mutually exclusive.",
     "human-vcf-overview": "Variant summaries describe the submitted records. Counts depend on filtering and the regions assessed.",
     "human-peak-annotation": "Annotation classes and distance to the nearest transcription start site describe genomic position. Proximity does not establish regulatory function.",
     "metabolomics-peak-differential": "Volcano points are tested features. The ranked panel shows up to eight by adjusted P, breaking ties by absolute effect and identifier. Intervals are nominal 95% CIs without selection adjustment. The heatmap displays a selected subset and is not an independent validation. A feature is not necessarily an identified metabolite.",
@@ -86,6 +86,8 @@ def seal(directory, plan):
     raw = (directory / "run.json").read_bytes()
     record = json.loads(raw)
     counts = _counts(record)
+    if workflow == "human-proteomics-differential":
+        counts.append(f"Absolute log2 fold change null margin = {record['contrast']['min_abs_log2fc']:g}")
     if workflow == "human-gene-annotation" and record["summary"]["rows"] != sum(
             record["summary"][key] for key in ("matched", "multiple", "unmatched")):
         raise ValueError("Annotation categories do not sum to the number of input rows")
