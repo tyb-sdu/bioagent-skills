@@ -8,13 +8,13 @@ from pathlib import Path
 import numpy as np
 from scipy.io import mmread
 
-from bioagent_skills import singlecell, singlecell_cluster as cluster
+from bioagent_skills import pbmc_review, singlecell, singlecell_cluster as cluster
 
 
-def main(root):
-    matrix = mmread(root / "ifnb.mtx").T.tocsr().astype(float)
+def evaluate(root, prefix):
+    matrix = mmread(root / (prefix + ".mtx")).T.tocsr().astype(float)
     symbols = np.asarray((root / "ifnb-genes.txt").read_text().splitlines())
-    labels = np.asarray((root / "ifnb-labels.txt").read_text().splitlines())
+    labels = np.asarray((root / (prefix + "-labels.txt")).read_text().splitlines())
     assert matrix.shape == (len(labels), len(symbols)) and {"Mk", "DC"} <= set(labels)
     totals = np.asarray(matrix.sum(axis=1)).ravel()
     assert np.all(totals > 0)
@@ -26,6 +26,7 @@ def main(root):
     predicted = {row[0]: row[4] for row in summaries}
     result = {"cells": len(labels), "source_sha256": hashlib.sha256((root / "ifnb.tar.gz").read_bytes()).hexdigest()}
     index, _ = cluster._symbol_index(symbols)
+    signals = pbmc_review.examine(matrix, graph, index)
     for label, broad, markers in (("DC", "Dendritic cell", ("CD1C", "CLEC10A", "FCER1A")),
                                   ("Mk", "Platelet", ("PPBP", "PF4", "GNG11", "TUBB1", "GP9"))):
         expected = labels == label
@@ -35,14 +36,17 @@ def main(root):
         count = matrix[:, [index[gene] for gene in genes]].getnnz(axis=1)
         neighbor_support = (graph @ (count > 0).astype(float)) / np.asarray(graph.sum(axis=1)).ravel()
         result[label] = {"n": int(expected.sum()), "genes": genes,
+                         "review": metrics(signals["dc" if label == "DC" else "platelet"]),
                          "cluster": metrics(np.asarray([predicted[g] == broad for g in clusters])),
                          "codetected": metrics(count >= 2),
                          "neighborhood": metrics((count >= 1) & (neighbor_support >= .25))}
-    print(json.dumps(result))
-    (root / "ifnb-check.json").write_text(json.dumps(result, indent=2))
+    print(prefix, json.dumps(result), flush=True)
+    return result
 
 
 if __name__ == "__main__":
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Run this benchmark on GitHub Actions.")
-    main(Path(os.environ["RUNNER_TEMP"]))
+    root = Path(os.environ["RUNNER_TEMP"])
+    results = {"CTRL": evaluate(root, "ifnb"), "STIM": evaluate(root, "second")}
+    (root / "ifnb-check.json").write_text(json.dumps(results, indent=2))
