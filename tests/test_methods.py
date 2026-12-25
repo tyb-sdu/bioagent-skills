@@ -1,4 +1,6 @@
 """Method scope and independent count-model checks, with no scientific dependencies."""
+import csv
+import re
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -7,6 +9,23 @@ from scripts import differential, jobs, methods
 
 
 class MethodSelectionTests(unittest.TestCase):
+    def test_every_module_has_one_reference_case(self):
+        directory = Path(__file__).parent
+        with (directory / "module_cases.tsv").open(encoding="utf-8") as stream:
+            cases = list(csv.DictReader(stream, delimiter="\t"))
+        self.assertEqual(len(cases), len(jobs.WORKFLOWS))
+        self.assertEqual({case["workflow"] for case in cases}, set(jobs.WORKFLOWS))
+        workflows = directory.parent / ".github" / "workflows"
+        for case in cases:
+            self.assertTrue(all(case.values()))
+            filename = f"check_{case['check']}.py"
+            self.assertTrue((directory / filename).is_file(), filename)
+            job = case["job"]
+            workflow = {"package": "hsp90-package", "deseq2": "method-reference"}.get(job, "trajectory-smoke")
+            source = (workflows / f"{workflow}.yml").read_text(encoding="utf-8")
+            section = re.split(r"\n  [a-z][a-z-]+:\n", source.split(f"\n  {job}:\n", 1)[1])[0]
+            self.assertIn("python tests/" + filename, section)
+
     def test_registered_methods_are_explicit_and_evidence_is_linked(self):
         self.assertEqual(set(jobs.WORKFLOWS), set(methods.METHODS))
         self.assertEqual(set(methods.PRIMARY), {k for k, m in methods.METHODS.items() if m.role == "primary"})

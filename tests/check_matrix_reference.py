@@ -21,8 +21,9 @@ from check_trajectory_workflow import SmokeJobStore, wait_for_completed
 
 
 def run(store, module, **inputs):
-    job = store.create(module.DEFAULT_REQUEST, workflow_id=module.WORKFLOW_ID, **inputs)
-    done = wait_for_completed(store, store.submit(job["id"]), 180)
+    request = "质控这份表达计数矩阵" if module is expression else module.TITLE
+    job = store.create(request, workflow_id=module.WORKFLOW_ID, **inputs)
+    wait_for_completed(store, store.submit(job["id"]), 180)
     return lambda name: store.artifact(done["id"], name).read_bytes()
 
 

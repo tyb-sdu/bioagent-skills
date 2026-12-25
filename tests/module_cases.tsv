@@ -1,0 +1,45 @@
+workflow	name	job	check	kind	criterion
+trajectory-geometry	轨迹几何	trajectory	trajectory_workflow	合成	三帧 PDB/DCD 平移与缩放，RMSD 和几何回转半径对照解析值
+expression-matrix-qc	表达矩阵质控	matrix-reference	matrix_reference	合成	零深度样本、检出数与 16 个相关矩阵位置，对照 SciPy
+bulk-rnaseq-de	RNA-seq 差异表达	deseq2	deseq2_reference	合成	四种设计与 R DESeq2 比较效应、Wald 排序和 BH 判定
+scientific-table-plot	科研绘图	matrix-reference	matrix_reference	合成	已知分箱边界、缺失值与频数，验证 PDF 输出
+geo-expression-import	GEO 导入	matrix-reference	matrix_reference	公开	GSE1009 原始表逐行复核样本顺序、表达值、缺失与空白分组
+human-gene-annotation	基因注释	matrix-reference	matrix_reference	公开	HGNC 中 TP53、BRCA1、BRCA2 及版本后缀、未匹配记录
+geo-study-report	GEO 描述报告	matrix-reference	matrix_reference	公开	GSE1009 按列交替分组，逐行验证均值差与观测数，无生物学分组推断
+human-singlecell-qc	单细胞质控	singlecell-cluster-public	singlecell_cluster_benchmark	公开	PBMC3k 全部 2700 个细胞，逐细胞核对计数、检出基因、线粒体比例及筛选
+human-spatial-qc	空间质控	spatial-expression-public	spatial_expression_benchmark	公开	10x 人淋巴结 Visium，核对每个纳入点位的坐标、总计数、检出基因和保留状态
+human-proteomics-qc	蛋白组质控	proteomics-differential-public	proteomics_differential_benchmark	公开	CPTAC Study 6，核对六个样本的缺失率和中位数及逐蛋白观测数
+metabolomics-peak-qc	代谢组质控	trajectory	metabolomics_benchmark	公开	MTBLS79 的 48 个特征、172 次进样及首个特征的混合 QC 相对标准差
+human-methylation-qc	甲基化质控	methylation-public	methylation_benchmark	公开	GSE40279 子集，核对样本顺序、β 值观测数及缺失检测指标
+bulk-splicing-qc	剪接质控	splicing-public	splicing_benchmark	公开	rMATS 教学数据，核对支持度和首对样本的绝对 PSI 差中位数
+human-scatac-qc	单细胞 ATAC 质控	atac-public	atac_benchmark	公开	10x PBMC 条形码表，逐细胞片段数与 FRiP
+human-pathway-enrichment	通路富集	pathway-reference	pathway_benchmark	混合	公开 GO、Reactome、HGNC 与构造的基因列表，验证 ORA 概率和 GSEA 方向
+human-singlecell-clustering	单细胞聚类与注释	singlecell-cluster-public	singlecell_cluster_benchmark	公开	PBMC3k 细胞数守恒、T/B 候选及标记支持，未评估全类型准确率
+human-singlecell-pseudobulk	单细胞伪批量	pseudobulk-public	pseudobulk_benchmark	公开	GSE96583 八对供体 B 细胞，验证配对和预期标记方向
+human-spatial-expression	空间表达	spatial-expression-public	spatial_expression_benchmark	公开	人淋巴结 Visium，核对 MS4A1 空间信号、点位计数与归一化
+human-spatial-region-comparison	组织区域比较	spatial-regions-public	spatial_regions_benchmark	公开	DLPFC 三供体配对，验证聚合和预期差异基因方向
+human-proteomics-differential	蛋白差异丰度	proteomics-differential-public	proteomics_differential_benchmark	公开	CPTAC UPS1 加标，验证观测数、方向及代表蛋白的 Welch 检验和区间
+human-vcf-overview	VCF 概览	vcf-overview-public	vcf_overview_benchmark	公开	1000 Genomes 线粒体片段，23 条记录中的 19 个变异与样本基因型
+human-peak-annotation	峰注释	peak-annotation-public	peak_annotation_benchmark	公开	10x PBMC 与 GENCODE v47，独立核对最近转录本、方向和距离
+metabolomics-peak-differential	代谢组差异	trajectory	metabolomics_benchmark	公开	MTBLS79 同批次 8 对 8，逐特征核对 Welch 检验与 BH
+microbiome-community-overview	微生物组	microbiome-public	microbiome_benchmark	公开	印度肠道微生物组，复核 Shannon、Bray–Curtis、PCoA 和 999 次置换
+transcriptome-proteome-overview	转录组与蛋白组	multiomics-public	multiomics_benchmark	公开	CPTAC 胰腺癌数据，核对样本匹配与跨组学秩相关
+survival-overview	生存分析	survival-public	survival_benchmark	公开	NCCTG lung 228 人，逐点核对 R survival 曲线、置信区间和 log-rank
+genomic-interval-overlap	区间交集	interval-overlap-public	interval_overlap_benchmark	公开	GRCh38 blacklist 与 Nmask，比对 BEDTools 区间和覆盖
+human-gwas-overview	GWAS 概览	gwas-reference	gwas_benchmark	合成	qqman 公开模拟数据，对照 R 的 Q–Q 坐标、阈值与染色体统计
+human-cnv-overview	CNV 概览	cnv-reference	cnv_benchmark	公开	TCGA ACC 分段，对照 R 的区间长度、状态和覆盖比例
+target-gene-coexpression	目标基因共表达	multiomics-public	multiomics_benchmark	公开	CPTAC 表达数据，逐基因核对 SciPy Spearman、缺失与常量处理
+fastq-read-qc	FASTQ 质控	fastq-reference	fastq_benchmark	合成	原始和 gzip 输入，Biopython 读长、逐位质量与 Q20/Q30
+fastq-read-cleaning	FASTQ 清洗	fastq-reference	fastq_cleaning_benchmark	合成	单端与双端各四个输入单位保留两个，核对质量过滤与错配拒绝
+short-read-alignment	短读段比对	read-alignment-reference	read_alignment_benchmark	合成	已知参考序列，核对比对数、配对状态和 BAM 索引
+bam-coverage-qc	BAM 覆盖	read-alignment-reference	bam_coverage_benchmark	合成	SAMtools 对照深度、覆盖阈值及零覆盖位置
+germline-small-variants	胚系小变异	read-alignment-reference	small_variants_benchmark	合成	已知 SNP 与两碱基缺失，核对位置与等位基因
+bulk-rnaseq-gene-counts	RNA-seq 计数	rna-counts-reference	rna_counts_benchmark	合成	已知剪接读段和基因分配，核对计数与错误输入
+bulk-rnaseq-count-matrix	RNA-seq 矩阵	rna-counts-reference	rna_count_matrix_benchmark	合成	多样本矩阵逐字节比对，核对基因集合不一致时拒绝
+chipseq-narrow-peaks	ChIP-seq 窄峰	chip-peak-reference	chip_peaks_benchmark	合成	单端与双端已知富集区、阈值与注释衔接
+bulk-atac-narrow-peaks	ATAC-seq 窄峰	chip-peak-reference	atac_peaks_benchmark	合成	核对预定峰位置、去重片段与 FRiP 分子分母
+bulk-atac-consensus	ATAC 共识峰	chip-peak-reference	atac_consensus_benchmark	合成	BEDTools 对照区间、跨样本支持与逐峰计数
+bulk-atac-differential	ATAC 差异可及性	rna-counts-reference	atac_differential_benchmark	合成	97 个峰，核对坐标、低计数排除及反向比较
+sequencing-manifest-batch	测序批处理	chip-peak-reference	sequencing_batch_benchmark	合成	RNA-seq 失败样本单独重跑，原成功结果保留，检查 ATAC 衔接
+hsp90-structure-case	Hsp90 固定案例	package	hsp90_package	公开	2XHT 已知共晶，核对接触距离、排名和重对接 RMSD
+human-hsp90-ligand-docking	Hsp90 上传	package	ligand_docking_package	混合	2XHT 派生输入，核对坐标变换、接触和构象下载，仅验证此案例
