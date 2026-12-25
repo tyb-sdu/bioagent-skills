@@ -14,6 +14,7 @@ from zipfile import ZipFile
 
 from scipy.stats import ttest_ind
 
+from bioagent_skills import proteomics
 from bioagent_skills.proteomics_differential import WORKFLOW_ID
 from bioagent_skills.public_source import download
 
@@ -52,6 +53,24 @@ def main(output):
     groups = tsv([("sample_id", "group"), *((name, f"C{name[1]}") for name in SAMPLES)])
     with tempfile.TemporaryDirectory() as temporary:
         store = SmokeJobStore(Path(temporary))
+        qc = store.create("CPTAC Study 6 quality checks", workflow_id=proteomics.WORKFLOW_ID,
+                          table=matrix, groups=groups, abundance_scale="linear")
+        wait_for_completed(store, store.submit(qc["id"]))
+        with ZipFile(store.artifact(qc["id"], "proteomics.zip")) as archive:
+            samples = list(csv.DictReader(archive.read("sample-qc.csv").decode().splitlines()))
+            assert [row["sample_id"] for row in samples] == list(SAMPLES)
+            for index, row in enumerate(samples):
+                observed = [v[index] for v in log_values.values() if v[index] is not None]
+                assert int(row["observed_proteins"]) == len(observed)
+                assert int(row["missing_proteins"]) == len(rows) - len(observed)
+                assert isclose(float(row["missing_fraction"]), 1 - len(observed) / len(rows), abs_tol=1e-12)
+                assert isclose(float(row["median_log2_abundance"]), median(observed), abs_tol=1e-12)
+            quality = list(csv.DictReader(archive.read("protein-qc.csv").decode().splitlines()))
+            assert len(quality) == len(log_values)
+            for row in quality:
+                values = log_values[row["protein_id"]]
+                assert int(row["observed_samples"]) == sum(x is not None for x in values)
+        print(f"Verified {len(quality)} proteins and {len(samples)} samples against CPTAC LFQ")
         job = store.create("Compare CPTAC 6D vs 6C", workflow_id=WORKFLOW_ID, table=matrix, groups=groups,
                            abundance_scale="linear", comparison="CD", reference="CC")
         wait_for_completed(store, store.submit(job["id"]))

@@ -15,7 +15,7 @@ import h5py
 import numpy as np
 from scipy.sparse import csr_matrix
 
-from bioagent_skills import singlecell, spatial_expression
+from bioagent_skills import singlecell, spatial, spatial_expression
 from bioagent_skills.public_source import download
 
 from check_trajectory_workflow import SmokeJobStore, wait_for_completed
@@ -82,6 +82,19 @@ def main(output):
             _h5ad(path, counts, ids, names, coords)
             scope = "contiguous half-section at or below the median pixel X"
         store = SmokeJobStore(directory / "jobs")
+        qc = store.create("Visium lymph node QC", workflow_id=spatial.WORKFLOW_ID, h5ad=path.read_bytes(),
+                          spatial_options={key: value for key, value in settings.items() if key != "genes"})
+        wait_for_completed(store, store.submit(qc["id"]), 180)
+        with ZipFile(store.artifact(qc["id"], "spatial.zip")) as archive:
+            spots = list(csv.DictReader(archive.read("spot-qc.csv").decode().splitlines()))
+        totals = np.asarray(counts.sum(axis=1)).ravel()
+        detected = np.asarray((counts > 0).sum(axis=1)).ravel()
+        assert len(spots) == len(coords)
+        for index, row in enumerate(spots):
+            assert (float(row["x"]), float(row["y"])) == tuple(coords[index])
+            assert int(row["total_counts"]) == totals[index] and int(row["detected_genes"]) == detected[index]
+            assert int(row["retained"]) == int(totals[index] > 0)
+        print(f"Verified {len(spots)} Visium spot coordinates and count totals")
         created = store.create("Analyze public Visium lymph node", workflow_id=spatial_expression.WORKFLOW_ID,
                                h5ad=path.read_bytes(), spatial_expression_options=settings)
         job = wait_for_completed(store, store.submit(created["id"]), 180)

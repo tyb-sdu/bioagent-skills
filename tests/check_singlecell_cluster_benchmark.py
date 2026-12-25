@@ -13,6 +13,8 @@ import tempfile
 from zipfile import ZipFile
 
 import h5py
+import numpy as np
+from bioagent_skills import singlecell
 from scipy.io import mmread
 
 from bioagent_skills.public_source import download
@@ -59,17 +61,36 @@ def counts_to_h5ad(raw, output):
                 table.attrs["encoding-version"] = "0.2.0"
 
 
+    return counts, symbols
+
+
 def main(output):
     raw = download(SOURCE, 10 * 1024 * 1024)
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         h5ad = root / "pbmc3k.h5ad"
-        counts_to_h5ad(raw, h5ad)
+        counts, symbols = counts_to_h5ad(raw, h5ad)
         assert h5ad.stat().st_size <= MAX_UPLOAD_BYTES
         table = h5ad.read_bytes()
         settings = {"counts_source": "X", "sample_column": "sample_id", "gene_symbols": "gene_symbol",
                     "min_genes": 200, "max_mt_percent": 5, "panel": "pbmc", "resolution": .6}
         store = SmokeJobStore(root / "jobs")
+        qc = store.create("PBMC3k QC", workflow_id=singlecell.WORKFLOW_ID, h5ad=table,
+                          singlecell_options={key: settings[key] for key in singlecell.DEFAULTS})
+        wait_for_completed(store, store.submit(qc["id"]), 200)
+        with store.artifact(qc["id"], "cell-qc.csv").open(encoding="utf-8") as stream:
+            cells = list(csv.DictReader(stream))
+        totals = np.asarray(counts.sum(axis=1)).ravel()
+        detected = np.asarray((counts > 0).sum(axis=1)).ravel()
+        mt = np.asarray(counts[:, [s.startswith("MT-") for s in symbols]].sum(axis=1)).ravel()
+        assert len(cells) == 2700 and np.all(totals > 0)
+        for index, row in enumerate(cells):
+            assert int(row["cell_index"]) == index + 1
+            assert int(row["total_counts"]) == totals[index] and int(row["detected_genes"]) == detected[index]
+            percent = 100 * mt[index] / totals[index]
+            assert np.isclose(float(row["mt_percent"]), percent, atol=1e-10)
+            assert int(row["retained"]) == int(detected[index] >= 200 and percent <= 5)
+        print(f"Checked {len(cells)} PBMCs against original counts")
         job = store.create("Validate clustering on full public PBMC3k", workflow_id=WORKFLOW_ID,
                            h5ad=table, clustering_options=settings)
         job = wait_for_completed(store, store.submit(job["id"]), 200)

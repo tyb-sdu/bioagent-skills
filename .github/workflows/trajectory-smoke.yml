@@ -117,7 +117,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --only-binary=:all: ".[study,plots,expression,mcp]"
+      - run: |
+          python -m pip install --only-binary=:all: ".[study,plots,expression,mcp]"
       - name: Check expression QC, histogram, HGNC and public GEO import and study
         run: python tests/check_matrix_reference.py
       - uses: actions/upload-artifact@v4
