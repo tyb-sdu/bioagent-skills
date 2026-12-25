@@ -4,6 +4,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import PurePosixPath
 from tarfile import open as open_tar
+from urllib.error import HTTPError
 
 from bioagent_skills.public_source import SourceError, download
 
@@ -15,7 +16,7 @@ def read_tables(source, tables):
         try:
             raw = download(f"{source}/{name}", limit)
         except SourceError as exc:
-            if "HTTP 404" not in str(exc):
+            if not isinstance(exc.__cause__, HTTPError) or exc.__cause__.code != 404:
                 raise
             print(f"Using cBioPortal study archive for {study} after GitHub HTTP 404")
             archive = download(f"https://cbioportal-datahub.s3.amazonaws.com/{study}.tar.gz", 160 * 1024 * 1024)
