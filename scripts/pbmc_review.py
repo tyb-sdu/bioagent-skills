@@ -4,9 +4,18 @@ DC = ("CD1C", "CLEC10A", "FCER1A")
 PLATELET = ("PPBP", "PF4", "GNG11", "TUBB1", "GP9")
 MIN_DC_SUPPORT = .25
 MIN_PLATELET_FRACTION = .02
+SHUFFLES, SEED = 199, 70319
 
 
-def examine(counts, graph, index):
+def _dc_hits(network, binary, degree, positive):
+    import numpy as np
+
+    support = np.divide(network @ positive.astype(float), degree, out=np.zeros(len(degree)), where=degree > 0)
+    neighbors = binary @ positive.astype(int)
+    return positive & (support >= MIN_DC_SUPPORT) & (neighbors >= 2), support, neighbors
+
+
+def examine(counts, graph, index, samples):
     """Use unique gene symbols and the original cell ordering of the fitted neighbor graph."""
     import numpy as np
 
@@ -19,15 +28,32 @@ def examine(counts, graph, index):
     network = graph.tocsr(copy=True)
     network.setdiag(0)
     network.eliminate_zeros()
+    binary = network.astype(bool).astype(int)
     weights = np.asarray(network.sum(axis=1)).ravel()
     positive = (dendritic > 0).any(axis=1)
-    fraction = np.divide(network @ positive.astype(float), weights, out=np.zeros(len(weights)), where=weights > 0)
-    neighbors = np.asarray((network[:, positive] > 0).sum(axis=1)).ravel()
-    dc_marked = (len(dc) >= 2) & positive & (fraction >= MIN_DC_SUPPORT) & (neighbors >= 2)
+    dc_marked, fraction, neighbors = _dc_hits(network, binary, weights, positive)
+    if len(dc) < 2:
+        dc_marked[:] = False
+    # A whole-dataset background check, not a per-cell significance test.
+    # Preserve within-sample prevalence and use the same graph and hit rule.
+    background = []
+    if dc_marked.any():
+        rng = np.random.default_rng(SEED)
+        strata = [np.flatnonzero(samples == label) for label in np.unique(samples)]
+        shuffled = np.empty_like(positive)
+        for _ in range(SHUFFLES):
+            for rows in strata:
+                shuffled[rows] = rng.permutation(positive[rows])
+            background.append(int(_dc_hits(network, binary, weights, shuffled)[0].sum()))
+    upper = int(np.quantile(background, .95, method="higher")) if background else None
+    raw = int(dc_marked.sum())
+    above_background = upper is not None and raw > upper
     totals = np.asarray(counts.sum(axis=1)).ravel()
     share = np.divide(platelet.sum(axis=1), totals, out=np.zeros(len(weights)), where=totals > 0)
     mk_marked = ((platelet > 0).sum(axis=1) >= 2) & (share >= MIN_PLATELET_FRACTION)
     conflict = dc_marked & mk_marked
-    return {"dc": dc_marked & ~conflict, "platelet": mk_marked & ~conflict, "conflict": conflict,
+    return {"dc": dc_marked & ~conflict & above_background, "platelet": mk_marked & ~conflict, "conflict": conflict,
+            "dc_screen": dc_marked, "background": {"screened": raw, "shuffles": len(background),
+            "seed": SEED, "upper_95": upper, "above_background": above_background},
             "dc_support": fraction, "dc_neighbors": neighbors, "platelet_fraction": share,
             "dc_genes": dc, "platelet_genes": mk, "dc_expression": dendritic, "platelet_expression": platelet}

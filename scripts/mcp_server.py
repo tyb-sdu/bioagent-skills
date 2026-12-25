@@ -466,6 +466,13 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                         or sum(flags.values()) > counts["retained"]):
                     return None
                 counts.update(flags)
+                if "dc_preliminary" in record["summary"]:
+                    mapped = {k: record["summary"][k] for k in ("dc_mapped_genes", "platelet_mapped_genes", "dc_preliminary")}
+                    if (not all(type(n) is int and n >= 0 for n in mapped.values())
+                            or mapped["dc_mapped_genes"] > 3 or mapped["platelet_mapped_genes"] > 5
+                            or not flags["dc_flags"] + flags["conflicting_flags"] <= mapped["dc_preliminary"] <= counts["retained"]):
+                        return None
+                    counts.update(mapped)
             if (all(type(value) is int and value >= 0 for value in counts.values())
                     and 0 < counts["cells"] <= 10000 and 0 < counts["genes"] <= 40000 and 0 < counts["samples"] <= 20
                     and counts["annotated_clusters"] <= counts["clusters"] <= counts["retained"] <= counts["cells"]

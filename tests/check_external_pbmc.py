@@ -26,7 +26,8 @@ def evaluate(root, prefix):
     predicted = {row[0]: row[4] for row in summaries}
     result = {"cells": len(labels), "source_sha256": hashlib.sha256((root / "ifnb.tar.gz").read_bytes()).hexdigest()}
     index, _ = cluster._symbol_index(symbols)
-    signals = pbmc_review.examine(matrix, graph, index)
+    signals = pbmc_review.examine(matrix, graph, index, np.repeat(prefix, len(labels)))
+    result["dc_background"] = signals["background"]
     for label, broad, markers in (("DC", "Dendritic cell", ("CD1C", "CLEC10A", "FCER1A")),
                                   ("Mk", "Platelet", ("PPBP", "PF4", "GNG11", "TUBB1", "GP9"))):
         expected = labels == label
@@ -41,6 +42,10 @@ def evaluate(root, prefix):
                          "codetected": metrics(count >= 2),
                          "neighborhood": metrics((count >= 1) & (neighbor_support >= .25))}
     print(prefix, json.dumps(result), flush=True)
+    assert result["dc_background"]["above_background"]
+    for flag in ("DC", "Mk"):
+        review = result[flag]["review"]
+        assert review["matched"] > review["other"] and review["matched"] > 0
     return result
 
 

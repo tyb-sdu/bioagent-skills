@@ -192,6 +192,8 @@ async def check_demo(store):
                     review = list(csv.DictReader(archive.read("pbmc-review.csv").decode().splitlines()))
                     assert len(review) == result["summary"]["retained"]
                     assert sum(row["review_flag"] == "dc" for row in review) == result["summary"]["dc_flags"]
+                    background = json.loads(archive.read("run.json"))["pbmc_review"]["dc_background"]
+                    assert not background["above_background"] and result["summary"]["dc_flags"] == 0
                     assert sum(row["review_flag"] == "platelet" for row in review) == result["summary"]["platelet_flags"]
                 restricted = await client.call_tool("prepare_singlecell_clustering", {"source_job_id": demo["id"]})
                 assert restricted.is_error

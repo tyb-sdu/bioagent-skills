@@ -347,22 +347,23 @@ def _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, c
     from matplotlib.figure import Figure
 
     index, _ = _symbol_index(symbols)
-    review = pbmc_review.examine(counts[retained], graph, index)
+    review = pbmc_review.examine(counts[retained], graph, index, samples[retained])
     def detected(key, i):
         return ";".join(gene for gene, count in zip(review[key+"_genes"], review[key+"_expression"][i]) if count > 0)
     def evidence():
         for i, original in enumerate(np.flatnonzero(retained)):
             tag = next((key for key in ("dc", "platelet", "conflict") if review[key][i]), "")
             yield (int(original)+1, samples[original], clusters[i], labels[clusters[i]][0], tag,
-                   detected("dc", i), int(review["dc_neighbors"][i]), float(review["dc_support"][i]),
+                   detected("dc", i), int(review["dc_neighbors"][i]), float(review["dc_support"][i]), int(review["dc_screen"][i]),
                    detected("platelet", i), float(review["platelet_fraction"][i]))
     singlecell.write_table(directory / "pbmc-review.csv",
                            ("cell_index", "sample_id", "cluster", "cluster_candidate", "review_flag",
-                            "dc_detected", "dc_positive_neighbors", "dc_neighbor_weight_fraction",
+                            "dc_detected", "dc_positive_neighbors", "dc_neighbor_weight_fraction", "dc_preliminary",
                             "platelet_detected", "platelet_count_fraction"), evidence())
     summary = {"dc_flags": int(review["dc"].sum()), "platelet_flags": int(review["platelet"].sum()),
-               "conflicting_flags": int(review["conflict"].sum())}
-    settings = {"dc_genes": review["dc_genes"], "platelet_genes": review["platelet_genes"],
+               "conflicting_flags": int(review["conflict"].sum()), "dc_preliminary": review["background"]["screened"],
+               "dc_mapped_genes": len(review["dc_genes"]), "platelet_mapped_genes": len(review["platelet_genes"])}
+    settings = {"dc_genes": review["dc_genes"], "platelet_genes": review["platelet_genes"], "dc_background": review["background"],
                 "min_dc_support": pbmc_review.MIN_DC_SUPPORT, "min_platelet_fraction": pbmc_review.MIN_PLATELET_FRACTION,
                 "min_dc_positive_neighbors": 2, "min_markers_available": 2, "changes_cluster_labels": False}
     figure = Figure(figsize=(8.4, 3.95), layout="constrained")
@@ -407,6 +408,14 @@ def _report(directory, record, clusters, type_ids, decisions):
         dots = base64.b64encode((directory / "pbmc-markers.png").read_bytes()).decode("ascii")
         overlay = base64.b64encode((directory / "pbmc-review.png").read_bytes()).decode("ascii")
         checks = record["pbmc_review"]
+        background = checks["dc_background"]
+        baseline = ""
+        if background["shuffles"]:
+            decision = ("超过背景参考值。" if background["above_background"] else
+                        "未超过背景参考值，图中不突出显示树突状细胞，原始初筛保留在 dc_preliminary 列。")
+            baseline = (f'树突状细胞初筛 {background["screened"]} 个。固定邻接图，在每个样本内随机打乱阳性标记 '
+                        f'{background["shuffles"]} 次，初筛数的第 95 百分位为 {background["upper_95"]}。{decision}'
+                        "这项对照反映整批细胞的背景水平，不能给单个细胞赋予显著性。")
         def marker_text(key):
             genes = checks[key+"_genes"]
             return (f'{counts[key+"_flags"]} 个细胞，使用 ' + "、".join(genes)) if len(genes) >= 2 else "唯一匹配的标记不足两个，未评估"
@@ -415,7 +424,7 @@ def _report(directory, record, clusters, type_ids, decisions):
                  f'<img alt="PBMC 各群标记表达及检出比例" src="data:image/png;base64,{dots}">'
                  f'<h2>稀有标记复核</h2><p>树突状细胞相关信号见 {marker_text("dc")}。血小板相关信号见 {marker_text("platelet")}。'
                  f'两类同时满足的 {counts["conflicting_flags"]} 个细胞单列为冲突，未计入下图两类着色点。</p>'
-                 f'<img alt="保留原始嵌入坐标的两类标记复核图" src="data:image/png;base64,{overlay}">'
+                 f'<p>{baseline}</p><img alt="保留原始嵌入坐标的两类标记复核图" src="data:image/png;base64,{overlay}">'
                  '<p>树突状细胞复核要求自身检出至少一个标记，且至少两个阳性近邻合计占邻边权重的 25% 或以上。'
                  '血小板复核要求同一细胞检出至少两个标记，合计占原始计数至少 2%。'
                  '项目阈值仅用于筛查，不能排除环境 RNA、双细胞或血小板黏附，也不能区分巨核细胞与血小板。'

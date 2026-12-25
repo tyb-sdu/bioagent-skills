@@ -45,13 +45,15 @@ def check_conflict_rules():
     patterns = csr_matrix([[1, 0, 2, 1, 96], [1, 0, 0, 0, 99], [0, 1, 0, 0, 99],
                            [0, 0, 1, 1, 198], [0, 0, 1, 1, 98]])
     network = csr_matrix(np.ones((5, 5)))
-    signals = pbmc_review.examine(patterns, network, idx)
+    sample = np.repeat("demo", 5)
+    signals = pbmc_review.examine(patterns, network, idx, sample)
     assert signals["conflict"].tolist() == [True, False, False, False, False]
-    assert signals["dc"].tolist() == [False, True, True, False, False]
+    assert signals["dc_screen"].tolist() == [True, True, True, False, False]
+    assert signals["background"]["upper_95"] == 3 and not signals["dc"].any()
     assert signals["platelet"].tolist() == [False, False, False, False, True]
-    assert not pbmc_review.examine(patterns[:2], network[:2, :2], idx)["dc"].any()
-    assert not pbmc_review.examine(patterns, network, {})["platelet"].any()
-    assert not pbmc_review.examine(patterns, network, {"CD1C": 0})["dc"].any()
+    assert not pbmc_review.examine(patterns[:2], network[:2, :2], idx, sample[:2])["dc_screen"].any()
+    assert not pbmc_review.examine(patterns, network, {}, sample)["platelet"].any()
+    assert not pbmc_review.examine(patterns, network, {"CD1C": 0}, sample)["dc_screen"].any()
     genes = ["CD3D", "CD3E", "CD8B", "GNLY", "NKG7", "KLRD1"]
     inside = np.array([.6, .6, .4, .1, .8, .6])
     delta = np.array([.4, .4, .3, .0, .6, .5])
@@ -130,6 +132,8 @@ def compare_annotations(output, root, archive, barcodes, summary):
         other = sum(n for (label, f), n in signal_table.items() if label != ref and f == flag)
         result[flag] = {"reference_cells": total, "matched": matched, "other": other}
     print("PBMC3k review", result["dc"], result["platelet"])
+    assert result["dc"]["matched"] >= 25 and result["platelet"]["matched"] >= 10
+    assert all(result[k]["matched"] > result[k]["other"] for k in ("dc", "platelet"))
     (output / "annotation-check.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result))
 
