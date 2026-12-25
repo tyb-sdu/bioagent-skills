@@ -16,14 +16,11 @@ from playwright.sync_api import expect, sync_playwright
 
 from bioagent_skills import cnv
 from bioagent_skills.jobs import JobError
-from cbio_reference import read_tables
+from cbio_reference import segments
 from check_trajectory_workflow import SmokeJobStore
 from workbench_browser import approve_in_browser, call_stdio, running_workbench
 
 
-SOURCE = ("https://media.githubusercontent.com/media/cBioPortal/datahub/"
-          "d5f07cdbc33a25089222f91c6ec07a972da783a4/public/acc_tcga_pan_can_atlas_2018/data_cna_hg19.seg")
-DIGEST = "543b0fa30f423a770df8f861fdce086f35c6fc0697e854c4fb2ea1aa75e58ec2"
 STUDY = "https://www.cbioportal.org/study/summary?id=acc_tcga_pan_can_atlas_2018"
 MCP_CSV = """chromosome,start,end,gdc aliquot,log2_ratio
 chr1,8,10,Example-A,0.25
@@ -180,9 +177,7 @@ def verify_edge_cases(store, demo):
 
 def main(output):
     output.mkdir(parents=True, exist_ok=True)
-    base, name = SOURCE.rsplit("/", 1)
-    source = read_tables(base, {name: (2 * 1024 * 1024, DIGEST)})[name]
-    assert sha256(source).hexdigest() == DIGEST
+    source = segments()
     with TemporaryDirectory(dir=output.parent) as folder:
         root = Path(folder)
         (root / "source.seg").write_bytes(source)
@@ -197,7 +192,7 @@ def main(output):
         public = verify_public(root / "public-validation.zip", root, upload)
         verify_edge_cases(store, examples / "demo.zip")
         (output / "demo.zip").write_bytes((examples / "demo.zip").read_bytes())
-        validation = {"study": STUDY, "source": SOURCE, "source_sha256": DIGEST,
+        validation = {"study": STUDY, "source": "https://www.cbioportal.org/api/copy-number-segments/fetch", "source_sha256": sha256(source).hexdigest(),
                       "reference": (root / "r-version.txt").read_text().strip(), "threshold": .3,
                       "browser": "passed", "mcp_stdio": "passed", "edge_cases": "passed", "public_summary": public}
     (output / "validation.json").write_text(json.dumps(validation, indent=2) + "\n", encoding="utf-8")

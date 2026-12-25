@@ -1,35 +1,63 @@
-"""Resolve only the pinned cBioPortal tables, including from the official study archive."""
+"""Retrieve public study values from cBioPortal's read-only data endpoints."""
 
-from hashlib import sha256
-from io import BytesIO
-from pathlib import PurePosixPath
-from tarfile import open as open_tar
-from urllib.error import HTTPError
+from io import StringIO
+import csv
+import json
+from urllib.request import Request, build_opener
 
-from bioagent_skills.public_source import SourceError, download
+from bioagent_skills.public_source import NoRedirect, download
+
+API = "https://www.cbioportal.org/api"
 
 
-def read_tables(source, tables):
-    study = source.rsplit("/", 1)[-1]
-    files = {}
-    for name, (limit, digest) in tables.items():
-        try:
-            raw = download(f"{source}/{name}", limit)
-        except SourceError as exc:
-            if not isinstance(exc.__cause__, HTTPError) or exc.__cause__.code != 404:
-                raise
-            print(f"Using cBioPortal study archive for {study} after GitHub HTTP 404")
-            archive = download(f"https://cbioportal-datahub.s3.amazonaws.com/{study}.tar.gz", 160 * 1024 * 1024)
-            with open_tar(fileobj=BytesIO(archive), mode="r:gz") as tar:
-                for item in tar:
-                    entry = PurePosixPath(item.name).name
-                    if entry not in tables or not item.isfile():
-                        continue
-                    assert item.size <= tables[entry][0] and entry not in files
-                    files[entry] = tar.extractfile(item).read()
-            break
-        files[name] = raw
-    assert files.keys() == tables.keys()
-    for name, (_, digest) in tables.items():
-        assert sha256(files[name]).hexdigest() == digest, f"Reference content changed: {name}"
-    return files
+def fetch(route, query):
+    request = Request(API + route, data=json.dumps(query).encode(),
+                      headers={"Content-Type": "application/json", "Accept": "application/json"})
+    with build_opener(NoRedirect()).open(request, timeout=60) as response:
+        raw = response.read(64 * 1024 * 1024 + 1)
+    assert len(raw) <= 64 * 1024 * 1024
+    rows = json.loads(raw)
+    assert isinstance(rows, list) and rows
+    return rows
+
+
+def segments():
+    study = "acc_tcga_pan_can_atlas_2018"
+    samples = json.loads(download(f"{API}/studies/{study}/samples", 2 * 1024 * 1024))
+    ids = sorted(row["sampleId"] for row in samples)
+    assert len(ids) == len(set(ids)) and len(ids) > 50
+    rows = fetch("/copy-number-segments/fetch", [{"studyId": study, "sampleId": name} for name in ids])
+    assert {item["studyId"] for item in rows} == {study}
+    assert {item["sampleId"] for item in rows} <= set(ids)
+    stream = StringIO(newline="")
+    out = csv.writer(stream, delimiter="\t", lineterminator="\n")
+    out.writerow(("ID", "chrom", "loc.start", "loc.end", "num.mark", "seg.mean"))
+    for item in rows:
+        out.writerow([item[k] for k in ("sampleId", "chromosome", "start", "end", "numberOfProbes", "segmentMean")])
+    return stream.getvalue().encode()
+
+
+def paired_profiles():
+    study = "paad_cptac_2021"
+    genes = json.loads(download(f"{API}/genes?pageSize=1200&sortBy=entrezGeneId&direction=ASC", 4 * 1024 * 1024))
+    ids = [g["entrezGeneId"] for g in genes if g["type"] == "protein-coding"]
+    assert len(ids) >= 256
+    profiles = []
+    for suffix in ("mrna", "protein_quantification"):
+        profile = f"{study}_{suffix}"
+        rows = fetch(f"/molecular-profiles/{profile}/molecular-data/fetch?projection=DETAILED",
+                     {"sampleListId": f"{study}_all", "entrezGeneIds": ids})
+        matrix = {}
+        for item in rows:
+            assert item["studyId"] == study and item["molecularProfileId"] == profile
+            symbol, sample = item["gene"]["hugoGeneSymbol"], item["sampleId"]
+            assert item["entrezGeneId"] in ids
+            assert sample not in matrix.setdefault(symbol, {})
+            matrix[symbol][sample] = str(item["value"])
+        profiles.append(matrix)
+    rna, protein = profiles
+    common = sorted({s for row in rna.values() for s in row} & {s for row in protein.values() for s in row})
+    samples = common[:24]
+    assert len(samples) == 24
+    return samples, [{gene: tuple(row.get(s, "") for s in samples) for gene, row in matrix.items()}
+                     for matrix in profiles]

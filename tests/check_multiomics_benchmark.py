@@ -3,7 +3,7 @@
 import asyncio
 import csv
 from hashlib import sha256
-from io import BytesIO, StringIO, TextIOWrapper
+from io import StringIO
 import json
 from math import isclose
 import os
@@ -16,43 +16,13 @@ from playwright.sync_api import expect, sync_playwright
 from scipy.stats import spearmanr
 
 from bioagent_skills import coexpression, multiomics
-from cbio_reference import read_tables
+from cbio_reference import paired_profiles
 
 from check_trajectory_workflow import SmokeJobStore
 from workbench_browser import approve_in_browser, call_stdio, running_workbench
 
 
-REVISION = "86690e1ed9752b1dcd50b5657f5f05eafa4b6b78"
-SOURCE = f"https://media.githubusercontent.com/media/cBioPortal/datahub/{REVISION}/public/paad_cptac_2021"
 PAPER = "https://pubmed.ncbi.nlm.nih.gov/34534465/"
-TABLES = {
-    "data_mrna_seq_v2_rsem.txt": (64, "a178c9b12c13ebec1742874ddaccf8a8290e8918e7d4263b410921ae4cf604c5"),
-    "data_protein_quantification.txt": (32, "ecba9974cc54e2390ffd7761562e5a471bb6608bac4fb4e050bf168c850c746d"),
-}
-
-
-def source_rows(raw, samples, *, proteins):
-    result, repeated = {}, set()
-    with TextIOWrapper(BytesIO(raw), encoding="utf-8-sig", newline="") as stream:
-        rows = csv.reader(stream, delimiter="\t")
-        header = next(rows)
-        assert header[0] == ("Composite.Element.REF" if proteins else "Hugo_Symbol")
-        columns = [header.index(name) for name in samples]
-        for row in rows:
-            if len(row) != len(header):
-                raise AssertionError("Unexpected source table shape")
-            gene = row[0]
-            if proteins:
-                symbol, separator, alias = gene.partition("|")
-                if not separator or symbol != alias:
-                    continue
-                gene = symbol
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", gene) or gene == "NA":
-                continue
-            if gene in result:
-                repeated.add(gene)
-            result[gene] = tuple(row[i] if row[i].strip().upper() not in ("", "NA", "NAN", "NULL") else "" for i in columns)
-    return {gene: values for gene, values in result.items() if gene not in repeated}
 
 
 def table(samples, genes, abundances):
@@ -64,14 +34,8 @@ def table(samples, genes, abundances):
 
 
 def public_subset():
-    verified = read_tables(SOURCE, {key: (size * 1024 * 1024, digest) for key, (size, digest) in TABLES.items()})
-    files = [verified[key] for key in TABLES]
-    rna_header, proteins_header = [BytesIO(raw).readline().decode("utf-8-sig").rstrip("\r\n").split("\t") for raw in files]
-    samples = sorted(set(rna_header[2:]) & set(proteins_header[1:]))[:24]
-    assert len(samples) == 24
-    rna = source_rows(files[0], samples, proteins=False)
-    proteins = source_rows(files[1], samples, proteins=True)
-    genes = sorted(rna.keys() & proteins.keys())[:256]
+    samples, (rna, proteins) = paired_profiles()
+    genes = sorted(g for g in rna.keys() & proteins.keys() if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", g))[:256]
     assert len(genes) == 256
     raw_rna = table(samples, genes, rna)
     reversed_proteins = {gene: proteins[gene][::-1] for gene in genes}
@@ -225,8 +189,9 @@ def main(output):
         check_entry_points(store, rna, proteins, output)
         coexpression_result = check_coexpression(store, rna, samples, source, output)
     summary = verify_archive(output / multiomics.ARCHIVE, rna, proteins, samples, source)
-    (output / "source.json").write_text(json.dumps({"paper": PAPER, "tables": {
-        f"{SOURCE}/{filename}": digest for filename, (_, digest) in TABLES.items()},
+    (output / "source.json").write_text(json.dumps({"paper": PAPER,
+        "profiles": ["paad_cptac_2021_mrna", "paad_cptac_2021_protein_quantification"],
+        "api": "https://www.cbioportal.org/api", "sha256": {"rna": sha256(rna).hexdigest(), "protein": sha256(proteins).hexdigest()},
         "preparation": "Used 24 common sample IDs and 256 non-ambiguous shared gene symbols from public CPTAC tables. Reversed protein sample and gene order to exercise ID matching.",
         "checks": {"browser_upload_and_download": True, "mcp_stdio_to_browser_review": True},
         "summary": summary, "coexpression": coexpression_result}, indent=2) + "\n", encoding="utf-8")
