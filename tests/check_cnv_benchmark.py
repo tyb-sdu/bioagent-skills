@@ -16,7 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from bioagent_skills import cnv
 from bioagent_skills.jobs import JobError
-from bioagent_skills.public_source import download
+from cbio_reference import read_tables
 from check_trajectory_workflow import SmokeJobStore
 from workbench_browser import approve_in_browser, call_stdio, running_workbench
 
@@ -180,7 +180,8 @@ def verify_edge_cases(store, demo):
 
 def main(output):
     output.mkdir(parents=True, exist_ok=True)
-    source = download(SOURCE, 2 * 1024 * 1024)
+    base, name = SOURCE.rsplit("/", 1)
+    source = read_tables(base, {name: (2 * 1024 * 1024, DIGEST)})[name]
     assert sha256(source).hexdigest() == DIGEST
     with TemporaryDirectory(dir=output.parent) as folder:
         root = Path(folder)

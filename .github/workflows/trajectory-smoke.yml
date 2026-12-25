@@ -8,6 +8,8 @@ on:
       - 'scripts/figure_export.py'
       - 'tests/check_print_figures.py'
       - 'tests/check_matrix_reference.py'
+      - 'tests/cbio_reference.py'
+      - 'tests/module_cases.tsv'
       - 'scripts/figure_notes.py'
       - 'scripts/import_figures.py'
       - 'scripts/hsp90_case.py'

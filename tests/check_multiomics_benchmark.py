@@ -16,7 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 from scipy.stats import spearmanr
 
 from bioagent_skills import coexpression, multiomics
-from bioagent_skills.public_source import download
+from cbio_reference import read_tables
 
 from check_trajectory_workflow import SmokeJobStore
 from workbench_browser import approve_in_browser, call_stdio, running_workbench
@@ -64,11 +64,8 @@ def table(samples, genes, abundances):
 
 
 def public_subset():
-    files = []
-    for filename, (maximum, checksum) in TABLES.items():
-        raw = download(f"{SOURCE}/{filename}", maximum * 1024 * 1024)
-        assert sha256(raw).hexdigest() == checksum
-        files.append(raw)
+    verified = read_tables(SOURCE, {key: (size * 1024 * 1024, digest) for key, (size, digest) in TABLES.items()})
+    files = [verified[key] for key in TABLES]
     rna_header, proteins_header = [BytesIO(raw).readline().decode("utf-8-sig").rstrip("\r\n").split("\t") for raw in files]
     samples = sorted(set(rna_header[2:]) & set(proteins_header[1:]))[:24]
     assert len(samples) == 24
