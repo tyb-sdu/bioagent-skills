@@ -35,6 +35,8 @@ def score(rows, columns, key):
         test = ttest_ind(matrix[:, 3:], matrix[:, :3], axis=1, equal_var=False)
         assert np.isfinite(test.pvalue).all()
         order = np.argsort(test.pvalue)
+        lo, hi = test.confidence_interval()
+        minimum = np.maximum(0, np.maximum(lo, -hi))
         holm = np.empty(len(order))
         holm[order] = np.minimum(1, np.maximum.accumulate(test.pvalue[order] * np.arange(len(order), 0, -1)))
         stats = {}
@@ -43,6 +45,14 @@ def score(rows, columns, key):
             stats[name] = {"ups_higher": int(np.sum(called & ups & (test.statistic > 0))),
                            "ups_lower": int(np.sum(called & ups & (test.statistic < 0))),
                            "non_ups": int(np.sum(called & ~ups))}
+            if name == "bh":
+                def ranked(evidence):
+                    which = evidence[called[evidence]]
+                    return {"top5_ups": int(ups[which[:5]].sum()), "n": len(which[:5]),
+                            "average_precision": float((np.cumsum(ups[evidence])/np.arange(1,len(evidence)+1))[ups[evidence]].mean())}
+                stats["by_p"] = ranked(order)
+                stats["by_confidence_bound"] = ranked(np.lexsort((test.pvalue, -minimum)))
+                stats["by_absolute_effect"] = ranked(np.argsort(-np.abs(matrix[:, 3:].mean(axis=1) - matrix[:, :3].mean(axis=1))))
         results[mode] = stats
     print(json.dumps(results), flush=True)
     return results

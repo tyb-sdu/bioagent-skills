@@ -28,7 +28,7 @@ jobs:
       - name: Fetch SeuratData IFNB reference on runner
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 --max-time 120 --max-filesize 180000000 -o ifnb.tar.gz https://seurat.nygenome.org/src/contrib/ifnb.SeuratData_3.1.0.tar.gz
+          curl -fsSL --retry 3 --max-time 180 --max-filesize 600000000 -o ifnb.tar.gz https://seurat.nygenome.org/src/contrib/ifnb.SeuratData_3.1.0.tar.gz
           sha256sum ifnb.tar.gz
           tar -tzf ifnb.tar.gz | grep '/data/'
           tar -xOzf ifnb.tar.gz --wildcards 'ifnb.SeuratData/data/ifnb.[rR]*' >ifnb.rda
