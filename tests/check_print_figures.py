@@ -37,6 +37,7 @@ def inspect_artwork(bundle, key, output):
             "metabolomics-peak-differential-volcano": ("95% CI", "Features ranked", "adjusted P"),
             "human-proteomics-differential-plot": ("95% CI", "Features ranked", "adjusted P"),
             "human-proteomics-differential-coverage": ("Testing eligibility", "Observed samples", "Too few pairs"),
+            "human-singlecell-clustering-pbmc-markers": ("CD3D", "CD8B", "GNLY", "Unavailable"),
         }
         assert all(term in text for term in expected.get(label, ())), label
         if label == "human-scatac-qc-plot":
@@ -118,6 +119,7 @@ TITLES = {
     "human-proteomics-differential-plot": "Differential protein abundance",
     "human-proteomics-differential-coverage": "Protein detection and eligibility",
     "human-singlecell-clustering-plot": "Cell clusters and candidate identities",
+    "human-singlecell-clustering-pbmc-markers": "Marker support by cell cluster",
     "human-spatial-expression-expression-01": "Spatial expression, section 1",
     "human-spatial-expression-expression-02": "Spatial expression, section 2",
     "metabolomics-peak-qc-plot": "Metabolomics quality control",

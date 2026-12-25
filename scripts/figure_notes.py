@@ -25,7 +25,7 @@ NOTES = {
     "bulk-splicing-qc": "Event coverage describes the fraction with observations. Compare inclusion values only where sufficient events were observed.",
     "human-scatac-qc": "Read QC metrics alongside the supplied per-cell measurements. Missing TSS enrichment values do not indicate zero enrichment.",
     "human-pathway-enrichment": "Interpret enrichment relative to the tested collection and analysis mode. Overlapping gene sets may share the same signal.",
-    "human-singlecell-clustering": "Points represent cells. Labels apply to entire clusters and are provisional. The decision table records competing candidates and any PBMC co-detection check.",
+    "human-singlecell-clustering": "UMAP points represent cells. Labels apply to entire clusters and are provisional. In the PBMC marker panel, dot area encodes detection rate and colour encodes mean log1p expression. The largest 16 clusters are shown at most. Grey columns indicate unavailable markers.",
     "human-singlecell-pseudobulk": "The comparison uses counts aggregated by sample. Cells from the same sample are not independent biological replicates.",
     "human-spatial-expression": "Each point is a measured spot. Each gene uses a common colour scale across sections. Only eligible prespecified genes receive the separate permutation check.",
     "human-spatial-region-comparison": "Coverage counts QC-passing spots per section. When available, differential results use paired donor profiles. Spot counts do not measure replication.",

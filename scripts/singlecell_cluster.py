@@ -198,7 +198,8 @@ def _annotation(cluster, subset, panel, symbol_index, symbol_counts, inside, dif
             d, e, cd8b, gnly = (symbol_index[symbol] for symbol in required)
             co_detected = int((subset[:, d] > 0).multiply(subset[:, cd8b] > 0).nnz)
             if (all(inside[j] >= MIN_DETECTION and difference[j] >= MIN_DETECTION_DELTA for j in (d, e, cd8b))
-                    and difference[gnly] < MIN_DETECTION_DELTA and co_detected / size >= MIN_DETECTION):
+                    and inside[gnly] - difference[gnly] > 0 and difference[gnly] < MIN_DETECTION_DELTA
+                    and co_detected / size >= MIN_DETECTION):
                 label, reason = top, "pbmc_cd3d_cd8b"
     decision = (cluster, top, second, gap, co_detected, size, reason)
     return label, "candidate" if label else reason, rows, decision
@@ -275,6 +276,69 @@ def _plot(directory, coords, clusters, summary, panel):
     return type_ids
 
 
+def _pbmc_markers(directory, matrix, symbols, clusters, summaries):
+    """Plot measured marker expression even for lineages without an assigned cluster."""
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.lines import Line2D
+
+    index, counts = _symbol_index(symbols)
+    groups = [("T", (*PBMC["T cell"], "CD8B")), ("B", PBMC["B cell"]), ("NK", PBMC["NK cell"]),
+              ("Monocyte", PBMC["Monocyte"]), ("DC", PBMC["Dendritic cell"]), ("Platelet", PBMC["Platelet"])]
+    genes = [gene for _, markers in groups for gene in markers]
+    available = [gene for gene in genes if gene in index]
+    columns = [index[gene] for gene in available]
+    data = matrix[:, columns]
+    rows, x, y, size, color = [], [], [], [], []
+    for i, (cluster, n, *_) in enumerate(summaries):
+        block = data[clusters == cluster]
+        fractions = block.getnnz(axis=0) / n
+        means = np.asarray(block.sum(axis=0)).ravel() / n
+        measurements = dict(zip(available, zip(fractions, means)))
+        for j, gene in enumerate(genes):
+            fraction, mean = measurements.get(gene, (None, None))
+            state = "measured" if gene in index else "duplicate" if counts[gene] else "missing"
+            rows.append((cluster, gene, state, fraction, mean))
+            if i < 16 and fraction:
+                x.append(j)
+                y.append(i)
+                size.append(108 * fraction)
+                color.append(mean)
+    singlecell.write_table(directory / "pbmc-markers.csv",
+                           ("cluster", "gene_symbol", "status", "fraction_detected", "mean_log1p"), rows)
+    shown = summaries[:16]
+    figure = Figure(figsize=(7.2, 1.95 + .24 * len(shown)), layout="constrained")
+    FigureCanvasAgg(figure)
+    axis, key = figure.subplots(2, 1, gridspec_kw={"height_ratios": (len(shown)+1, 1.8)})
+    key.set_axis_off()
+    axis.set(xlim=(-.5, len(genes)-.5), ylim=(len(shown)-.5, -1.55), title="PBMC marker expression")
+    axis.set_yticks(range(len(shown)), [row[0] for row in shown])
+    axis.set_xticks(range(len(genes)), genes, rotation=50, ha="right", rotation_mode="anchor")
+    axis.tick_params(length=0)
+    for i in range(0, len(shown), 2):
+        axis.axhspan(i-.5, i+.5, color="#f1f5f8", zorder=0)
+    for j, gene in enumerate(genes):
+        if gene not in index:
+            axis.fill_between([j-.5, j+.5], -.5, len(shown)-.5, color="#cbd3dd", zorder=1)
+    pos = 0
+    for label, markers in groups:
+        end = pos + len(markers)
+        axis.text((pos+end-1)/2, -1, label, ha="center", va="center", fontsize=7, fontweight="semibold")
+        if pos:
+            axis.axvline(pos-.5, color="#b7c5d1", linewidth=.55)
+        pos = end
+    if color:
+        dots = axis.scatter(x, y, s=size, c=color, cmap="viridis", linewidths=0, vmin=0)
+        figure.colorbar(dots, ax=axis, label="Mean log1p expression", shrink=.84)
+    handles = [Line2D([], [], linestyle="", marker="o", markeredgewidth=0, color="#38556b",
+                      markersize=(108*f)**.5, label=f"{f:.0%}") for f in (.1, .25, .5, 1.)]
+    handles.append(Line2D([], [], linestyle="", marker="s", color="#cbd3dd", label="Unavailable"))
+    key.legend(handles=handles, title="Cells with detected transcripts", title_fontsize=7, ncols=5,
+               frameon=False, loc="center", handletextpad=.3)
+    save_figure(figure, directory / "pbmc-markers.png", directory / "pbmc-markers.svg")
+
+
 def _report(directory, record, clusters, type_ids, decisions):
     chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     counts = record["summary"]
@@ -291,6 +355,15 @@ def _report(directory, record, clusters, type_ids, decisions):
             "还要求 CD3D、CD3E 和 CD8B 均富集，CD3D 与 CD8B 在至少 15% 的群内细胞共同检出，"
             "且 GNLY 检出率增幅低于 10 个百分点，才保留 T 候选。此规则仍需外部队列验证。"
             if record["settings"]["panel"] == "pbmc" else "")
+    panel = ""
+    if record["settings"]["panel"] == "pbmc" and clusters:
+        unmapped = [name for name in PBMC if name not in type_ids]
+        warning = (f"未形成独立候选群的类型包括 {'、'.join(unmapped)}。未获候选标签不能说明样本中没有这些细胞。"
+                   if unmapped else "")
+        dots = base64.b64encode((directory / "pbmc-markers.png").read_bytes()).decode("ascii")
+        panel = (f"<h2>逐群标记表达</h2><p>{warning}少数细胞类型可能并入较大群。点面积表示群内检出比例，颜色表示群内"
+                 "平均 log1p 表达。灰色列为基因缺失或符号不唯一。图中最多显示最大的 16 群，完整记录见 pbmc-markers.csv。</p>"
+                 f'<img alt="PBMC 各群标记表达及检出比例" src="data:image/png;base64,{dots}">')
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
     note = {"too_few_cells": "质控保留细胞不足 12 个。", "too_few_variable_genes": "有效变化的非线粒体基因不足。",
             "nonfinite_embedding": "UMAP 坐标不可用。", "computed": ""}[record["embedding"]["status"]]
@@ -306,7 +379,7 @@ img{{width:100%;height:auto}}th,td{{text-align:left;padding:.4rem .55rem;border-
 <tbody>{plot_rows}</tbody></table>
 <p>标记按群内与群外平均 log1p 表达差排序，并报告两边的检出比例。可用逐群样本构成检查样本偏倚。
 类型注释要求多个标记同时支持。分差为前两类的平均检出率差之差，不代表分类概率。一个群的标签统一用于该群细胞。</p><p>{rule}</p>
-<h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
+{panel}<h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
 
 
 def run_analysis(directory, mode, progress, *, settings):
@@ -360,6 +433,8 @@ def run_analysis(directory, mode, progress, *, settings):
            ((label, marker) for label, entries in panel.items() for marker in entries))
     progress(87, "正在打包聚类坐标、标记基因和注释依据。")
     type_ids = _plot(directory, coords, clusters, summaries, panel)
+    if panel is PBMC and summaries:
+        _pbmc_markers(directory, normalized, symbols, clusters, summaries)
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "settings": settings,
               "source_sha256": hashes, "embedding": embed,
               "summary": {"cells": int(counts.shape[0]), "genes": int(counts.shape[1]), "samples": len(groups),
@@ -378,6 +453,9 @@ def run_analysis(directory, mode, progress, *, settings):
     write_record(directory, record)
     _report(directory, record, summaries, type_ids, decisions)
     with ZipFile(directory / "cell-clustering.zip", "w", compression=ZIP_DEFLATED) as archive:
+        if panel is PBMC and summaries:
+            for suffix in ("png", "svg", "csv"):
+                archive.write(directory / f"pbmc-markers.{suffix}", f"pbmc-markers.{suffix}")
         for name in (*OUTPUTS[:-1], "figure.svg", "cell-qc.csv", "sample-qc.csv", "cluster-summary.csv",
                      "annotation-evidence.csv", "annotation-panel.csv", "annotation-decisions.csv", "cluster-samples.csv"):
             archive.write(directory / name, name)

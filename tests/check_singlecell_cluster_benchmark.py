@@ -16,7 +16,8 @@ from zipfile import ZipFile
 import h5py
 import anndata
 import numpy as np
-from bioagent_skills import singlecell
+from bioagent_skills import singlecell, singlecell_cluster
+from scipy.sparse import csr_matrix
 from scipy.io import mmread
 
 from bioagent_skills.public_source import download
@@ -35,6 +36,26 @@ REFERENCE = ("https://raw.githubusercontent.com/chanzuckerberg/cellxgene/"
 LINEAGE = {"CD4 T cells": "T cell", "CD8 T cells": "T cell", "NK cells": "NK cell",
            "CD14+ Monocytes": "Monocyte", "FCGR3A+ Monocytes": "Monocyte", "B cells": "B cell",
            "Dendritic cells": "Dendritic cell", "Megakaryocytes": "Platelet"}
+
+
+def check_conflict_rules():
+    genes = ["CD3D", "CD3E", "CD8B", "GNLY", "NKG7", "KLRD1"]
+    inside = np.array([.6, .6, .4, .1, .8, .6])
+    delta = np.array([.4, .4, .3, .0, .6, .5])
+    matrix = np.arange(20)[:, None] < (20*inside)[None, :]
+    def decide(matrix, names=genes, diff=delta, panel=singlecell_cluster.PBMC):
+        index, count = singlecell_cluster._symbol_index(names)
+        return singlecell_cluster._annotation("C01", csr_matrix(matrix), panel, index, count, inside, diff)[:2]
+    assert decide(matrix) == ("T cell", "candidate")
+    assert decide(matrix, panel=dict(singlecell_cluster.PBMC)) == ("", "ambiguous")
+    assert decide(matrix, names=[*genes, "CD8B"]) == ("", "ambiguous")
+    assert decide(matrix, names=["other" if g == "CD8B" else g for g in genes]) == ("", "ambiguous")
+    separated = matrix.copy()
+    separated[:, 2] = matrix[::-1, 2]
+    assert decide(separated) == ("", "ambiguous")
+    nk = delta.copy()
+    nk[3] = .1
+    assert decide(matrix, diff=nk) == ("", "ambiguous")
 
 
 def compare_annotations(output, root, archive, barcodes, summary):
@@ -118,6 +139,7 @@ def counts_to_h5ad(raw, output):
 
 
 def main(output):
+    check_conflict_rules()
     raw = download(SOURCE, 10 * 1024 * 1024)
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -157,6 +179,11 @@ def main(output):
             assert record["source_sha256"]["h5ad"] == sha256(table).hexdigest()
             assert summary["cells"] == 2700 and 2300 <= summary["retained"] <= 2700 and summary["clusters"] >= 4, summary
             clusters = list(csv.DictReader(archive.read("cluster-summary.csv").decode().splitlines()))
+            markers_by_group = list(csv.DictReader(archive.read("pbmc-markers.csv").decode().splitlines()))
+            assert len(markers_by_group) == 21 * len(clusters)
+            assert all(r["status"] == "missing" and not r["fraction_detected"]
+                       for r in markers_by_group if r["gene_symbol"] == "TRAC")
+            assert "pbmc-markers.svg" in archive.namelist()
             assert sum(int(row["cells"]) for row in clusters) == summary["retained"]
             typed = {row["cluster"]: row["cell_type_candidate"] for row in clusters if row["status"] == "candidate"}
             assert {"T cell", "B cell"} <= set(typed.values()), typed

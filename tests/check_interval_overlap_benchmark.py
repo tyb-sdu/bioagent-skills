@@ -11,13 +11,15 @@ import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from time import sleep
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
 from bioagent_skills import interval_overlap as overlap
 from bioagent_skills.jobs import JobError
-from bioagent_skills.public_source import download
+from bioagent_skills.public_source import SourceError, download
 from check_trajectory_workflow import SmokeJobStore, wait_for_completed
 from workbench_browser import approve_in_browser, call_stdio, running_workbench
 
@@ -26,6 +28,17 @@ ENCODE = ("https://raw.githubusercontent.com/Boyle-Lab/Blacklist/61a04d2c5e49341
           "/lists/hg38-blacklist.v2.bed.gz")
 NMASK = ("https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/sv-resources/resources/v1"
          "/GRCh38_Nmask.bed?generation=1591381988219953")
+
+
+def fetch_reference(url):
+    for attempt in range(3):
+        try:
+            return download(url, 100 * 1024)
+        except SourceError as error:
+            cause = error.__cause__
+            if attempt == 2 or not isinstance(cause, HTTPError) or cause.code not in (429, 502, 503, 504):
+                raise
+            sleep(3 * (attempt + 1))
 
 
 def check_entry_points(store, data_a, data_b, output):
@@ -171,7 +184,7 @@ def check_edge_cases(store):
 
 def main(output):
     output.mkdir(parents=True, exist_ok=True)
-    public_a, public_b = download(ENCODE, 100 * 1024), download(NMASK, 100 * 1024)
+    public_a, public_b = fetch_reference(ENCODE), fetch_reference(NMASK)
     with TemporaryDirectory() as folder:
         temporary = Path(folder)
         store = SmokeJobStore(temporary / "jobs")

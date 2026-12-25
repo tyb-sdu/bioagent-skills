@@ -111,9 +111,13 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 在工作台选择「人类单细胞 RNA 聚类与细胞注释」。上传去标识的原始计数 H5AD，确认计数、样本标签和基因符号的位置，设置与原质控入口相同。每次最多 16 MiB、10,000 个细胞、40,000 个基因和 20 个样本。若 `var` 索引使用 Ensembl 编号，请为注释选择实际保存基因符号的 `var` 列。允许个别基因符号缺失，样本标签和基因编号须完整。可在界面调整 Leiden 分辨率（0.1–2，默认 0.6）。 [AnnData 文件规范](https://anndata.scverse.org/en/stable/fileformat-prose.html) · [单细胞分析最佳实践](https://doi.org/10.1038/s41576-023-00586-w) · [Leiden 方法论文](https://doi.org/10.1038/s41598-019-41695-z)
 
 - **聚类与标记。** 对质控保留细胞进行每细胞 10,000 计数归一化及 `log1p`。使用最多 1,000 个非线粒体高方差基因做 PCA，在 UMAP 使用的加权近邻图上做 Leiden。每群与其余保留细胞比较，当两边各至少有 5 个细胞时，最多报告 25 个平均表达与检出率均升高的非线粒体标记。结果表提供两个群体的表达均值和检测率，适合探索性标记和样本构成检查。用于条件间推断时需另按生物学样本建模。 [Scanpy 聚类与标记说明](https://scanpy.readthedocs.io/en/stable/tutorials/basics/clustering.html)
-- **候选细胞类型。** 人类外周血可选择 PBMC 标记面板。其他组织可上传 UTF-8 TSV（64 KiB 内），包含 `cell_type` 和 `gene_symbol` 两列，每类至少两个不同标记。按群内外检出率差进行候选评分。每群至少 10 个细胞，至少两个唯一匹配的基因同时满足群内检出率 ≥ 15% 且相较群外增加 ≥ 10 个百分点。平均检出率差至少 8 个百分点。前两位合格候选相差不足 7 个百分点时保持未定。逐群证据表记录匹配、缺失、重复符号和支持标记。 [Seurat PBMC 参考标记](https://satijalab.org/seurat/articles/pbmc3k_tutorial) · [Scanpy PBMC3k](https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html)
+- **候选细胞类型。** 人类外周血可选择 PBMC 标记面板。其他组织可上传 UTF-8 TSV（64 KiB 内），包含 `cell_type` 和 `gene_symbol` 两列，每类至少两个不同标记。按群内外检出率差进行候选评分。每群至少 10 个细胞，至少两个唯一匹配的基因同时满足群内检出率 ≥ 15% 且相较群外增加 ≥ 10 个百分点。平均检出率差至少 8 个百分点。前两位合格候选相差不足 7 个百分点时默认保持未定。逐群证据表记录匹配、缺失、重复符号和支持标记。 [Seurat PBMC 参考标记](https://satijalab.org/seurat/articles/pbmc3k_tutorial) · [Scanpy PBMC3k](https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html)
 
-结果包包含质控表、逐细胞 UMAP 坐标及群号、逐群和逐样本构成、标记基因、候选标签及依据、HTML 和可编辑 SVG。逐细胞行号可与 H5AD 原始行序对齐。计算主机可安装 `.[singlecell-cluster]`。
+内置 PBMC 面板有一条探索性复核规则。仅当 T 与 NK 是仅有的两个合格候选，且 T 领先不足 7 个百分点时才启动。要求 CD3D、CD3E、CD8B 均达到上述单基因支持标准，至少 15% 群内细胞同时检出 CD3D 和 CD8B，且 GNLY 在群外有检出、群内检出率增幅低于 10 个百分点。四个符号必须唯一匹配。通过后仅保留 T 大类候选，不推断亚型。自定义面板、并列或证据不全均不使用这条规则。依据可在 `annotation-decisions.csv` 和 `annotation-evidence.csv` 核对。分差不代表概率。
+
+参考 [Allen Institute 的 T 细胞标记说明](https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cell-type-descriptions/cd8-t-cells-gdt-cells-and-mait-cells/)。上述阈值为项目规则。GitHub Actions 以相同条形码关联 [Scanpy PBMC3k 教学注释](https://scanpy.scverse.org/en/stable/generated/scanpy.datasets.pbmc3k_processed.html)，同时列出旧规则与当前规则的大类一致率、覆盖率和混淆表。这里使用同一供者数据，没有独立队列的准确率证据。
+
+结果包包含质控表、逐细胞 UMAP 坐标及群号、逐群和逐样本构成、标记基因、候选标签及依据、HTML 和可编辑 SVG。逐细胞行号可与 H5AD 原始行序对齐。PBMC 模式附带 `pbmc-markers.csv` 以及前 16 个最大群的标记表达气泡图。点面积表示检出率，颜色表示平均 log1p 表达。灰列表示未匹配或不唯一。未形成独立候选群的类型仍可能在样本中存在。计算主机可安装 `.[singlecell-cluster]`。
 
 MCP 调用 `prepare_singlecell_clustering`。省略 `source_job_id` 会创建教学示例。默认审阅连接可以引用已完成且使用自带 H5AD 的单细胞质控任务，继承其原始计数位置、样本列、符号列和质控阈值。传 `panel="pbmc"` 开启外周血注释，或传 `panel="custom"` 和 `marker_table` 文本。通过 `review_url` 在网页确认后运行，使用 `get_job` 获取摘要和下载链接。
 
@@ -188,7 +192,9 @@ MCP 调用 `prepare_metabolomics_differential`。无参数可创建教学示例�
 
 独立组设计用 Welch 双侧 t 检验。供体前后或组织配对比较时，分组表增加 `pair_id`。每个配对恰含两个样本，各组一个。配对检验按蛋白使用两侧均有观测的配对。每个蛋白至少需要每组 3 个有效观测或 3 个完整配对，缺失值保留。结果报告比较组相对参考组的 log₂ 倍数变化、95% 置信区间和观测数。BH 校正只纳入可检验蛋白。当前支持无额外批次因素的两组设计，丰度相关缺失可能使观测值分析有偏。 [独立组检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html) · [配对检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html) · [蛋白组缺失值方法评估](https://doi.org/10.1038/s41598-017-03650-8)
 
-下载 `proteomics-differential.zip` 获取全量逐蛋白结果、样本设计、HTML 报告、PNG 与 SVG 火山图、输入校验值和版本记录。CSV 保留观测不足或标准误为零的蛋白和相应状态。计算主机使用 `.[expression,study]`。GitHub Actions 使用 CPTAC Study 6 公开加标数据和内置配对示例复核统计及结果。 [CPTAC 加标数据方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/)
+网页的最小绝对 log₂ 倍数变化和 MCP 的 `min_abs_log2fc` 接受 0 到 10。建议依据研究问题事先指定。默认 0 复现原分析。设置为 1 时要求丰度比超出 0.5 至 2 的范围。检验零假设为 |真实 log₂ FC| ≤ δ，以双侧 t 区间反演计算保守 p 值，即 min(1, 2 × t 上尾概率((|估计值| − δ) / 标准误))，再统一做 BH 校正。置信区间描述原始效应。独立组使用 Welch 近似自由度。区间零假设参考 [McCarthy 与 Smyth](https://doi.org/10.1093/bioinformatics/btp053)，本实现没有使用 limma 的经验贝叶斯方差估计。
+
+下载 `proteomics-differential.zip` 获取全量逐蛋白结果、样本设计、HTML 报告、火山图、检出覆盖图、输入校验值和版本记录。`detection_pattern` 与两组检出比例按各组全部样本计算。`exclusion_reason` 按互斥原因区分双侧缺失、单侧检出、样本不足、完整配对不足和零标准误。仅一组检出时不填补丰度，也不赋予变化方向。计算主机使用 `.[expression,study]`。GitHub Actions 使用 CPTAC Study 6 的 6C、6D 技术重复复核全表及加标组与背景组的命中情况。该数据用于测量方法检查，无法估计生物学重复间的变异。 [CPTAC 加标数据方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/)
 
 MCP 调用 `prepare_proteomics_differential`。无参数可创建配对教学示例。默认审阅连接可传入 `source_job_id`（已完成的自带数据蛋白组质控任务）、`groups_tsv`、`comparison` 和 `reference`，继承原始丰度表及其强度尺度。使用返回的 `review_url` 在网页确认，运行后调用 `get_job` 获取摘要和下载链接。
 
@@ -205,6 +211,10 @@ MCP 调用 `prepare_proteomics_differential`。无参数可创建配对教学示
 每张切片使用通过质控的点位。每个点位最多提名 6 个近邻，保留距离不超过该切片最近邻距离中位数的 1.5 倍的边，随后对称化为二元权重。孤立点可以绘图，Moran 检验使用有近邻的点位。须有至少 20 个有近邻的点位，且基因须在至少 10 个及至少 5% 的这些点位检出。线粒体基因和恒定基因不进入检验。用随机标签下的均值和方差作正态近似，计算正向空间自相关的单侧 p 值，并在每张切片内做 BH 校正。显著性表示切片内的空间自相关候选。 [Squidpy 论文](https://doi.org/10.1038/s41592-021-01358-2) · [PySAL Moran’s I](https://pysal.org/esda/stable/user-guide/global_morans_i.html)
 
 结果包提供逐切片 PNG、可编辑 SVG、逐点位绘图基因表达量、完整检验结果、邻域与色标参数、HTML 和输入校验值。MCP 调用 `prepare_spatial_expression`，可选传入 `genes`，也可通过 `source_job_id` 引用已完成的真实空间质控任务，继承原 H5AD 与设置。默认连接中通过网页确认后执行，随后可用 `get_job` 查询摘要和下载链接。
+
+在查看数据结果前指定至多 6 个绘图基因可获得 `spatial-permutations.csv`。对每个切片中可检验的指定基因固定邻接图，置换有邻居点位的表达向量 999 次。单侧 p 为 (大于等于观测统计量的次数 + 1) / 1,000。文件保留随机种子和超越次数。[置换 p 值推导](https://pubmed.ncbi.nlm.nih.gov/21044043/)
+
+`panel_fdr_bh` 仅校正该切片内指定且合格的基因，`screen_fdr_bh` 沿用全切片筛查校正。两者不能择优报告。自动选图不执行此复核。置换假设零假设下点位标签可以交换，同一切片的复核不能代替独立切片或供体验证。
 
 ## 空间转录组组织区域比较
 

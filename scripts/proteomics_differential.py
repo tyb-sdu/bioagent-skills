@@ -187,6 +187,9 @@ def _report(directory, record):
     coverage = base64.b64encode((directory / "coverage.png").read_bytes()).decode("ascii")
     reasons = "，".join(f"{label} {record['exclusions'][key]} 个" for key, label in EXCLUSIONS.items()
                        if record["exclusions"][key]) or "所有蛋白均可检验"
+    warning = ("<p>至少一组仅 3 个样本。小样本下的方差估计可能不稳定。先核对技术重复、样本批次和强度分布，"
+               "结合效应区间和独立样本复核候选。技术重复不能代替独立生物学样本。</p>"
+               if min(contrast["n_comparison"], contrast["n_reference"]) == MIN_REPLICATES else "")
     margin = contrast["min_abs_log2fc"]
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
     observation = ("配对设计中，组均值、变化量和检验均使用该蛋白两侧都有观测的配对。"
@@ -201,7 +204,7 @@ img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 检验的零假设为 |log₂ FC| ≤ {margin:g}。以预先指定的幅度为边界，按双侧 t 置信区间反演计算 p 值。
 BH 校正后 FDR ≤ {ALPHA:.0%}，丰度较高 {summary["up"]} 个，丰度较低 {summary["down"]} 个。
 观测数不足 {summary["insufficient_observations"]} 个，检验标准误为零 {summary["zero_variance"]} 个。</p>
-<img alt="横轴为 log₂ 倍数变化、纵轴为负 log₁₀ 校正 p 值的火山图" src="data:image/png;base64,{chart}">
+{warning}<img alt="横轴为 log₂ 倍数变化、纵轴为负 log₁₀ 校正 p 值的火山图" src="data:image/png;base64,{chart}">
 <h2>检出覆盖和排除原因</h2><p>{reasons}。仅一组检出时不推断变化方向。图中左侧按两组检出样本数统计蛋白，右侧按互斥原因统计。</p>
 <img alt="两组检出样本数和蛋白检验资格" src="data:image/png;base64,{coverage}">
 <p>{proteomics.SCALE[record["scale"]]}。{observation}
