@@ -1,0 +1,65 @@
+name: Independent PBMC and proteomics benchmarks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/quality-reference.yml'
+      - 'tests/check_external_proteins.py'
+      - 'tests/check_external_pbmc.py'
+      - 'tests/read_ifnb.R'
+      - 'scripts/singlecell_cluster.py'
+      - 'scripts/singlecell.py'
+      - 'scripts/proteomics_differential.py'
+      - 'scripts/intensity_statistics.py'
+permissions:
+  contents: read
+jobs:
+  pbmc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch SeuratData IFNB reference on runner
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 120 --max-filesize 180000000 -o ifnb.tar.gz https://seurat.nygenome.org/src/contrib/ifnb.SeuratData_3.1.0.tar.gz
+          sha256sum ifnb.tar.gz
+          tar -tzf ifnb.tar.gz | grep '/data/'
+          tar -xOzf ifnb.tar.gz --wildcards 'ifnb.SeuratData/data/ifnb.[rR]*' >ifnb.rda
+      - name: Load control PBMCs without installing the data package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends r-base-core r-cran-matrix
+          Rscript tests/read_ifnb.R
+      - name: Check rare populations on a distinct source
+        run: |
+          python -m pip install --only-binary=:all: ".[singlecell-cluster]"
+          python tests/check_external_pbmc.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PBMC-control-reference
+          path: ${{ runner.temp }}/ifnb-check.json
+          if-no-files-found: error
+  protein:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Evaluate the DDA and DIA spike-ins
+        run: |
+          python -m pip install --only-binary=:all: ".[expression,study]"
+          python tests/check_external_proteins.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UPS-reference
+          path: ${{ runner.temp }}/ups-check.json
+          if-no-files-found: error
