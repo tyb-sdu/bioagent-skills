@@ -119,7 +119,17 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 结果包包含质控表、逐细胞 UMAP 坐标及群号、逐群和逐样本构成、标记基因、候选标签及依据、HTML 和可编辑 SVG。逐细胞行号可与 H5AD 原始行序对齐。PBMC 模式附带 `pbmc-markers.csv` 以及前 16 个最大群的标记表达气泡图。点面积表示检出率，颜色表示平均 log1p 表达。灰列表示未匹配或不唯一。未形成独立候选群的类型仍可能在样本中存在。计算主机可安装 `.[singlecell-cluster]`。
 
-MCP 调用 `prepare_singlecell_clustering`。省略 `source_job_id` 会创建教学示例。默认审阅连接可以引用已完成且使用自带 H5AD 的单细胞质控任务，继承其原始计数位置、样本列、符号列和质控阈值。传 `panel="pbmc"` 开启外周血注释，或传 `panel="custom"` 和 `marker_table` 文本。通过 `review_url` 在网页确认后运行，使用 `get_job` 获取摘要和下载链接。
+选择 PBMC 后，若有可用聚类，结果包还包含 `pbmc-review.csv` 和独立的信号分布图。用 `cell_index` 对照原始行号和 `cell-clusters.csv`。新表只列质控保留细胞。复核沿用原邻接图、群号和 UMAP，不修改标签，也不改变下游伪批量分析分组。
+
+| 信号 | 筛查条件 |
+| --- | --- |
+| `dc` | CD1C、CLEC10A、FCER1A 中至少两个可唯一匹配，细胞自身检出至少一个。删除自环，至少两个检出任一标记的邻居合计占邻边权重的 25% 或以上。 |
+| `platelet` | PPBP、PF4、GNG11、TUBB1、GP9 中至少两个在同一细胞检出，唯一匹配的面板基因合计占该细胞全部原始计数的 2% 或以上。 |
+| `conflict` | 同时满足两项，单列复核。两类着色和计数都不含此类细胞。 |
+
+标记参考 [Azimuth 人类 PBMC 图谱](https://azimuth.hubmapconsortium.org/references/human_pbmc/)。阈值为项目探索性规则。树突状细胞标记偏向 cDC2。血小板信号不能区分巨核细胞、血小板黏附及环境 RNA。跨样本邻接图可能有批次效应。无标记的细胞也可能属于该类型。使用 [Seurat IFNB 示例](https://satijalab.org/seurat/articles/integration_introduction.html) 分别检查两种条件，标签只用于计算一致和不一致数。两个条件来自同一研究。
+
+MCP 调用 `prepare_singlecell_clustering`。省略 `source_job_id` 会创建教学示例。默认审阅连接可以引用已完成且使用自带 H5AD 的单细胞质控任务，继承其原始计数位置、样本列、符号列和质控阈值。传 `panel="pbmc"` 开启外周血注释，或传 `panel="custom"` 和 `marker_table` 文本。通过 `review_url` 在网页确认后运行，使用 `get_job` 获取摘要和下载链接。复核运行后，摘要中的 `dc_flags`、`platelet_flags`、`conflicting_flags` 表示待检查的细胞数。
 
 ## 单细胞 RNA 伪批量差异表达
 
@@ -196,7 +206,9 @@ MCP 调用 `prepare_metabolomics_differential`。无参数可创建教学示例�
 
 下载 `proteomics-differential.zip` 获取全量逐蛋白结果、样本设计、HTML 报告、火山图、检出覆盖图、输入校验值和版本记录。`detection_pattern` 与两组检出比例按各组全部样本计算。`exclusion_reason` 按互斥原因区分双侧缺失、单侧检出、样本不足、完整配对不足和零标准误。仅一组检出时不填补丰度，也不赋予变化方向。计算主机使用 `.[expression,study]`。GitHub Actions 使用 CPTAC Study 6 的 6C、6D 技术重复复核全表及加标组与背景组的命中情况。该数据用于测量方法检查，无法估计生物学重复间的变异。 [CPTAC 加标数据方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/)
 
-MCP 调用 `prepare_proteomics_differential`。无参数可创建配对教学示例。默认审阅连接可传入 `source_job_id`（已完成的自带数据蛋白组质控任务）、`groups_tsv`、`comparison` 和 `reference`，继承原始丰度表及其强度尺度。使用返回的 `review_url` 在网页确认，运行后调用 `get_job` 获取摘要和下载链接。
+从 `protein-review.csv` 查看通过 BH 筛查的候选。优先级按逐蛋白 95% 置信区间到零的距离从大到小排列，即 max(0, 区间下限, −区间上限)。并列时按原始 p 值和蛋白 ID 升序排列。图中最多展示前八名，无命中时清单仅保留表头。完整结果表保留原行序及所有排除原因。逐蛋白区间没有做筛选或多重校正，排序不会改变显著性，前几名没有单独的 FDR 保证。对照研究使用 [StatOmics 的 Staes DIA 蛋白组数据](https://statomics.github.io/SGA/02-workflow-optimisation.html) 中三个预设浓度对比和 CPTAC 数据，逐项核对统计量、加标组和背景命中。三项 DIA 比较共享样本。
+
+MCP 调用 `prepare_proteomics_differential`。无参数可创建配对教学示例。默认审阅连接可传入 `source_job_id`（已完成的自带数据蛋白组质控任务）、`groups_tsv`、`comparison` 和 `reference`，继承原始丰度表及其强度尺度。使用返回的 `review_url` 在网页确认，运行后调用 `get_job` 获取摘要和下载链接。摘要的 `review` 给出清单长度、排序依据和包内文件名。
 
 ## 人类空间转录组质控
 

@@ -130,6 +130,12 @@ def main(output):
             assert len(effects) >= 5 and median(effects) > .5, effects
             assert {"coverage.png", "coverage.svg"} <= set(archive.namelist())
             baseline = check_results(result, log_values, spikes, 0.)
+            shortlist = list(csv.DictReader(archive.read("protein-review.csv").decode().splitlines()))
+            assert len(shortlist) == record["review"]["count"] == record["summary"]["up"] + record["summary"]["down"]
+            assert all(row["review_rank"] == str(i) and row["direction"] in ("up", "down")
+                       for i, row in enumerate(shortlist, 1))
+            assert sum(r["protein_id"] in spikes for r in shortlist[:5]) >= 3
+            assert all(not r["review_rank"] for r in result.values() if r["direction"] not in ("up", "down"))
             reasons = Counter(r["exclusion_reason"] for r in result.values())
             assert all(reasons[key] == count for key, count in record["exclusions"].items())
             assert sum(record["exclusions"].values()) + baseline["tested"] == len(rows)

@@ -300,7 +300,7 @@
                   <option value="custom">上传自定义标记面板</option>
                 </select>
               </label>
-              <p class="help">PBMC 面板会核对 T 与 NK 候选冲突。结果包提供候选分差及标记共检记录，未定群保留空标签。</p>
+              <p class="help">PBMC 面板会核对 T 与 NK 候选冲突，另标出需复核的树突状细胞和血小板相关信号。保留原群标签，未定群留空。</p>
               <div id="singlecell-panel-file" hidden>
                 <label for="singlecell-markers">标记面板 TSV（最多 64 KiB）
                   <input id="singlecell-markers" type="file" accept=".tsv">
@@ -357,7 +357,7 @@
             <label for="protein-margin">最小绝对 log₂ 倍数变化
               <input class="workflow" id="protein-margin" type="number" min="0" max="10" step="any" value="0">
             </label>
-            <p class="help">在看结果前确定阈值。0 表示检验有无变化，1 表示检验变化是否超过两倍或降至一半以下。未达检验条件的蛋白仍会列出。</p>
+            <p class="help">在看结果前确定阈值。0 表示检验有无变化，1 表示检验变化是否超过两倍或降至一半以下。保留全表，另按 95% 区间距零的距离排列通过 BH 筛查的候选。</p>
           </div>
           <div class="files" id="metabolomics-files" hidden>
             <label for="peak-table">峰面积 TSV（最多 4 MiB）

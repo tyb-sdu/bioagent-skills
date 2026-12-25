@@ -190,6 +190,13 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                             or sum(reasons.values()) + counts["tested"] != counts["proteins"]):
                         return None
                     extra = {"min_abs_log2fc": margin, "exclusions": reasons}
+                if "review" in record:
+                    count = record["review"]["count"]
+                    if (type(count) is not int or count != counts["up"] + counts["down"]
+                            or record["review"]["ranking"] != "ci95_distance_from_zero"):
+                        return None
+                    extra["review"] = {"count": count, "ranking": "ci95_distance_from_zero",
+                                       "file_in_zip": "protein-review.csv"}
                 return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts, **extra}
         if workflow_id == vcf_overview.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in vcf_overview.SUMMARY_FIELDS}
@@ -453,6 +460,12 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                         or counts["tie_resolved_cells"] > counts["annotated_cells"]
                         or counts["annotated_cells"] + counts["ambiguous_cells"] > counts["retained"]):
                     return None
+            if record.get("pbmc_review") is not None:
+                flags = {k: record["summary"][k] for k in ("dc_flags", "platelet_flags", "conflicting_flags")}
+                if (record["settings"]["panel"] != "pbmc" or not all(type(n) is int and n >= 0 for n in flags.values())
+                        or sum(flags.values()) > counts["retained"]):
+                    return None
+                counts.update(flags)
             if (all(type(value) is int and value >= 0 for value in counts.values())
                     and 0 < counts["cells"] <= 10000 and 0 < counts["genes"] <= 40000 and 0 < counts["samples"] <= 20
                     and counts["annotated_clusters"] <= counts["clusters"] <= counts["retained"] <= counts["cells"]
@@ -688,7 +701,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_proteomics_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
                                         comparison: str | None = None, reference: str | None = None,
                                         min_abs_log2fc: float = 0.0) -> dict[str, Any]:
-        """Prepare a paired demo or reuse an uploaded QC job with sample_id/group TSV and optional pair_id. Prespecify the |log2 FC| null margin (0–10, default 0). Reports include reasons for exclusion. Approve real plans in the browser."""
+        """Prepare a paired demo or reuse an uploaded QC job with sample_id/group TSV and optional pair_id. Prespecify the |log2 FC| null margin (0–10, default 0). BH hits are ranked by nominal CI distance from zero for review. Approve real plans in the browser."""
         if not 0 <= min_abs_log2fc <= 10:
             raise ToolError("最小绝对 log₂ 倍数变化须为 0 至 10。")
         if source_job_id is None:
@@ -999,7 +1012,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_singlecell_clustering(source_job_id: str | None = None, resolution: float = singlecell_cluster.DEFAULT_RESOLUTION,
                                       panel: Literal["none", "pbmc", "custom"] | None = None,
                                       marker_table: str | None = None) -> dict[str, Any]:
-        """Create a pending Leiden/marker/annotation demo or reuse the H5AD of a completed QC job. Custom panels use cell_type and gene_symbol TSV text. Real jobs are approved on the web."""
+        """Prepare a Leiden demo or reuse completed H5AD QC. PBMC adds separate DC and platelet marker flags for review, never final cell assignments. Custom TSV fields are cell_type and gene_symbol. Approve real jobs on the web."""
         if source_job_id is not None and allow_teaching_submit:
             raise ToolError("此连接器只接收教学任务。真实数据可在网页提交，或使用默认审阅连接。")
         if marker_table is not None and len(marker_table) > singlecell_cluster.MAX_MARKER_BYTES:

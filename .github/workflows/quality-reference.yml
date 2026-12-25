@@ -33,7 +33,7 @@ jobs:
           echo '9023cc2ae6477bd0ec0f9997ccd864a490be76da6f16a340f7a50818ba81ff25  ifnb.tar.gz' | sha256sum -c -
           tar -tzf ifnb.tar.gz | grep '/data/'
           tar -xOzf ifnb.tar.gz --wildcards 'ifnb.SeuratData/data/ifnb.[rR]*' >ifnb.rda
-      - name: Load control PBMCs without installing the data package
+      - name: Load both IFNB arms without installing the data package
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends r-base-core r-cran-matrix

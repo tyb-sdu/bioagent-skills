@@ -46,11 +46,11 @@ METHODS = {
     "human-singlecell-pseudobulk": Method("primary", "独立样本或供体配对", "对事先指定的细胞群按样本汇总。细胞数不能代替供体数，重复取样需明确配对。"),
     "survival-overview": Method("primary", "独立随访个体", "共同起点、右删失、组内独立删失。限未调整的总体比较，不能估计校正后的治疗效应。"),
 
-    "human-singlecell-clustering": Method("exploratory", "细胞与聚类", "标记面板只产生群级候选标签。少数类型可能被并入大群，需核对标记证据与群内组成。"),
+    "human-singlecell-clustering": Method("exploratory", "细胞与聚类", "群级标签属于候选。PBMC 逐细胞信号可提示混合群，不能确认细胞身份或排除双细胞。"),
     "human-spatial-expression": Method("exploratory", "单切片内的点位", "Moran’s I 按切片筛查。全切片与指定基因的置换复核分别做 BH 校正。两者使用同一批点位。"),
     "human-spatial-region-comparison": Method("exploratory", "同一供体内的区域配对", "供体映射缺失或有效配对不足时仅汇总。组织组成差异可能解释表达变化。"),
     "human-pathway-enrichment": Method("exploratory", "受检基因和预定义基因集", "ORA 需完整受检背景，预排序 GSEA 需有方向的完整排序。富集本身不能证明通路激活。"),
-    "human-proteomics-differential": Method("exploratory", "独立样本或完整配对", "逐蛋白检验依赖实际观测。先检查缺失机制与批次，缺失引起的偏差不会由 BH 消除。"),
+    "human-proteomics-differential": Method("exploratory", "独立样本或完整配对", "先检查缺失机制与批次。候选排序使用逐蛋白区间，不保证前几名的错误发现率。"),
     "metabolomics-peak-differential": Method("exploratory", "独立生物学样本", "仅支持两组非配对比较，需先核实漂移、缺失与批次。差异峰不能直接命名为已鉴定代谢物。"),
     "microbiome-community-overview": Method("exploratory", "独立样本", "仅可交换的样本适用全局置换。组内离散度差异也会影响结果，不能据此指认差异物种。"),
     "transcriptome-proteome-overview": Method("exploratory", "两组学中匹配的同一样本", "秩相关按共有观测计算。固定阈值筛选不能证明显著性、调控方向或机制。"),

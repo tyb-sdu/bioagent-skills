@@ -138,7 +138,7 @@ def merge_figure(directory, source, stem):
     archive.unlink()
 
 
-def volcano(figure, points, title, alpha, empty="No estimable effects"):
+def volcano(figure, points, title, alpha, empty="No estimable effects", *, review_ids=None):
     """Pair the complete set of tested contrasts with a ranked, named subset."""
     from math import log10
     from matplotlib.ticker import MaxNLocator
@@ -177,7 +177,19 @@ def volcano(figure, points, title, alpha, empty="No estimable effects"):
     axis.set(xlim=(-1.12 * largest, 1.12 * largest), ylim=(-.04 * top, 1.09 * top))
     axis.legend(loc="upper center", bbox_to_anchor=(.5, -.18), frameon=False, ncols=3,
                 handletextpad=.25, columnspacing=.9, handlelength=1.1)
-    selected = sorted(ranked)[:8]
+    if review_ids is None:
+        selected = sorted(ranked)[:8]
+        panel_title = "Features ranked by adjusted P"
+    else:
+        mapping = {row[2]: row for row in ranked}
+        selected = [mapping[name] for name in review_ids]
+        panel_title = "Candidates by 95% CI distance from zero"
+        if not selected:
+            effects.set(title="Protein candidates", xticks=[], yticks=[])
+            effects.text(.5, .5, "No proteins passed the BH threshold", ha="center", va="center",
+                         transform=effects.transAxes)
+            effects.spines[:].set_visible(False)
+            return
     has_ci = all(row[4] is not None and row[5] is not None for row in selected)
     labels = []
     bound = 0
@@ -202,7 +214,7 @@ def volcano(figure, points, title, alpha, empty="No estimable effects"):
     bound = (bound or 1) * 1.13
     effects.axvline(0, color=INK, linewidth=.8, zorder=1)
     effects.set(yticks=range(len(labels)), yticklabels=labels, ylim=(len(labels) - .5, -.5),
-                xlim=(-bound, bound), title="Features ranked by adjusted P",
+                xlim=(-bound, bound), title=panel_title,
                 xlabel="Log₂ fold change" + (" (95% CI)" if has_ci else ""))
     effects.xaxis.set_major_locator(MaxNLocator(nbins=5))
     effects.spines[["left", "right", "top"]].set_visible(False)

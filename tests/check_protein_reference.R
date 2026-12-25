@@ -26,6 +26,13 @@ fc <- rowMeans(y[, 4:6]) - rowMeans(y[, 1:3])
 stopifnot(max(abs(p - observed$p_value)) < 1e-8,
           max(abs(p.adjust(p, "BH") - observed$fdr_bh)) < 1e-8,
           max(abs(fc - observed$log2_fold_change)) < 1e-8)
+interval <- apply(y, 1, function(x) t.test(x[4:6], x[1:3], var.equal = FALSE)$conf.int)
+bound <- pmax(0, interval[1, ], -interval[2, ])
+stopifnot(max(abs(bound - observed$ci95_abs_lower_bound)) < 1e-8)
+selected <- which(p.adjust(p, "BH") <= .05)
+priority <- selected[order(-bound[selected], p[selected], rownames(y)[selected])]
+review <- read.csv(unz(zip, "protein-review.csv"), stringsAsFactors = FALSE)
+stopifnot(identical(rownames(y)[priority], review$protein_id))
 design <- model.matrix(~group, data.frame(group = rep(0:1, each = 3)))
 fit <- eBayes(lmFit(y, design), trend = TRUE, robust = TRUE)
 stopifnot(max(abs(fc - fit$coefficients[, 2])) < 1e-8)

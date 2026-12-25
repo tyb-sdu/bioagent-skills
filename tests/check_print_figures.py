@@ -35,9 +35,10 @@ def inspect_artwork(bundle, key, output):
             "survival-overview-plot": ("At risk", "Events", "Censored", "Global log-rank"),
             "human-proteomics-qc-plot": ("Pearson", "PCA", "Log₂ abundance", "Missing values"),
             "metabolomics-peak-differential-volcano": ("95% CI", "Features ranked", "adjusted P"),
-            "human-proteomics-differential-plot": ("95% CI", "Features ranked", "adjusted P"),
+            "human-proteomics-differential-plot": ("95% CI", "Candidates by", "adjusted P"),
             "human-proteomics-differential-coverage": ("Testing eligibility", "Observed samples", "Too few pairs"),
             "human-singlecell-clustering-pbmc-markers": ("CD3D", "CD8B", "GNLY", "Unavailable"),
+            "human-singlecell-clustering-pbmc-review": ("Dendritic cell markers", "Platelet markers", "UMAP 1"),
         }
         assert all(term in text for term in expected.get(label, ())), label
         if label == "human-scatac-qc-plot":
@@ -120,6 +121,7 @@ TITLES = {
     "human-proteomics-differential-coverage": "Protein detection and eligibility",
     "human-singlecell-clustering-plot": "Cell clusters and candidate identities",
     "human-singlecell-clustering-pbmc-markers": "Marker support by cell cluster",
+    "human-singlecell-clustering-pbmc-review": "Rare marker signals in PBMCs",
     "human-spatial-expression-expression-01": "Spatial expression, section 1",
     "human-spatial-expression-expression-02": "Spatial expression, section 2",
     "metabolomics-peak-qc-plot": "Metabolomics quality control",

@@ -16,7 +16,7 @@ from zipfile import ZipFile
 import h5py
 import anndata
 import numpy as np
-from bioagent_skills import singlecell, singlecell_cluster
+from bioagent_skills import pbmc_review, singlecell, singlecell_cluster
 from scipy.sparse import csr_matrix
 from scipy.io import mmread
 
@@ -39,6 +39,19 @@ LINEAGE = {"CD4 T cells": "T cell", "CD8 T cells": "T cell", "NK cells": "NK cel
 
 
 def check_conflict_rules():
+    # No self-votes. A single positive neighbor is insufficient. Overlap stays separate.
+    panel = ["CD1C", "FCER1A", "PF4", "PPBP", "OTHER"]
+    idx, _ = singlecell_cluster._symbol_index(panel)
+    patterns = csr_matrix([[1, 0, 2, 1, 96], [1, 0, 0, 0, 99], [0, 1, 0, 0, 99],
+                           [0, 0, 1, 1, 198], [0, 0, 1, 1, 98]])
+    network = csr_matrix(np.ones((5, 5)))
+    signals = pbmc_review.examine(patterns, network, idx)
+    assert signals["conflict"].tolist() == [True, False, False, False, False]
+    assert signals["dc"].tolist() == [False, True, True, False, False]
+    assert signals["platelet"].tolist() == [False, False, False, False, True]
+    assert not pbmc_review.examine(patterns[:2], network[:2, :2], idx)["dc"].any()
+    assert not pbmc_review.examine(patterns, network, {})["platelet"].any()
+    assert not pbmc_review.examine(patterns, network, {"CD1C": 0})["dc"].any()
     genes = ["CD3D", "CD3E", "CD8B", "GNLY", "NKG7", "KLRD1"]
     inside = np.array([.6, .6, .4, .1, .8, .6])
     delta = np.array([.4, .4, .3, .0, .6, .5])
@@ -71,11 +84,22 @@ def compare_annotations(output, root, archive, barcodes, summary):
     cells = list(csv.DictReader(archive.read("cell-clusters.csv").decode().splitlines()))
     assert len(cells) == len(barcodes) and {int(c["cell_index"]) for c in cells} == set(range(1, len(cells) + 1))
     confusion, previous = Counter(), Counter()
+    review = {int(r["cell_index"]): r for r in csv.DictReader(archive.read("pbmc-review.csv").decode().splitlines())}
+    assert len(review) == summary["retained"]
+    assert "pbmc-review.svg" in archive.namelist()
+    counts = Counter(r["review_flag"] for r in review.values())
+    assert (counts["dc"], counts["platelet"], counts["conflict"]) == (
+        summary["dc_flags"], summary["platelet_flags"], summary["conflicting_flags"])
+    signal_table = Counter()
     for cell in cells:
         barcode = barcodes[int(cell["cell_index"]) - 1]
         if cell["retained"] != "1" or barcode not in reference:
             continue
         ref = reference[barcode]
+        signal = review[int(cell["cell_index"])]
+        assert signal["cluster_candidate"] == cell["cell_type_candidate"]
+        assert signal["cluster"] == cell["cluster"]
+        signal_table[ref, signal["review_flag"]] += 1
         prediction = cell["cell_type_candidate"] or "Unassigned"
         decision = decisions[cell["cluster"]]
         # Replay the original abstention rule on exactly the same clustering.
@@ -100,6 +124,12 @@ def compare_annotations(output, root, archive, barcodes, summary):
     result = {"reference": REFERENCE, "sha256": sha256(raw).hexdigest(), "before": before, "after": after,
               "lineage_mapping": LINEAGE, "unmatched_retained": summary["retained"] - after["matched"],
               "scope": "Same-donor PBMC3k tutorial labels, broad lineage agreement only. Not independent validation."}
+    for ref, flag in (("Dendritic cells", "dc"), ("Megakaryocytes", "platelet")):
+        matched = signal_table[ref, flag]
+        total = sum(n for (label, _), n in signal_table.items() if label == ref)
+        other = sum(n for (label, f), n in signal_table.items() if label != ref and f == flag)
+        result[flag] = {"reference_cells": total, "matched": matched, "other": other}
+    print("PBMC3k review", result["dc"], result["platelet"])
     (output / "annotation-check.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result))
 

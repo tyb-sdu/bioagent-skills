@@ -189,6 +189,10 @@ async def check_demo(store):
                     clusters = list(csv.DictReader(archive.read("cluster-summary.csv").decode().splitlines()))
                     assert {"T cell", "B cell", "Monocyte"} <= {row["cell_type_candidate"] for row in clusters}, clusters
                     assert result["summary"]["marker_rows"] > 0
+                    review = list(csv.DictReader(archive.read("pbmc-review.csv").decode().splitlines()))
+                    assert len(review) == result["summary"]["retained"]
+                    assert sum(row["review_flag"] == "dc" for row in review) == result["summary"]["dc_flags"]
+                    assert sum(row["review_flag"] == "platelet" for row in review) == result["summary"]["platelet_flags"]
                 restricted = await client.call_tool("prepare_singlecell_clustering", {"source_job_id": demo["id"]})
                 assert restricted.is_error
             if tool == "prepare_singlecell_pseudobulk":
@@ -745,6 +749,7 @@ def check_proteomics_differential_upload(store, request):
     result = asyncio.run(call("get_job", {"job_id": child["id"]}))
     assert result["summary"]["model"] == "paired" and result["summary"]["tested"] == 4
     assert result["summary"]["min_abs_log2fc"] == .5 and result["summary"]["exclusions"]["too_few_pairs"] == 1
+    assert result["summary"]["review"]["ranking"] == "ci95_distance_from_zero"
     with ZipFile(BytesIO(request("GET", base + "/artifacts/proteomics-differential.zip"))) as archive:
         assert archive.testzip() is None and {"sample-design.csv", "figure.svg"} <= set(archive.namelist())
         record = json.loads(archive.read("run.json"))
@@ -760,6 +765,16 @@ def check_proteomics_differential_upload(store, request):
         assert partial["n_complete_pairs"] == "3" and isclose(float(partial["p_value"]), shifted.pvalue)
         assert isclose(float(partial["ci95_upper"]), expected.confidence_interval().high)
         assert rows["P_UP"]["direction"] == "up" and rows["P_DOWN"]["direction"] == "down"
+        review = list(csv.DictReader(archive.read("protein-review.csv").decode().splitlines()))
+        assert len(review) == result["summary"]["review"]["count"]
+        assert all(float(row["ci95_abs_lower_bound"]) > .5 for row in review)
+        assert [int(row["review_rank"]) for row in review] == list(range(1, len(review)+1))
+        assert few["review_rank"] == few["ci95_abs_lower_bound"] == ""
+    null = json.loads(request("POST", "/api/jobs", {**payload, "min_abs_log2fc": 10}))
+    wait_for_completed(store, json.loads(request("POST", f"/api/jobs/{null['id']}/submit", {})))
+    with ZipFile(store.artifact(null["id"], "proteomics-differential.zip")) as archive:
+        assert not list(csv.DictReader(archive.read("protein-review.csv").decode().splitlines()))
+        assert b"No proteins passed the BH threshold" in archive.read("figure.svg")
 
 
 def check_metabolomics_differential_upload(store, request):
@@ -1315,6 +1330,7 @@ def check_clustering_upload(store, request, source_id):
         clusters = list(csv.DictReader(archive.read("cluster-summary.csv").decode().splitlines()))
         assert any(row["status"] == "ambiguous" and row["cell_type_candidate"] == "" for row in clusters), clusters
         assert summary["summary"]["ambiguous_cells"] > 0 and not summary["summary"]["tie_resolved_cells"]
+        assert "pbmc-review.csv" not in archive.namelist() and "dc_flags" not in summary["summary"]
         assert any(row["cell_type_candidate"] == "B cell" for row in clusters), clusters
         cells = list(csv.DictReader(archive.read("cell-clusters.csv").decode().splitlines()))
         assert cells[0]["annotation_status"] == "excluded_qc" and cells[0]["cell_type_candidate"] == ""

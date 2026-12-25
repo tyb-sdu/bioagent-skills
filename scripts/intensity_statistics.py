@@ -63,7 +63,7 @@ def adjust_p_values(rows):
     return tested
 
 
-def save_volcano(tested, png, svg, *, title, empty_message):
+def save_volcano(tested, png, svg, *, title, empty_message, review_ids=None):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
@@ -71,5 +71,5 @@ def save_volcano(tested, png, svg, *, title, empty_message):
     FigureCanvasAgg(figure)
     points = ((row["log2_fold_change"], row["fdr_bh"], row.get("protein_id") or row["feature_id"],
                row["ci95_lower"], row["ci95_upper"]) for row in tested)
-    volcano(figure, points, title, ALPHA, empty_message)
+    volcano(figure, points, title, ALPHA, empty_message, review_ids=review_ids)
     save_figure(figure, png, svg)

@@ -1,4 +1,4 @@
-"""Compare PBMC marker support against SeuratData IFNB control annotations."""
+"""Compare PBMC marker support separately against each arm of SeuratData IFNB."""
 
 import hashlib
 import json
@@ -22,7 +22,7 @@ def evaluate(root, prefix):
     mt = np.char.startswith(symbols, "MT-")
     _, _, graph = singlecell.fit_embedding(norm, feature_mask=~mt, keep_graph=True)
     clusters = cluster._cluster(graph, cluster.DEFAULT_RESOLUTION)
-    summaries = cluster._summaries(norm, clusters, np.repeat("CTRL", len(labels)), symbols, symbols, mt, cluster.PBMC)[0]
+    summaries = cluster._summaries(norm, clusters, np.repeat(prefix, len(labels)), symbols, symbols, mt, cluster.PBMC)[0]
     predicted = {row[0]: row[4] for row in summaries}
     result = {"cells": len(labels), "source_sha256": hashlib.sha256((root / "ifnb.tar.gz").read_bytes()).hexdigest()}
     index, _ = cluster._symbol_index(symbols)

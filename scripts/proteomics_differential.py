@@ -58,7 +58,7 @@ B3	treatment	D3
 B4	treatment	D4
 """
 FIELDS = ("protein_id", *intensity_statistics.FIELDS, "detection_pattern", "comparison_fraction",
-          "reference_fraction", "exclusion_reason", "min_abs_log2fc")
+          "reference_fraction", "exclusion_reason", "min_abs_log2fc", "ci95_abs_lower_bound", "review_rank")
 EXCLUSIONS = {"neither": "两组均未检出", "comparison_only": "仅比较组检出", "reference_only": "仅参考组检出",
               "too_few_per_group": "至少一组观测不足", "too_few_pairs": "两侧观测数足够，完整配对不足",
               "zero_variance": "标准误为零"}
@@ -127,7 +127,8 @@ def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=No
             "input_summary": f"{'内置教学数据' if demo else '蛋白丰度与分组 TSV'} · {len(samples)} 个样本",
             "method": (f"{comparison} 相对 {reference}。{proteomics.SCALE[scale]}。"
                        f"{METHODS[contrast['model']]}，逐蛋白报告有效观测数、log₂ 倍数变化与 95% 置信区间，"
-                       f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。仅在实际检验的蛋白中做 BH 校正。"),
+                       f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。仅在实际检验的蛋白中做 BH 校正。"
+                       "通过筛查的候选按 95% 区间距零的距离排序。"),
             "limitations": LIMITATIONS, "compute": "计算主机 CPU"}
 
 
@@ -142,6 +143,17 @@ def _diagnose(row, contrast):
     row.update(detection_pattern=pattern, comparison_fraction=a / contrast["n_comparison"],
                reference_fraction=b / contrast["n_reference"], exclusion_reason=reason,
                min_abs_log2fc=contrast["min_abs_log2fc"])
+
+
+def rank_candidates(tested):
+    """Order only BH hits. This changes neither the tested family nor its p values."""
+    for row in tested:
+        row["ci95_abs_lower_bound"] = max(0., row["ci95_lower"], -row["ci95_upper"])
+    selected = sorted((r for r in tested if r["direction"] in ("up", "down")),
+                      key=lambda r: (-r["ci95_abs_lower_bound"], r["p_value"], r["protein_id"]))
+    for rank, row in enumerate(selected, 1):
+        row["review_rank"] = rank
+    return selected
 
 
 def _coverage_figure(directory, rows, contrast):
@@ -205,6 +217,9 @@ img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 BH 校正后 FDR ≤ {ALPHA:.0%}，丰度较高 {summary["up"]} 个，丰度较低 {summary["down"]} 个。
 观测数不足 {summary["insufficient_observations"]} 个，检验标准误为零 {summary["zero_variance"]} 个。</p>
 {warning}<img alt="横轴为 log₂ 倍数变化、纵轴为负 log₁₀ 校正 p 值的火山图" src="data:image/png;base64,{chart}">
+<p>仅对通过 BH 筛查的候选排序。按 95% 置信区间距零的距离从大到小排列，跨零时记为 0。
+右图最多展示前 8 个。完整清单见 protein-review.csv。排序不改变检验或校正结果，
+区间未对多重比较和筛选做调整，不能把前几名的假阳性比例视为已知。</p>
 <h2>检出覆盖和排除原因</h2><p>{reasons}。仅一组检出时不推断变化方向。图中左侧按两组检出样本数统计蛋白，右侧按互斥原因统计。</p>
 <img alt="两组检出样本数和蛋白检验资格" src="data:image/png;base64,{coverage}">
 <p>{proteomics.SCALE[record["scale"]]}。{observation}
@@ -234,21 +249,26 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
         _diagnose(row, contrast)
     reasons = Counter(row["exclusion_reason"] for row in rows)
     tested = intensity_statistics.adjust_p_values(rows)
+    candidates = rank_candidates(tested)
     statuses = Counter(row["status"] for row in rows)
     directions = Counter(row["direction"] for row in tested)
     summary = {"samples": len(samples), "proteins": len(proteins), **{key: statuses[key] for key in SUMMARY_FIELDS[2:5]},
                "up": directions["up"], "down": directions["down"]}
     progress(75, "正在绘制火山图并写入差异丰度结果。")
-    proteomics._csv(directory / OUTPUTS[2], FIELDS, ([row[key] for key in FIELDS] for row in rows))
+    for filename, data in ((OUTPUTS[2], rows), ("protein-review.csv", candidates)):
+        proteomics._csv(directory / filename, FIELDS, ([row.get(key) for key in FIELDS] for row in data))
     proteomics._csv(directory / "sample-design.csv", ("sample_id", "group", "pair_id"),
                     ((sample, item["group"], item.get("pair_id")) for sample, item in zip(samples, metadata)))
     title = f"Protein abundance · |log₂ FC| > {margin:g}" if margin else "Protein differential abundance"
     intensity_statistics.save_volcano(tested, directory / "plot.png", directory / "figure.svg",
-                                     title=title, empty_message="No proteins met the testing criteria")
+                                     title=title, empty_message="No proteins met the testing criteria",
+                                     review_ids=[row["protein_id"] for row in candidates[:8]])
     _coverage_figure(directory, rows, contrast)
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "scale": scale,
               "contrast": contrast, "summary": summary, "min_replicates": MIN_REPLICATES,
               "exclusions": {key: reasons[key] for key in EXCLUSIONS},
+              "review": {"count": len(candidates), "ranking": "ci95_distance_from_zero",
+                         "ties": "raw p, then protein ID", "selection_adjusted": False},
               "test": "Two-sided t interval inversion for |log2 FC| above the prespecified margin, no variance moderation",
               "fdr_threshold": ALPHA, "zero_is_missing": scale == "linear", "imputation": False,
               "source_sha256": {"protein": sha256(raw).hexdigest(), "groups": sha256(groups).hexdigest()},
@@ -257,6 +277,7 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
     write_record(directory, record)
     _report(directory, record)
     with ZipFile(directory / OUTPUTS[3], "w", compression=ZIP_DEFLATED) as archive:
-        for name in (*OUTPUTS[:3], "run.json", "figure.svg", "sample-design.csv", "coverage.png", "coverage.svg"):
+        for name in (*OUTPUTS[:3], "run.json", "figure.svg", "sample-design.csv", "coverage.png", "coverage.svg",
+                     "protein-review.csv"):
             archive.write(directory / name, name)
     return list(OUTPUTS)

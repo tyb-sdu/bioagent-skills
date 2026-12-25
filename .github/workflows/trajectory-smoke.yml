@@ -36,6 +36,7 @@ on:
       - 'scripts/study_enrichment.py'
       - 'scripts/singlecell.py'
       - 'scripts/singlecell_cluster.py'
+      - 'scripts/pbmc_review.py'
       - 'scripts/pseudobulk.py'
       - 'scripts/singlecell_input.py'
       - 'scripts/spatial.py'

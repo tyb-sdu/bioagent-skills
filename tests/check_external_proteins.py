@@ -11,6 +11,7 @@ import numpy as np
 from scipy.stats import ttest_ind, false_discovery_control
 
 from bioagent_skills.public_source import download
+from bioagent_skills import intensity_statistics, proteomics_differential
 from check_proteomics_differential_benchmark import SOURCE, SAMPLES
 
 
@@ -53,6 +54,16 @@ def score(rows, columns, key):
                 stats["by_p"] = ranked(order)
                 stats["by_confidence_bound"] = ranked(np.lexsort((test.pvalue, -minimum)))
                 stats["by_absolute_effect"] = ranked(np.argsort(-np.abs(matrix[:, 3:].mean(axis=1) - matrix[:, :3].mean(axis=1))))
+                if mode == "reported":
+                    rows = [{"protein_id": f"R{i:05d}", **intensity_statistics.compare_log2(r[3:], r[:3])}
+                            for i, r in enumerate(matrix)]
+                    tested = intensity_statistics.adjust_p_values(rows)
+                    selected = proteomics_differential.rank_candidates(tested)
+                    assert len(tested) == len(matrix)
+                    assert np.allclose([r["fdr_bh"] for r in tested], adj, atol=1e-11)
+                    assert np.allclose([r["ci95_abs_lower_bound"] for r in tested], minimum, atol=1e-11)
+                    ranked_ids = np.lexsort((np.arange(len(order)), test.pvalue, -minimum))
+                    assert [r["protein_id"] for r in selected] == [f"R{i:05d}" for i in ranked_ids if called[i]]
         results[mode] = stats
     print(json.dumps(results), flush=True)
     return results
@@ -73,6 +84,8 @@ def main():
     for first, second in (("02", "08"), ("02", "04"), ("04", "08")):
         columns = [k for level in (first, second) for k in groups[0] if "ratio"+level in k and k.endswith(".raw")]
         outcomes[f"Staes_{second}_vs_{first}"] = score(groups, columns, lambda r: "UPS" in r["Protein.Group"])
+    assert outcomes["CPTAC"]["reported"]["by_confidence_bound"]["top5_ups"] >= 3
+    assert outcomes["Staes_08_vs_02"]["reported"]["by_confidence_bound"]["top5_ups"] == 5
     (Path(os.environ["RUNNER_TEMP"]) / "ups-check.json").write_text(json.dumps(outcomes, indent=2))
 
 

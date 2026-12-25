@@ -13,12 +13,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
     from .figure_export import CATEGORIES, REPORT_STYLE, save_figure
-    from . import singlecell
+    from . import pbmc_review, singlecell
     from .gene_annotation import SYMBOL
     from .public_source import write_record
     from .singlecell_input import SingleCellError, read_h5ad
 else:
     from figure_export import CATEGORIES, REPORT_STYLE, save_figure
+    import pbmc_review
     import singlecell
     from gene_annotation import SYMBOL
     from public_source import write_record
@@ -36,6 +37,7 @@ OUTPUTS = ("report.html", "plot.png", "cell-clusters.csv", "cluster-markers.csv"
 METHOD = "先进行质控、归一化及 PCA，再对 UMAP 使用的邻居图做 Leiden 聚类，逐群计算标记基因和候选细胞类型。"
 LIMITS = "面板标签属于探索性注释。无适用标记或证据冲突时保留未定状态。群标记用于描述表达差异。"
 SOURCES = {**singlecell.SOURCES, "Leiden 方法": "https://doi.org/10.1038/s41598-019-41695-z",
+           "Azimuth · PBMC marker reference": "https://azimuth.hubmapconsortium.org/references/human_pbmc/",
            "Seurat PBMC3k 标记": "https://satijalab.org/seurat/articles/pbmc3k_tutorial",
            "Scanpy PBMC3k 教学": "https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html",
            "Allen Institute · T cell markers": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cell-type-descriptions/cd8-t-cells-gdt-cells-and-mait-cells/"}
@@ -339,6 +341,48 @@ def _pbmc_markers(directory, matrix, symbols, clusters, summaries):
     save_figure(figure, directory / "pbmc-markers.png", directory / "pbmc-markers.svg")
 
 
+def _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, clusters, labels):
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    index, _ = _symbol_index(symbols)
+    review = pbmc_review.examine(counts[retained], graph, index)
+    def detected(key, i):
+        return ";".join(gene for gene, count in zip(review[key+"_genes"], review[key+"_expression"][i]) if count > 0)
+    def evidence():
+        for i, original in enumerate(np.flatnonzero(retained)):
+            tag = next((key for key in ("dc", "platelet", "conflict") if review[key][i]), "")
+            yield (int(original)+1, samples[original], clusters[i], labels[clusters[i]][0], tag,
+                   detected("dc", i), int(review["dc_neighbors"][i]), float(review["dc_support"][i]),
+                   detected("platelet", i), float(review["platelet_fraction"][i]))
+    singlecell.write_table(directory / "pbmc-review.csv",
+                           ("cell_index", "sample_id", "cluster", "cluster_candidate", "review_flag",
+                            "dc_detected", "dc_positive_neighbors", "dc_neighbor_weight_fraction",
+                            "platelet_detected", "platelet_count_fraction"), evidence())
+    summary = {"dc_flags": int(review["dc"].sum()), "platelet_flags": int(review["platelet"].sum()),
+               "conflicting_flags": int(review["conflict"].sum())}
+    settings = {"dc_genes": review["dc_genes"], "platelet_genes": review["platelet_genes"],
+                "min_dc_support": pbmc_review.MIN_DC_SUPPORT, "min_platelet_fraction": pbmc_review.MIN_PLATELET_FRACTION,
+                "min_dc_positive_neighbors": 2, "min_markers_available": 2, "changes_cluster_labels": False}
+    figure = Figure(figsize=(8.4, 3.95), layout="constrained")
+    FigureCanvasAgg(figure)
+    for axis, key, title, color in zip(figure.subplots(1, 2), ("dc", "platelet"),
+                                       ("Dendritic cell markers", "Platelet markers"), ("#a33154", "#045e9b")):
+        positive = review[key]
+        count = f"n = {int(positive.sum()):,}" if len(review[key+"_genes"]) >= 2 else "Insufficient markers"
+        axis.set(title=f"{title}  ·  {count}", xlabel="UMAP 1", ylabel="UMAP 2", xticks=[], yticks=[])
+        if coords is None:
+            axis.text(.5, .5, "UMAP unavailable", transform=axis.transAxes, ha="center")
+            continue
+        axis.scatter(*coords.T, color="#c8d2da", s=6, linewidths=0, alpha=.62)
+        if positive.any():
+            axis.scatter(*coords[positive].T, color=color, s=20, edgecolors="white", linewidths=.24)
+        axis.set_aspect("equal", adjustable="box")
+    save_figure(figure, directory / "pbmc-review.png", directory / "pbmc-review.svg")
+    return summary, settings
+
+
 def _report(directory, record, clusters, type_ids, decisions):
     chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     counts = record["summary"]
@@ -353,7 +397,7 @@ def _report(directory, record, clusters, type_ids, decisions):
                 f'其中 {counts["annotated_cells"]} 个细胞获得群候选标签，{counts["ambiguous_cells"]} 个细胞所在群存在未解决的标记冲突。')
     rule = ("仅在内置 PBMC 面板中，若仅 T 和 NK 合格、T 略高且分差小于 7 个百分点，"
             "还要求 CD3D、CD3E 和 CD8B 均富集，CD3D 与 CD8B 在至少 15% 的群内细胞共同检出，"
-            "且 GNLY 检出率增幅低于 10 个百分点，才保留 T 候选。此规则仍需外部队列验证。"
+            "且 GNLY 在群外有检出、群内检出率增幅低于 10 个百分点，才保留 T 候选。此规则仍需外部队列验证。"
             if record["settings"]["panel"] == "pbmc" else "")
     panel = ""
     if record["settings"]["panel"] == "pbmc" and clusters:
@@ -361,9 +405,21 @@ def _report(directory, record, clusters, type_ids, decisions):
         warning = (f"未形成独立候选群的类型包括 {'、'.join(unmapped)}。未获候选标签不能说明样本中没有这些细胞。"
                    if unmapped else "")
         dots = base64.b64encode((directory / "pbmc-markers.png").read_bytes()).decode("ascii")
+        overlay = base64.b64encode((directory / "pbmc-review.png").read_bytes()).decode("ascii")
+        checks = record["pbmc_review"]
+        def marker_text(key):
+            genes = checks[key+"_genes"]
+            return (f'{counts[key+"_flags"]} 个细胞，使用 ' + "、".join(genes)) if len(genes) >= 2 else "唯一匹配的标记不足两个，未评估"
         panel = (f"<h2>逐群标记表达</h2><p>{warning}少数细胞类型可能并入较大群。点面积表示群内检出比例，颜色表示群内"
                  "平均 log1p 表达。灰色列为基因缺失或符号不唯一。图中最多显示最大的 16 群，完整记录见 pbmc-markers.csv。</p>"
-                 f'<img alt="PBMC 各群标记表达及检出比例" src="data:image/png;base64,{dots}">')
+                 f'<img alt="PBMC 各群标记表达及检出比例" src="data:image/png;base64,{dots}">'
+                 f'<h2>稀有标记复核</h2><p>树突状细胞相关信号见 {marker_text("dc")}。血小板相关信号见 {marker_text("platelet")}。'
+                 f'两类同时满足的 {counts["conflicting_flags"]} 个细胞单列为冲突，未计入下图两类着色点。</p>'
+                 f'<img alt="保留原始嵌入坐标的两类标记复核图" src="data:image/png;base64,{overlay}">'
+                 '<p>树突状细胞复核要求自身检出至少一个标记，且至少两个阳性近邻合计占邻边权重的 25% 或以上。'
+                 '血小板复核要求同一细胞检出至少两个标记，合计占原始计数至少 2%。'
+                 '项目阈值仅用于筛查，不能排除环境 RNA、双细胞或血小板黏附，也不能区分巨核细胞与血小板。'
+                 '原标签不变，逐细胞依据见 pbmc-review.csv。</p>')
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
     note = {"too_few_cells": "质控保留细胞不足 12 个。", "too_few_variable_genes": "有效变化的非线粒体基因不足。",
             "nonfinite_embedding": "UMAP 坐标不可用。", "computed": ""}[record["embedding"]["status"]]
@@ -433,8 +489,10 @@ def run_analysis(directory, mode, progress, *, settings):
            ((label, marker) for label, entries in panel.items() for marker in entries))
     progress(87, "正在打包聚类坐标、标记基因和注释依据。")
     type_ids = _plot(directory, coords, clusters, summaries, panel)
+    flags, settings_review = {}, None
     if panel is PBMC and summaries:
         _pbmc_markers(directory, normalized, symbols, clusters, summaries)
+        flags, settings_review = _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, clusters, labels)
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "settings": settings,
               "source_sha256": hashes, "embedding": embed,
               "summary": {"cells": int(counts.shape[0]), "genes": int(counts.shape[1]), "samples": len(groups),
@@ -442,7 +500,8 @@ def run_analysis(directory, mode, progress, *, settings):
                           "annotated_clusters": sum(bool(row[4]) for row in summaries), "marker_rows": len(markers),
                           "annotated_cells": sum(row[1] for row in summaries if row[4]),
                           "ambiguous_cells": sum(row[1] for row in summaries if row[5] == "ambiguous"),
-                          "tie_resolved_cells": sum(row[5] for row in decisions if row[6] == "pbmc_cd3d_cd8b")},
+                          "tie_resolved_cells": sum(row[5] for row in decisions if row[6] == "pbmc_cd3d_cd8b"), **flags},
+              "pbmc_review": settings_review,
               "annotation": {"min_cells": MIN_TYPE_CELLS, "min_supporting_markers": MIN_SUPPORTING_MARKERS,
                              "min_detection": MIN_DETECTION, "min_detection_delta": MIN_DETECTION_DELTA,
                              "min_score": MIN_SCORE, "min_margin": MIN_MARGIN},
@@ -456,6 +515,7 @@ def run_analysis(directory, mode, progress, *, settings):
         if panel is PBMC and summaries:
             for suffix in ("png", "svg", "csv"):
                 archive.write(directory / f"pbmc-markers.{suffix}", f"pbmc-markers.{suffix}")
+                archive.write(directory / f"pbmc-review.{suffix}", f"pbmc-review.{suffix}")
         for name in (*OUTPUTS[:-1], "figure.svg", "cell-qc.csv", "sample-qc.csv", "cluster-summary.csv",
                      "annotation-evidence.csv", "annotation-panel.csv", "annotation-decisions.csv", "cluster-samples.csv"):
             archive.write(directory / name, name)
