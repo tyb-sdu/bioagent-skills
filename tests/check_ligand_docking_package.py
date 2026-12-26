@@ -86,6 +86,14 @@ def verify_record(output, pdb, sdf):
         assert b"CrystalHeavyAtomRMSD" not in poses
         assert b"ATOM      1  N   MET A  12" in archive.read("receptor.pdb")
         assert len(archive.read("input-contacts.tsv").splitlines()) == 14
+        def residues(name):
+            return {tuple(row.split(b"\t")[:3]) for row in archive.read(name).splitlines()[1:]}
+        reference = residues("input-contacts.tsv")
+        predicted = residues("top-pose-contacts.tsv")
+        print("BIOAGENT_SCORE " + json.dumps(dict(case="upload", ca=record["receptor_ca_rmsd_angstrom"],
+              shared=len(reference & predicted), reference=len(reference), predicted=len(predicted),
+              jaccard=len(reference & predicted)/len(reference | predicted),
+              precision=len(reference & predicted)/len(predicted), recall=len(reference & predicted)/len(reference))))
         assert len(archive.read("top-pose-contacts.tsv").splitlines()) == record["summary"]["top_contact_residues"] + 1
         report = archive.read("report.html").decode("utf-8")
         assert all(word in report for word in ("输入构象接触", "最高排名姿势接触", "13 个", "极性近邻对数"))

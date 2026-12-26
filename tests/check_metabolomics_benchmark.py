@@ -68,9 +68,12 @@ def check_differential(store, qc_job_id, header, peaks, samples, output):
                 pvalues[feature] = float(reference.pvalue)
         assert len(table) == len(peaks) and summary["tested"] == len(pvalues) >= 30
         q_value = 1.
+        errors = []
         for rank, feature in reversed(list(enumerate(sorted(pvalues, key=pvalues.get), 1))):
             q_value = min(q_value, pvalues[feature] * len(pvalues) / rank)
             assert isclose(float(table[feature]["fdr_bh"]), q_value, rel_tol=1e-9)
+            errors.append(abs(float(table[feature]["fdr_bh"])-q_value))
+        print("BIOAGENT_SCORE " + json.dumps(dict(case="metabolomics", n=len(errors), max_bh_error=max(errors))))
         heatmap = list(csv.reader(archive.read("heatmap.csv").decode().splitlines()))
         assert len(heatmap) == summary["heatmap_features"] + 1 == 31
         assert len(heatmap[0][1:]) == len(selected) and set(heatmap[0][1:]) == set(selected)
@@ -113,6 +116,15 @@ def main(output):
                         if row["batch"] == "1" and row["class"] == "NA" and signals[row["sample"]] > 0]
             actual = float(rows[first[0]]["qc_rsd_percent"])
             assert abs(actual - 100 * stdev(observed) / mean(observed)) < 1e-9
+            deviations = []
+            for feature, *areas in peaks:
+                signals = dict(zip(header[1:], map(float, areas)))
+                values = [signals[row["sample"]] for row in samples
+                          if row["batch"] == "1" and row["class"] == "NA" and signals[row["sample"]] > 0]
+                if len(values) >= 3:
+                    deviations.append(abs(float(rows[feature]["qc_rsd_percent"]) - 100 * stdev(values)/mean(values)))
+            print("BIOAGENT_SCORE " + json.dumps(dict(case="metabolomicsQC", n=len(deviations),
+                  matched=sum(error < 1e-9 for error in deviations), max_error=max(deviations))))
             assert all(batch["complete_qc_features"] > 0 for batch in record["batches"])
             output.mkdir(parents=True, exist_ok=True)
             (output / "report.html").write_bytes(archive.read("report.html"))

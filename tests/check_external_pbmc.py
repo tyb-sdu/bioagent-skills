@@ -12,6 +12,7 @@ from bioagent_skills import pbmc_review, singlecell, singlecell_cluster as clust
 
 
 def evaluate(root, prefix):
+    from score_accuracy import binary, labels as score_labels, report
     matrix = mmread(root / (prefix + ".mtx")).T.tocsr().astype(float)
     symbols = np.asarray((root / "ifnb-genes.txt").read_text().splitlines())
     labels = np.asarray((root / (prefix + "-labels.txt")).read_text().splitlines())
@@ -24,10 +25,19 @@ def evaluate(root, prefix):
     clusters = cluster._cluster(graph, cluster.DEFAULT_RESOLUTION)
     summaries = cluster._summaries(norm, clusters, np.repeat(prefix, len(labels)), symbols, symbols, mt, cluster.PBMC)[0]
     predicted = {row[0]: row[4] for row in summaries}
+    # Match conventional broad labels only. Leave mixed/ambiguous populations out and count them.
+    broad = {"CD4 Naive T": "T cell", "CD4 Memory T": "T cell", "CD8 T": "T cell",
+             "B": "B cell", "B Activated": "B cell", "NK": "NK cell", "CD14 Mono": "Monocyte",
+             "CD16 Mono": "Monocyte", "DC": "Dendritic cell", "Mk": "Platelet"}
+    ix = [i for i, target in enumerate(labels) if target in broad]
+    detail = score_labels([broad[labels[i]] for i in ix], [predicted[clusters[i]] or "" for i in ix],
+                          [clusters[i] for i in ix])
+    report(prefix, **detail, omitted=sorted(set(labels) - broad.keys()), excluded=len(labels)-len(ix))
     result = {"cells": len(labels), "source_sha256": hashlib.sha256((root / "ifnb.tar.gz").read_bytes()).hexdigest()}
     index, _ = cluster._symbol_index(symbols)
     signals = pbmc_review.examine(matrix, graph, index, np.repeat(prefix, len(labels)))
     result["dc_background"] = signals["background"]
+    result["broad_agreement"] = detail
     for label, broad, markers in (("DC", "Dendritic cell", ("CD1C", "CLEC10A", "FCER1A")),
                                   ("Mk", "Platelet", ("PPBP", "PF4", "GNG11", "TUBB1", "GP9"))):
         expected = labels == label
@@ -45,6 +55,7 @@ def evaluate(root, prefix):
     assert result["dc_background"]["above_background"]
     for flag in ("DC", "Mk"):
         review = result[flag]["review"]
+        report(prefix + "-" + flag, **binary(review["matched"], review["other"], result[flag]["n"], len(labels)))
         assert review["matched"] > review["other"] and review["matched"] > 0
     return result
 

@@ -7,6 +7,7 @@ on:
       - 'tests/check_external_proteins.py'
       - 'tests/check_external_pbmc.py'
       - 'tests/read_ifnb.R'
+      - 'tests/score_accuracy.py'
       - 'scripts/singlecell_cluster.py'
       - 'scripts/pbmc_review.py'
       - 'scripts/singlecell.py'

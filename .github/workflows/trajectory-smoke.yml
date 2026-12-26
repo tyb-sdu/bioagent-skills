@@ -106,6 +106,7 @@ on:
       - 'tests/test_mcp_adapter.py'
       - 'examples/workbuddy/receive.py'
       - 'tests/test_workbuddy_delivery.py'
+      - 'tests/score_accuracy.py'
       - 'pyproject.toml'
       - '.github/workflows/trajectory-smoke.yml'
   workflow_dispatch:

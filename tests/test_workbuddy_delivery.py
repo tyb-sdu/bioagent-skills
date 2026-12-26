@@ -33,7 +33,7 @@ class DeliveryTest(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.store = jobs.JobStore(self.root / "jobs")
         self.out = self.root / "工作目录 1"
-        self.job = self.store.create("内置案例")["id"]
+        self.job = self.store.create("分析这条教学轨迹")["id"]
         self.content = b"A" * (2 * receive.BLOCK + 5)
         complete(self.store, self.job, {"report.html": self.content})
         self.record = {"id": self.job, "status": "completed", "plan": {"input_mode": "demo"},
@@ -43,9 +43,9 @@ class DeliveryTest(unittest.TestCase):
         return mcp_server.teaching_file_part(self.store, job, name, offset)
 
     def test_visibility_and_registration(self):
-        custom = self.store.create("自带文件", topology=b"PDB", trajectory=b"DCD")["id"]
+        custom = self.store.create("分析我的已有轨迹", topology=b"PDB", trajectory=b"DCD")["id"]
         complete(self.store, custom, {"report.html": b"PRIVATE"})
-        pending = self.store.create("尚未运行")["id"]
+        pending = self.store.create("分析这条教学轨迹")["id"]
         for job, name, offset in [
                 (custom, "report.html", 0), (pending, "report.html", 0), ("../bad", "report.html", 0),
                 (self.job, "../report.html", 0), (self.job, "worker.log", 0), (self.job, "plot.png", 0),
@@ -107,7 +107,7 @@ class StdioTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             store = jobs.JobStore(root / "jobs")
-            custom = store.create("自带文件", topology=b"PDB", trajectory=b"DCD")["id"]
+            custom = store.create("分析我的已有轨迹", topology=b"PDB", trajectory=b"DCD")["id"]
             complete(store, custom, {"report.html": b"PRIVATE"})
             out = root / "Test Results"
             args = ["-I", "-B", str(ROOT / "examples/workbuddy/receive.py"), "--output", str(out),

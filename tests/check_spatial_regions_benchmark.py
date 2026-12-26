@@ -97,6 +97,8 @@ def main(output):
             rows = list(csv.DictReader(archive.read("differential.csv").decode().splitlines()))
             up = {row["feature_id"] for row in rows if row["status"] == "up"}
             assert len(up & expected) >= 2, (up & expected, expected)
+            print("BIOAGENT_SCORE " + json.dumps(dict(case="regions", hits=len(up & expected),
+                                                       markers=len(expected), spots=len(meta))))
             output.mkdir(parents=True, exist_ok=True)
             (output / "report.html").write_bytes(archive.read("report.html"))
             print(json.dumps(record["summary"], sort_keys=True), flush=True)

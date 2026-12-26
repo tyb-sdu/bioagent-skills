@@ -70,6 +70,7 @@ def score(rows, columns, key):
 
 
 def main():
+    from score_accuracy import report, binary
     raw = download(SOURCE, 8 * 1024 * 1024)
     def spike(r):
         return "_HUMAN_UPS" in r["Protein IDs"]
@@ -85,6 +86,12 @@ def main():
         columns = [k for level in (first, second) for k in groups[0] if "ratio"+level in k and k.endswith(".raw")]
         outcomes[f"Staes_{second}_vs_{first}"] = score(groups, columns, lambda r: "UPS" in r["Protein.Group"])
     assert outcomes["CPTAC"]["reported"]["by_confidence_bound"]["top5_ups"] >= 3
+    for source in ("CPTAC", "Staes_08_vs_02", "Staes_04_vs_02", "Staes_08_vs_04"):
+        item = outcomes[source]
+        data = item["reported"]["bh"]
+        report(source, **binary(data["ups_higher"] + data["ups_lower"], data["non_ups"],
+                                item["ups"], item["tested"]), lower=data["ups_lower"],
+               rank=item["reported"]["by_confidence_bound"])
     assert outcomes["Staes_08_vs_02"]["reported"]["by_confidence_bound"]["top5_ups"] == 5
     (Path(os.environ["RUNNER_TEMP"]) / "ups-check.json").write_text(json.dumps(outcomes, indent=2))
 

@@ -88,6 +88,7 @@ def check_clients(store, source_id, groups, output):
 
 
 def check_results(output, coords):
+    from score_accuracy import report, signed_calls
     rows = {}
     for folder in ("web", "mcp"):
         with (output / folder / atac_differential.TABLE).open(encoding="utf-8", newline="") as stream:
@@ -105,6 +106,12 @@ def check_results(output, coords):
         rows[folder] = records
     assert abs(float(rows["web"]["Peak_000001"]["log2FoldChange"]) +
                float(rows["mcp"]["Peak_000001"]["log2FoldChange"])) < .01
+    def call(source, i):
+        return {"up": 1, "down": -1}.get(rows[source][f"Peak_{i:06d}"]["status"], 0)
+    for source, sign in (("web", 1), ("mcp", -1)):
+        scores = signed_calls((sign * (1 if i <= 10 else -1 if i <= 20 else 0), call(source, i))
+                              for i in range(1, 97))
+        report("ATAC-" + source, **scores)
 
 
 def main(output):

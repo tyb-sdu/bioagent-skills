@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 
 from bioagent_skills import differential
+from score_accuracy import signed_calls, report as emit
 
 
 R_SCRIPT = r"""
@@ -37,17 +38,17 @@ writeLines(as.character(packageVersion("DESeq2")), "r-version.txt")
 """
 
 
-def example(folder, name):
+def example(folder, name, *, seed=314159, magnitude=2.):
     import numpy as np
 
     # Anonymous, non-biological features. No network access or user data.
-    rng = np.random.default_rng(314159)
+    rng = np.random.default_rng(seed)
     n, m = 16, 480
     case = np.arange(n) % 2
     donor = np.arange(n) // 2
     batch = (donor + case) % 2
     mean = np.exp(rng.uniform(np.log(50), np.log(1500), (m, 1)))
-    log_effect = np.repeat([2., -2., 0.], [40, 40, 400])
+    log_effect = np.repeat([magnitude, -magnitude, 0.], [40, 40, 400])
     mu = mean * np.exp2(log_effect[:, None] * case)
     design = {}
     if name in ("paired", "paired_batch"):
@@ -77,7 +78,12 @@ def example(folder, name):
         fields = ["feature_id", "log2FoldChange", "pvalue", "padj"]
         out.writerow(fields)
         out.writerows(["NA" if row[k] is None else row[k] for k in fields] for row in rows)
-    return rows, result["versions"]
+    direction = {"up": 1, "down": -1}
+    expected = {f"ENSG{i + 1:011d}": int(np.sign(v)) for i, v in enumerate(log_effect[:-5])}
+    observed = {row["feature_id"]: direction.get(row["status"], 0) for row in rows if row["status"] != "low_count"}
+    assert expected.keys() == observed.keys()
+    truth = signed_calls((expected[g], observed[g]) for g in expected)
+    return rows, result["versions"], truth
 
 
 def compare(folder, rows):
@@ -118,6 +124,15 @@ def main(root):
     stats = {name: compare(root / name, fits[name][0]) for name in designs}
     report = {"DESeq2": (root / "r-version.txt").read_text().strip(),
               "python": fits["paired"][1], "designs": stats}
+    report["planted"] = {name: fits[name][2] for name in designs}
+    for name in designs:
+        emit("DE-" + name, **stats[name], **fits[name][2])
+    # Independent replicates at lower effect size. Do not use the R comparison as ground truth.
+    for magnitude in (0.5, 0.):
+        results = [example(root / f"effect-{magnitude}-{seed}", "independent",
+                           seed=seed, magnitude=magnitude)[2] for seed in range(8250, 8255)]
+        report[f"independent_{magnitude}"] = results
+        emit(f"DE-effect-{magnitude}", replicates=results)
     (root / "comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False))
     print(json.dumps(report))
     for name, check in stats.items():

@@ -64,6 +64,8 @@ def verify_panel(archive, counts, coords, names, rows, output):
     rates = float((norm.sf((i - mean)/np.sqrt(var)) <= .05).mean())
     assert rates < .12 and abs(float(i.mean()) - mean) < .005, rates
     digest["random_label_controls"] = {"gene": GENES[-1], "draws": 256, "nominal_0.05_rate": rates}
+    print("BIOAGENT_SCORE " + json.dumps(dict(case="spatial", genes=len(digest)-1,
+          null_positives=int(rates*256), rate=rates)))
     (output / "moran-check.json").write_text(json.dumps(digest, indent=2), encoding="utf-8")
     print(json.dumps(digest))
 

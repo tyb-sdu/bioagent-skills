@@ -10,6 +10,7 @@ on:
       - 'scripts/webapp.py'
       - 'scripts/web_ui.html'
       - 'tests/check_deseq2_reference.py'
+      - 'tests/score_accuracy.py'
       - 'scripts/proteomics_differential.py'
       - 'scripts/intensity_statistics.py'
       - 'tests/check_protein_reference.R'

@@ -57,6 +57,7 @@ def main(output):
                 else:
                     scores = {row["term_id"]: float(row["nes"]) for row in rows if row["nes"]}
                     assert scores[go_id] > 0 > scores[reactome_id], (scores.get(go_id), scores.get(reactome_id))
+                    print("BIOAGENT_SCORE " + json.dumps(dict(case="pathways", up=scores[go_id], down=scores[reactome_id])))
                 print(json.dumps(result["summary"], sort_keys=True))
             (output / f"{mode}.zip").write_bytes(path.read_bytes())
             (output / ("differential-demo.tsv" if mode == "ora" else "ranked-demo.rnk")).write_bytes(raw)

@@ -140,6 +140,8 @@ def verify_archive(path, table, groups, taxa, grouping, profiles):
             permuted = projection[np.ix_(order, order)]
             above += np.trace(permuted @ gram) >= explained - total * 1e-12
         assert permanova["p_value"] == (1 + above) / 1000
+        print("BIOAGENT_SCORE " + json.dumps(dict(case="microbiome", n=n, pairs=n*(n-1)//2,
+              p=permanova["p_value"], r2_error=abs(permanova["r_squared"]-explained/total))))
         eigenvalues = np.linalg.eigvalsh(gram)[::-1]
         assert np.allclose(report["pcoa"]["axis_positive_inertia_fractions"],
                            eigenvalues[:2] / eigenvalues[eigenvalues > np.abs(eigenvalues).max() * 1e-10].sum())

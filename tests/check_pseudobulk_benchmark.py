@@ -83,6 +83,8 @@ def main(output):
             stats = list(csv.DictReader(archive.read("differential.csv").decode().splitlines()))
             induced = {row["feature_id"] for row in stats if row["status"] == "up"}
             assert len(induced & markers) >= 2, (induced & markers, markers)
+            print("BIOAGENT_SCORE " + json.dumps(dict(case="pseudobulk", hits=len(induced & markers),
+                                                       markers=len(markers), pairs=result["model"]["n_pairs"])))
             (output / "report.html").write_bytes(archive.read("report.html"))
             print(json.dumps(result["summary"], sort_keys=True), flush=True)
         shutil.copyfile(path, output / "pseudobulk.zip")

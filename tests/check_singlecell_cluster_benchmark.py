@@ -74,6 +74,8 @@ def check_conflict_rules():
 
 
 def compare_annotations(output, root, archive, barcodes, summary):
+    from score_accuracy import binary, labels, report
+    refs, predictions, clusters = [], [], []
     raw = download(REFERENCE, 32 * 1024 * 1024)
     path = root / "reference.h5ad"
     path.write_bytes(raw)
@@ -103,6 +105,9 @@ def compare_annotations(output, root, archive, barcodes, summary):
         assert signal["cluster"] == cell["cluster"]
         signal_table[ref, signal["review_flag"]] += 1
         prediction = cell["cell_type_candidate"] or "Unassigned"
+        refs.append(LINEAGE[ref])
+        predictions.append(cell["cell_type_candidate"])
+        clusters.append(cell["cluster"])
         decision = decisions[cell["cluster"]]
         # Replay the original abstention rule on exactly the same clustering.
         old = ("Unassigned" if decision["score_gap"] and float(decision["score_gap"]) < .07 else prediction)
@@ -132,6 +137,11 @@ def compare_annotations(output, root, archive, barcodes, summary):
         other = sum(n for (label, f), n in signal_table.items() if label != ref and f == flag)
         result[flag] = {"reference_cells": total, "matched": matched, "other": other}
     print("PBMC3k review", result["dc"], result["platelet"])
+    result["broad_agreement"] = labels(refs, predictions, clusters)
+    report("PBMC3k", **result["broad_agreement"])
+    for flag in ("dc", "platelet"):
+        f = result[flag]
+        report("PBMC3k-" + flag, **binary(f["matched"], f["other"], f["reference_cells"], len(refs)))
     assert result["dc"]["matched"] >= 25 and result["platelet"]["matched"] >= 10
     assert all(result[k]["matched"] > result[k]["other"] for k in ("dc", "platelet"))
     (output / "annotation-check.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

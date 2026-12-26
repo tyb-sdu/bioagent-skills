@@ -106,6 +106,8 @@ def check_archive(output):
         assert record["summary"]["best_rmsd_angstrom"] < 3.0, record["summary"]
         assert record["summary"]["top_rmsd_angstrom"] == rmsd[0]
         assert record["summary"]["within_2a"] == sum(value <= 2 for value in rmsd)
+        print("BIOAGENT_SCORE " + json.dumps(dict(case="fixed", **record["summary"],
+              max_contact_error=max(abs(value-observed[key]) for key,value in expected.items()))))
         return record["summary"]
 
 
