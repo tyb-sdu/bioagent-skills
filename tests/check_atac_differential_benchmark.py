@@ -100,8 +100,8 @@ def check_results(output, coords):
             row = records[f"Peak_{i:06d}"]
             expected = expected if folder == "web" else {"up": "down", "down": "up"}[expected]
             assert row["status"] == expected and float(row["padj"]) < .05
-        report = (output / folder / "report.html").read_text(encoding="utf-8")
-        assert "差异可及性" in report and "0 基半开区间" in report and "可及性升高" in report
+        html = (output / folder / "report.html").read_text(encoding="utf-8")
+        assert "差异可及性" in html and "0 基半开区间" in html and "可及性升高" in html
         assert (output / folder / "plot.png").read_bytes().startswith(b"\x89PNG")
         rows[folder] = records
     assert abs(float(rows["web"]["Peak_000001"]["log2FoldChange"]) +
