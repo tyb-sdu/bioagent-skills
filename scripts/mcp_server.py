@@ -5,10 +5,13 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import hashlib
 import json
 import math
+import os
 import re
 import socket
+import stat
 import sys
 from typing import Any, Literal
 
@@ -519,11 +522,44 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
         return None
 
 
-def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *, allow_teaching_submit: bool = False):
+def teaching_file_part(store: JobStore, job_id: str, name: str, offset: int) -> dict:
+    """Read one bounded block of a registered demo result. Never accept a path or a URL."""
+    block_size = 192 * 1024
+    denied = JobError("该教学结果文件不可用。")
+    if type(offset) is not int or offset < 0 or offset % block_size:
+        raise denied
+    record = store.get(job_id)
+    if record["status"] != "completed" or record["plan"]["input_mode"] != "demo":
+        raise denied
+    if name != "figures.zip" and name not in WORKFLOWS[record["plan"]["id"]].OUTPUTS:
+        raise denied
+    path = store.artifact(job_id, name)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        attr = os.fstat(stream.fileno())
+        size = attr.st_size
+        if (not stat.S_ISREG(attr.st_mode) or attr.st_nlink != 1 or size > 64 * 1024**2
+                or offset and offset >= size):
+            raise denied
+        result = {"id": job_id, "name": name, "offset": offset, "size": size}
+        if offset == 0:
+            digest = hashlib.sha256()
+            for buf in iter(lambda: stream.read(256 * 1024), b""):
+                digest.update(buf)
+            result["sha256"] = digest.hexdigest()
+        stream.seek(offset)
+        result["data"] = base64.b64encode(stream.read(block_size)).decode("ascii")
+        return result
+
+
+def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
+                 allow_teaching_submit: bool = False, teaching_files: bool = False):
     from mcp.server import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
 
+    if teaching_files and not allow_teaching_submit:
+        raise ValueError("File delivery requires a teaching connector")
     if store is None:
         store = JobStore()
     instructions = (
@@ -1302,6 +1338,15 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             except JobError as error:
                 raise ToolError(str(error)) from error
 
+    if teaching_files:
+        @server.tool(annotations=read_only)
+        def read_teaching_artifact(job_id: str, name: str, offset: int = 0) -> dict[str, Any]:
+            """Private transport for the WorkBuddy receiver. Use get_job for user-facing results."""
+            try:
+                return teaching_file_part(store, job_id, name, offset)
+            except (JobError, OSError, KeyError, ValueError):
+                raise ToolError("该教学结果文件不可用。") from None
+
     @server.tool(annotations=read_only)
     def list_jobs() -> dict[str, list[dict[str, Any]]]:
         """List recent jobs visible to this connector, with status and browser links."""
@@ -1340,11 +1385,16 @@ def main() -> int:
     parser.add_argument("--web-port", type=web_port, default=DEFAULT_WEB_PORT, help="Browser tunnel port (default: 8765)")
     parser.add_argument("--allow-teaching-submit", metavar="EXPECTED_HOSTNAME",
                         help="Enable submission of built-in teaching jobs only when running on this compute host")
+    parser.add_argument("--teaching-files", action="store_true",
+                        help="Let the WorkBuddy receiver retrieve completed demo outputs on this connection")
     args = parser.parse_args()
+    if args.teaching_files and not args.allow_teaching_submit:
+        parser.error("--teaching-files requires --allow-teaching-submit")
     if args.allow_teaching_submit and args.allow_teaching_submit.casefold() != socket.gethostname().casefold():
         parser.error("Teaching submission requires the exact hostname of the compute host running this process")
     try:
-        server = build_server(port=args.web_port, allow_teaching_submit=bool(args.allow_teaching_submit))
+        server = build_server(port=args.web_port, allow_teaching_submit=bool(args.allow_teaching_submit),
+                              teaching_files=args.teaching_files)
     except ModuleNotFoundError as error:
         if error.name != "mcp":
             raise
