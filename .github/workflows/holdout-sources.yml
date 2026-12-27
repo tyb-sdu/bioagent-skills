@@ -1,0 +1,24 @@
+name: Review PoseBusters cohort metadata
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/holdout-sources.yml'
+      - 'tests/holdout/cohort.py'
+permissions:
+  contents: read
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify human proteins using only accession and source metadata
+        run: python3 tests/holdout/cohort.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdout-census
+          path: ${{ runner.temp }}/census
+          if-no-files-found: error
