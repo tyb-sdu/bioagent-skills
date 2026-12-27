@@ -58,6 +58,18 @@ def evaluate(root, prefix):
     verified = score_labels([broad[labels[i]] for i in ix], [str(passed[i]) for i in ix],
                             [clusters[i] for i in ix])
     result["reviewed"] = {"agreement": verified}
+    restored = pbmc_consistency.recover(norm, index, mapped, check, signals)
+    updated = restored["label"]
+    assert np.all((updated == passed) | ((check["reason"] == "weak_neighborhood") & (updated == candidates)))
+    rescued = score_labels([broad[labels[i]] for i in ix], [str(updated[i]) for i in ix], [clusters[i] for i in ix])
+    result["recovered"] = {"agreement": rescued, "matched": restored["genes"]}
+    report(prefix + "-recovered", **rescued, excluded=len(labels)-len(ix))
+    for target, flag in (("DC", "dc"), ("Mk", "platelet")):
+        expected, chosen = labels == target, updated == broad[target]
+        full = binary(int((expected & chosen).sum()), int((~expected & chosen).sum()),
+                      int(expected.sum()), len(labels))
+        report(prefix + "-recovered-" + flag, **full)
+        result["recovered"][flag] = full
     report(prefix + "-reviewed", **verified, excluded=len(labels)-len(ix))
     assert verified["assigned"] - verified["correct"] < atlas["assigned"] - atlas["correct"]
     assert verified["correct"] >= .95 * atlas["correct"]

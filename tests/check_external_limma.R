@@ -21,6 +21,7 @@ write.csv(data.frame(row_id = seq_len(nrow(y)), effect = fit$coefficients[, 2],
                      p_value = p, q_value = p.adjust(p, method = "BH"),
                      treat_p = bounded$p.value[, 2],
                      welch_holm = head(h, nrow(y)), treat_holm = tail(h, nrow(y)),
+                     primary_holm = p.adjust(bounded$p.value[, 2], method = "holm"),
                      treat_q = p.adjust(bounded$p.value[, 2], method="BH")),
           args[2], row.names = FALSE)
 cat(as.character(getRversion()), as.character(packageVersion("limma")),

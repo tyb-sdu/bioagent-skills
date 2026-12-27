@@ -6,6 +6,7 @@ on:
       - '.github/workflows/quality-reference.yml'
       - 'tests/check_external_proteins.py'
       - 'tests/check_external_limma.R'
+      - 'tests/check_weak_proteins.R'
       - 'tests/check_external_pbmc.py'
       - 'tests/read_ifnb.R'
       - 'tests/score_accuracy.py'
@@ -71,8 +72,11 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: ".[expression,study]"
           python tests/check_external_proteins.py
+          Rscript --vanilla tests/check_weak_proteins.R
       - uses: actions/upload-artifact@v4
         with:
           name: UPS-reference
-          path: ${{ runner.temp }}/ups-check.json
+          path: |
+            ${{ runner.temp }}/ups-check.json
+            ${{ runner.temp }}/weak-proteins.csv
           if-no-files-found: error
