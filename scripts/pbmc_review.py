@@ -5,7 +5,6 @@ PLATELET = ("PPBP", "PF4", "GNG11", "TUBB1", "GP9")
 MIN_DC_SUPPORT = .25
 MIN_PLATELET_FRACTION = .02
 # Project screening thresholds, not calibrated per-cell probabilities.
-MIN_RESCUE_DC_SUPPORT = .10
 MIN_RESCUE_PLATELET_FRACTION = .01
 SHUFFLES, SEED = 199, 70319
 
@@ -57,10 +56,9 @@ def examine(counts, graph, index, samples):
     mk_count = (platelet > 0).sum(axis=1)
     mk_marked = (mk_count >= 2) & (share >= MIN_PLATELET_FRACTION)
     conflict = dc_marked & mk_marked
-    # Co-detection can support a review directly. A single DC marker requires
-    # a positive dataset-level background check and two independent neighbours.
-    dc_candidate_raw = (dc_count >= 2) | (positive & above_background & (neighbors >= 2)
-                                            & (fraction >= MIN_RESCUE_DC_SUPPORT))
+    # A single DC marker must still meet the original neighbourhood and
+    # permutation checks. Only within-cell co-detection adds evidence.
+    dc_candidate_raw = (dc_count >= 2) | (dc_marked & above_background)
     platelet_candidate_raw = (mk_count >= 2) & (share >= MIN_RESCUE_PLATELET_FRACTION)
     rescue_conflict = conflict | (dc_candidate_raw & platelet_candidate_raw)
     dc_rescue = dc_candidate_raw & ~rescue_conflict

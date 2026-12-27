@@ -59,7 +59,7 @@ Gene_C	3	10
 | `batch` | `~batch + condition` | 至少 2 个已知批次，且分组与批次能够独立估计 |
 | `pair_id` 和 `batch` | `~pair_id + batch + condition` | 至少 3 个完整配对，且两个固定效应能够独立估计 |
 
-在网页明确填写比较组与参考组。系统按分组表的列选择模型，建立任务前校验完整配对、矩阵秩和剩余自由度。批次在每对内恒定时，配对项已经吸收该批次差异，可以只保留 `pair_id`。支持两个条件的加性固定效应。正的 log₂ 倍数变化表示比较组表达较高。流程先预筛低计数，再用 DESeq2 独立过滤剔除低信息特征，随后做双侧 Wald 检验及 BH 校正。差异表同时提供未收缩的 `log2FoldChange` 和 apeGLM 自适应 Cauchy 收缩的 `log2FoldChange_shrunk`，火山图优先使用收缩估计。独立过滤而不进入 BH 家族的特征标记为 `independent_filtered`，不会被误报为阴性。火山图和 `differential.csv` 交付结果，`run.json` 包含实际设计矩阵、对比向量、逐样本大小因子、离散度拟合方式、过滤数量和收缩状态。 [PyDESeq2 实现](https://pydeseq2.readthedocs.io/en/v0.7.0/generated/pydeseq2.dds.DeseqDataSet.html) · [DESeq2 模型与配对设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html) · [DESeq2 方法论文](https://doi.org/10.1186/s13059-014-0550-8)
+在网页明确填写比较组与参考组。系统按分组表的列选择模型，建立任务前校验完整配对、矩阵秩和剩余自由度。批次在每对内恒定时，配对项已经吸收该批次差异，可以只保留 `pair_id`。支持两个条件的加性固定效应。正的 log₂ 倍数变化表示比较组表达较高。流程先预筛低计数并做双侧 Wald 检验，再按标准化平均计数进行独立过滤，对保留的有效 p 值做 BH 校正。差异表同时提供未收缩的 `log2FoldChange` 和 apeGLM 自适应 Cauchy 收缩的 `log2FoldChange_shrunk`，标准误和判定方向对应原始估计。火山图在全部绘图项有可用收缩值且显著项方向一致时使用收缩列，否则整图沿用原始估计。收缩可能低估真实小效应，缺失的收缩估计记为 `NA`。[apeglm 方法](https://doi.org/10.1093/bioinformatics/bty895)。独立过滤而不进入 BH 家族的特征标记为 `independent_filtered`，不会被误报为阴性。火山图和 `differential.csv` 交付结果，`run.json` 包含实际设计矩阵、对比向量、逐样本大小因子、离散度拟合方式、过滤数量和收缩状态。 [PyDESeq2 实现](https://pydeseq2.readthedocs.io/en/v0.7.0/generated/pydeseq2.dds.DeseqDataSet.html) · [DESeq2 模型与配对设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html) · [DESeq2 方法论文](https://doi.org/10.1186/s13059-014-0550-8)
 
 ### 科研表格绘图
 
@@ -120,6 +120,8 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 结果包包含质控表、逐细胞 UMAP 坐标及群号、逐群和逐样本构成、标记基因、候选标签及依据、HTML 和可编辑 SVG。逐细胞行号可与 H5AD 原始行序对齐。PBMC 模式附带 `pbmc-markers.csv` 以及前 16 个最大群的标记表达气泡图。点面积表示检出率，颜色表示平均 log1p 表达。灰列表示未匹配或不唯一。未形成独立候选群的类型仍可能在样本中存在。计算主机可安装 `.[singlecell-cluster]`。
 
 选择 PBMC 后，若有可用聚类，结果包还包含 `pbmc-review.csv` 和独立的信号分布图。用 `cell_index` 对照原始行号和 `cell-clusters.csv`。新表只列质控保留细胞。复核沿用原邻接图、群号和 UMAP，不修改标签，也不改变下游伪批量分析分组。
+
+`rare-cell-rescue.csv` 单独给出扩展复核建议。树突状细胞候选须满足保守规则或在同一细胞内检出两个不同的面板标记。血小板候选要求至少两个标记合计占原始计数的 1% 或以上。两种信号重合时标记 `Conflict`。两份复核表有重叠，不能相加。`high` 仅代表也符合保守规则。
 
 | 信号 | 筛查条件 |
 | --- | --- |
@@ -202,13 +204,15 @@ MCP 调用 `prepare_metabolomics_differential`。无参数可创建教学示例�
 
 在工作台选择「定量蛋白组差异丰度分析」。上传与蛋白组质控同格式的蛋白丰度 TSV，选择线性强度或 log₂ 强度。请使用已完成质控、适合样本间比较的蛋白级强度。丰度表最多 4 MiB、32 个样本、20,000 个蛋白和 500,000 个强度值。分组 TSV 最大 16 KiB，含 `sample_id` 和 `group`，样本须与丰度表一一对应。填写比较组和参考组。两组各需至少 3 个生物学样本。
 
-独立组设计用 Welch 双侧 t 检验。供体前后或组织配对比较时，分组表增加 `pair_id`。每个配对恰含两个样本，各组一个。配对检验按蛋白使用两侧均有观测的配对。每个蛋白至少需要每组 3 个有效观测或 3 个完整配对，缺失值保留。结果报告比较组相对参考组的 log₂ 倍数变化、95% 置信区间和观测数。BH 校正只纳入可检验蛋白。当前支持无额外批次因素的两组设计，丰度相关缺失可能使观测值分析有偏。 [独立组检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html) · [配对检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html) · [蛋白组缺失值方法评估](https://doi.org/10.1038/s41598-017-03650-8)
+独立组设计用 Welch 双侧 t 检验。供体前后或组织配对比较时，分组表增加 `pair_id`。每个配对恰含两个样本，各组一个。配对检验按蛋白使用两侧均有观测的配对。独立组要求每组至少 3 个有效观测且覆盖该组至少一半样本。配对组要求至少 3 个完整配对且覆盖至少一半配对。该覆盖门槛是项目预设的筛查规则，缺失值保留。结果报告比较组相对参考组的 log₂ 倍数变化、95% 置信区间和观测数。BH 校正只纳入可检验蛋白。当前支持无额外批次因素的两组设计，丰度相关缺失可能使观测值分析有偏。 [独立组检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html) · [配对检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html) · [蛋白组缺失值方法评估](https://doi.org/10.1038/s41598-017-03650-8)
 
 网页的最小绝对 log₂ 倍数变化和 MCP 的 `min_abs_log2fc` 接受 0 到 10。建议依据研究问题事先指定。默认 0 复现原分析。设置为 1 时要求丰度比超出 0.5 至 2 的范围。检验零假设为 |真实 log₂ FC| ≤ δ，以双侧 t 区间反演计算保守 p 值，即 min(1, 2 × t 上尾概率((|估计值| − δ) / 标准误))，再统一做 BH 校正。置信区间描述原始效应。独立组使用 Welch 近似自由度。区间零假设参考 [McCarthy 与 Smyth](https://doi.org/10.1093/bioinformatics/btp053)，本实现没有使用 limma 的经验贝叶斯方差估计。
 
-下载 `proteomics-differential.zip` 获取全量逐蛋白结果、样本设计、HTML 报告、火山图、检出覆盖图、输入校验值和版本记录。`detection_pattern` 与两组检出比例按各组全部样本计算。`exclusion_reason` 按互斥原因区分双侧缺失、单侧检出、样本不足、完整配对不足和零标准误。仅一组检出时不填补丰度，也不赋予变化方向。计算主机使用 `.[expression,study]`。GitHub Actions 使用 CPTAC Study 6 的 6C、6D 技术重复复核全表及加标组与背景组的命中情况。该数据用于测量方法检查，无法估计生物学重复间的变异。 [CPTAC 加标数据方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/)
+下载 `proteomics-differential.zip` 获取全量逐蛋白结果、样本设计、HTML 报告、火山图、检出覆盖图、输入校验值和版本记录。`detection_pattern` 与两组检出比例按各组全部样本计算。`exclusion_reason` 按互斥原因区分双侧缺失、单侧检出、样本不足、完整配对不足、检出比例不足（`low_detection_fraction`）和零标准误。仅一组检出时不填补丰度，也不赋予变化方向。计算主机使用 `.[expression,study]`。GitHub Actions 使用 CPTAC Study 6 的 6C、6D 技术重复复核全表及加标组与背景组的命中情况。该数据用于测量方法检查，无法估计生物学重复间的变异。 [CPTAC 加标数据方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/)
 
 从 `protein-review.csv` 查看通过 BH 筛查的候选。优先级按逐蛋白 95% 置信区间到零的距离从大到小排列，即 max(0, 区间下限, −区间上限)。并列时按原始 p 值和蛋白 ID 升序排列。图中最多展示前八名，无命中时清单仅保留表头。完整结果表保留原行序及所有排除原因。逐蛋白区间没有做筛选或多重校正，排序不会改变显著性，前几名没有单独的 FDR 保证。对照研究使用 [StatOmics 的 Staes DIA 蛋白组数据](https://statomics.github.io/SGA/02-workflow-optimisation.html) 中三个预设浓度对比和 CPTAC 数据，逐项核对统计量、加标组和背景命中。三项 DIA 比较共享样本。
+
+`protein-differential.csv` 中的 `exploratory_rank` 按同样的区间规则对全部可检验蛋白排序，`review_rank` 只对应 BH 筛查通过的蛋白。没有显著发现时也可以查看探索排名。该排名不具有额外的显著性含义。
 
 MCP 调用 `prepare_proteomics_differential`。无参数可创建配对教学示例。默认审阅连接可传入 `source_job_id`（已完成的自带数据蛋白组质控任务）、`groups_tsv`、`comparison` 和 `reference`，继承原始丰度表及其强度尺度。使用返回的 `review_url` 在网页确认，运行后调用 `get_job` 获取摘要和下载链接。摘要的 `review` 给出清单长度、排序依据和包内文件名。
 

@@ -192,6 +192,11 @@ async def check_demo(store):
                     review = list(csv.DictReader(archive.read("pbmc-review.csv").decode().splitlines()))
                     assert len(review) == result["summary"]["retained"]
                     assert sum(row["review_flag"] == "dc" for row in review) == result["summary"]["dc_flags"]
+                    hints = list(csv.DictReader(archive.read("rare-cell-rescue.csv").decode().splitlines()))
+                    assert len(hints) == len(review)
+                    for kind, field in (("Dendritic cell", "dc_rescue_candidates"),
+                                        ("Platelet", "platelet_rescue_candidates"), ("Conflict", "rescue_conflicts")):
+                        assert sum(r["rare_type_suggestion"] == kind for r in hints) == result["summary"][field]
                     background = json.loads(archive.read("run.json"))["pbmc_review"]["dc_background"]
                     assert not background["above_background"] and result["summary"]["dc_flags"] == 0
                     assert sum(row["review_flag"] == "platelet" for row in review) == result["summary"]["platelet_flags"]
@@ -331,9 +336,15 @@ def check_uploaded_counts(store, positive_effect):
             files = path + "/artifacts/"
             metadata = json.loads(request("GET", files + "run.json"))
             assert metadata["contrast"] == contrast, metadata
+            from bioagent_skills.mcp_server import read_job_summary
+            brief = read_job_summary(store, plan["id"], "bulk-rnaseq-de", "bulk-tsv")
+            assert (brief["comparison"], brief["reference"]) == ("control", "treatment")
+            assert brief["independent_filtered"] == metadata["summary"]["independent_filtered"]
+            assert "independent_filtered" in request("GET", files + "report.html").decode()
             assert metadata["input_sha256"]["groups"] == hashlib.sha256(groups).hexdigest(), metadata
             reverse = {row["feature_id"]: row for row in csv.DictReader(request("GET", files + "differential.csv").decode().splitlines())}
             assert reverse["ENSG00000000001"]["status"] == "down", reverse["ENSG00000000001"]
+            assert float(reverse["ENSG00000000001"]["log2FoldChange_shrunk"]) < 0
             assert abs(float(reverse["ENSG00000000001"]["log2FoldChange"]) + positive_effect) < 1e-6, reverse["ENSG00000000001"]
             assert request("GET", files + "plot.png").startswith(b"\x89PNG\r\n\x1a\n")
             check_adjusted_de(store, request, counts, groups)
@@ -751,6 +762,7 @@ def check_proteomics_differential_upload(store, request):
     result = asyncio.run(call("get_job", {"job_id": child["id"]}))
     assert result["summary"]["model"] == "paired" and result["summary"]["tested"] == 4
     assert result["summary"]["min_abs_log2fc"] == .5 and result["summary"]["exclusions"]["too_few_pairs"] == 1
+    assert result["summary"]["min_detection_fraction"] == .5
     assert result["summary"]["review"]["ranking"] == "ci95_distance_from_zero"
     with ZipFile(BytesIO(request("GET", base + "/artifacts/proteomics-differential.zip"))) as archive:
         assert archive.testzip() is None and {"sample-design.csv", "figure.svg"} <= set(archive.namelist())
@@ -772,6 +784,8 @@ def check_proteomics_differential_upload(store, request):
         assert all(float(row["ci95_abs_lower_bound"]) > .5 for row in review)
         assert [int(row["review_rank"]) for row in review] == list(range(1, len(review)+1))
         assert few["review_rank"] == few["ci95_abs_lower_bound"] == ""
+        assert few["exploratory_rank"] == ""
+        assert sorted(int(r["exploratory_rank"]) for r in rows.values() if r["status"] == "tested") == [1, 2, 3, 4]
     null = json.loads(request("POST", "/api/jobs", {**payload, "min_abs_log2fc": 10}))
     wait_for_completed(store, json.loads(request("POST", f"/api/jobs/{null['id']}/submit", {})))
     with ZipFile(store.artifact(null["id"], "proteomics-differential.zip")) as archive:

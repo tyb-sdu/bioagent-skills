@@ -101,7 +101,8 @@ def prepare_plan(request: str, *, files: tuple[bytes, bytes] | None = None,
             "input_mode": "bulk-tsv" if files else "demo", "outputs": list(OUTPUTS), "contrast": contrast,
             "design": design.summary,
             "method": (f"比较 {contrast['comparison']} 相对 {contrast['reference']}。模型 {design.summary['formula']}。"
-                       f"设计矩阵秩 {design.summary['rank']}，剩余自由度 {design.summary['residual_df']}。{METHOD}"),
+                       f"设计矩阵秩 {design.summary['rank']}，剩余自由度 {design.summary['residual_df']}。{METHOD}"
+                       "在 BH 校正前按标准化平均计数独立过滤。另列 apeGLM 收缩估计，仅供描述。"),
             "input_summary": description, "limitations": ADJUSTED_LIMITS if design.covariates else LIMITS,
             "compute": "计算主机 CPU"}
 
@@ -259,7 +260,8 @@ def plot_volcano(path: Path, rows: list[dict], *, title="Bulk RNA-seq differenti
     FigureCanvasAgg(figure)
     plotted = [r for r in rows if r["status"] in ("up", "down", "not_significant")]
     use_shrunk = bool(plotted) and all(r.get("log2FoldChange_shrunk") is not None
-                                      and r["log2FoldChange"] * r["log2FoldChange_shrunk"] >= 0 for r in plotted)
+                                      and (r["status"] == "not_significant" or
+                                           r["log2FoldChange"] * r["log2FoldChange_shrunk"] > 0) for r in plotted)
     key = "log2FoldChange_shrunk" if use_shrunk else "log2FoldChange"
     if use_shrunk:
         title += " · apeGLM"
@@ -282,7 +284,7 @@ def render_report(job_dir: Path, contrast: dict, summary: dict, model: dict, *,
         estimation = (f"按标准化平均计数独立过滤 {summary['independent_filtered']} 个低信息特征"
                       "（independent_filtered），它们保留原始 p 值，未纳入 BH 校正。"
                       f"图中统一使用{display}。原始倍数变化及其标准误用于推断，收缩值仅供描述，"
-                      "无法稳定估计时收缩列留为 NA。")
+                      "无法稳定估计时收缩列留为 NA。小效应也可能被过度收缩，复核时请对照原始估计及其标准误。")
     increased, decreased = map(html.escape, directions)
     design_details = []
     if model["n_pairs"]:

@@ -106,7 +106,7 @@ def browser_job(record: dict, port: int) -> dict:
 
 def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode: str) -> dict | None:
     try:
-        limit = 32 * 1024 if workflow_id in (singlecell_cluster.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
+        limit = 32 * 1024 if workflow_id in (differential.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                                               spatial_regions.WORKFLOW_ID, atac_differential.WORKFLOW_ID) else SUMMARY_LIMIT
         with store.artifact(job_id, "run.json").open("rb") as report:
             raw = report.read(limit + 1)
@@ -140,12 +140,28 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                 summary["independent_filtered"] = record["summary"]["independent_filtered"]
             if any(type(value) is not int or not 0 <= value <= differential.MAX_DE_FEATURES for value in summary.values()):
                 return None
-            if (summary["samples"] != 8 or summary["total_features"] != 96
+            if (not 6 <= summary["samples"] <= differential.MAX_DE_SAMPLES
+                    or summary["total_features"] < differential.MIN_TEST_FEATURES
                     or summary["up"] + summary["down"] > summary["tested"]
                     or (summary["tested"] + summary["filtered"] + summary["unavailable"]
                         + summary.get("independent_filtered", 0)) != summary["total_features"]):
                 return None
-            return {"compute_host": host, "comparison": "treatment", "reference": "control", "fdr_threshold": differential.ALPHA, **summary}
+            if input_mode == "demo":
+                if summary["samples"] != 8 or summary["total_features"] != 96:
+                    return None
+                comparison, reference = "treatment", "control"
+            elif input_mode == "bulk-tsv":
+                contrast = record["contrast"]
+                comparison, reference = contrast["comparison"], contrast["reference"]
+                sizes = (contrast["n_comparison"], contrast["n_reference"])
+                if (not all(differential.GROUP_LABEL.fullmatch(x) for x in (comparison, reference))
+                        or comparison == reference or not all(type(n) is int and n >= 3 for n in sizes)
+                        or sum(sizes) != summary["samples"]):
+                    return None
+            else:
+                return None
+            return {"compute_host": host, "comparison": comparison, "reference": reference,
+                    "fdr_threshold": differential.ALPHA, **summary}
         if workflow_id == plots.WORKFLOW_ID:
             chart = record["plot"]["chart"]
             theme = record["plot"]["theme"]
@@ -1380,7 +1396,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             result["samples"] = record["batch_samples"]
         workflow, mode = record["plan"]["id"], record["plan"]["input_mode"]
         if record["status"] == "completed" and (mode == "demo" or workflow in (
-                pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
+                differential.WORKFLOW_ID, pathways.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, pseudobulk.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
                 spatial_regions.WORKFLOW_ID, proteomics_differential.WORKFLOW_ID, vcf_overview.WORKFLOW_ID,
                 peak_annotation.WORKFLOW_ID, metabolomics_differential.WORKFLOW_ID, microbiome.WORKFLOW_ID,
                 multiomics.WORKFLOW_ID, survival.WORKFLOW_ID, interval_overlap.WORKFLOW_ID, gwas.WORKFLOW_ID, cnv.WORKFLOW_ID,

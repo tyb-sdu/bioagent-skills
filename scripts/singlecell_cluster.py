@@ -391,7 +391,8 @@ def _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, c
                "dc_mapped_genes": len(review["dc_genes"]), "platelet_mapped_genes": len(review["platelet_genes"])}
     settings = {"dc_genes": review["dc_genes"], "platelet_genes": review["platelet_genes"], "dc_background": review["background"],
                 "min_dc_support": pbmc_review.MIN_DC_SUPPORT, "min_platelet_fraction": pbmc_review.MIN_PLATELET_FRACTION,
-                "min_rescue_dc_support": pbmc_review.MIN_RESCUE_DC_SUPPORT,
+                "min_rescue_dc_support": pbmc_review.MIN_DC_SUPPORT,
+                "direct_dc_markers": 2,
                 "min_rescue_platelet_fraction": pbmc_review.MIN_RESCUE_PLATELET_FRACTION,
                 "min_dc_positive_neighbors": 2, "min_markers_available": 2, "changes_cluster_labels": False}
     figure = Figure(figsize=(8.4, 3.95), layout="constrained")
@@ -451,7 +452,7 @@ def _report(directory, record, clusters, type_ids, decisions):
                  "平均 log1p 表达。灰色列为基因缺失或符号不唯一。图中最多显示最大的 16 群，完整记录见 pbmc-markers.csv。</p>"
                  f'<img alt="PBMC 各群标记表达及检出比例" src="data:image/png;base64,{dots}">'
                  f'<h2>稀有标记复核</h2><p>树突状细胞相关信号见 {marker_text("dc")}。血小板相关信号见 {marker_text("platelet")}。'
-                 f'保守标记冲突 {counts["conflicting_flags"]} 个，扩展模块冲突 {counts["rescue_conflicts"]} 个，均单列为冲突，未计入下图两类着色点。</p>'
+                 f'下图仅显示保守复核信号，排除保守标记冲突的 {counts["conflicting_flags"]} 个细胞。</p>'
                  f'<p>{baseline}</p><img alt="保留原始嵌入坐标的两类标记复核图" src="data:image/png;base64,{overlay}">'
                  '<p>树突状细胞复核要求自身检出至少一个标记，且至少两个阳性近邻合计占邻边权重的 25% 或以上。'
                  '血小板复核要求同一细胞检出至少两个标记，合计占原始计数至少 2%。'
@@ -461,7 +462,7 @@ def _report(directory, record, clusters, type_ids, decisions):
                  f'血小板候选 {counts["platelet_rescue_candidates"]} 个，另有 {counts["rescue_conflicts"]} 个冲突。'
                  '扩展复核与上图的保守复核有重叠，计数不可相加。'
                  '树突状细胞候选需同一细胞检出至少两个标记，或在整批通过背景复核后，'
-                 '自身检出一个标记且至少两个阳性近邻合计占邻边权重的 10% 或以上。'
+                 '自身检出一个标记且至少两个阳性近邻合计占邻边权重的 25% 或以上。'
                  '血小板候选需至少两个标记合计占原始计数的 1% 或以上。'
                  '原群标签不变。逐细胞依据见 rare-cell-rescue.csv，high 表示同时通过保守复核，不能解读为概率。</p>')
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
