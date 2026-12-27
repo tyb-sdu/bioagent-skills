@@ -14,7 +14,7 @@ from scripts import docking_benchmark as panel
 def run_case(folder, case):
     folder.mkdir()
     crystal, ideal, center, _ = panel._inputs(folder, case)
-    ligand = panel._relaxed_ligand(ideal)
+    ligand, _ = panel._relaxed_ligand(ideal)
     receptor = panel.engine._receptor_pdbqt(folder)
     predicted, scores = panel.engine._dock(folder, ligand, receptor, center, lambda *_: None, "")
     rows = []

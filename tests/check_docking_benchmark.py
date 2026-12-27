@@ -115,6 +115,7 @@ def check_archive(output):
         assert summary["cases"] == 4 and summary["pose_limit"] == 9 and summary["threshold_angstrom"] == 2
         assert record["settings"]["exhaustiveness"] == 16 and record["settings"]["seed"] == 20261222
         assert record["settings"]["ligand_preparation"] == "CCD ideal; 3MXF/JQ1 ETKDGv3 + MMFF94s"
+        assert "explicit hydrogens" in report and "MMFF94s" in report
         assert [item["case_id"] for item in record["cases"]] == CASES
         table = list(csv.DictReader(StringIO(bundle.read("benchmark.csv").decode())))
         assert len(table) == 4
@@ -129,9 +130,24 @@ def check_archive(output):
             for name in ("complex.pdb", "receptor.pdb", "prepared.pdbqt", "ligand.pdbqt", "docked-poses.pdbqt", "contacts.tsv"):
                 assert bundle.read(base + name)
             ref = next(Chem.ForwardSDMolSupplier(BytesIO(bundle.read(base + "crystal-ligand.sdf"))))
+            meta = record["references"][key]["starting_ligand"]
+            start_bytes = bundle.read(base + "starting-ligand.sdf")
+            assert meta["sha256"] == sha256(start_bytes).hexdigest()
+            start = next(Chem.ForwardSDMolSupplier(BytesIO(start_bytes), removeHs=False))
+            ideal = next(Chem.ForwardSDMolSupplier(BytesIO(bundle.read(base + "ideal-ligand.sdf"))))
+            assert Chem.MolToSmiles(Chem.RemoveHs(start)) == Chem.MolToSmiles(ideal) == Chem.MolToSmiles(ref)
+            if key == "3MXF_JQ1":
+                assert meta["method"] == "ETKDGv3 + MMFF94s" and meta["explicit_h"] is True
+                assert meta["formal_charge"] == Chem.GetFormalCharge(start) == 1
+                assert start.GetNumAtoms() == 57 and meta["seed"] == 20261222
+                assert 1 <= meta["converged"] <= meta["embedded"] <= meta["requested"] == 32
+            else:
+                assert meta["method"] == "CCD ideal" and direct_distance(Chem.RemoveHs(start), ideal) < .0002
             poses = list(Chem.ForwardSDMolSupplier(BytesIO(bundle.read(base + "poses.sdf"))))
             checks = list(csv.DictReader(StringIO(bundle.read(base + "pose-checks.csv").decode())))
             rows = list(csv.DictReader(StringIO(bundle.read(base + "poses.csv").decode())))
+            scores = [float(row["vina_score_kcal_mol"]) for row in rows]
+            assert scores == sorted(scores), (key, scores)
             assert 1 <= case["poses"] == len(poses) == len(checks) == len(rows) <= 9
             distances, valid, joint, errors = [], [], [], []
             for rank, (mol, row, flags) in enumerate(zip(poses, rows, checks, strict=True), start=1):
@@ -172,7 +188,7 @@ def compare_baseline(record, output):
     changes = []
     for previous, case in zip(old, record["cases"], strict=True):
         assert previous["case_id"] == case["case_id"]
-        row = {"case_id": case["case_id"], "prior_hit": previous["top1_success"],
+        row = {"case_id": case["case_id"], "prior_hit": previous["top1_success"] == "True",
                "current_hit": case["top1_success"]}
         for field in ("top_rmsd_angstrom", "best_rmsd_angstrom"):
             row["prior_" + field] = float(previous[field])
@@ -186,7 +202,7 @@ def compare_baseline(record, output):
     for row in changes:
         assert row["current_hit"], row
         if row["case_id"] != "3MXF_JQ1":
-            assert row["prior_hit"] == "True"
+            assert row["prior_hit"]
             for field in ("top_rmsd_angstrom", "best_rmsd_angstrom"):
                 assert row["current_" + field] <= row["prior_" + field] + .0002, row
     return changes

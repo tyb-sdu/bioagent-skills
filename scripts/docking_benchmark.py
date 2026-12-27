@@ -31,11 +31,12 @@ TITLE = "公开蛋白-小分子多结构重对接基准"
 DEFAULT_REQUEST = "运行四个公开蛋白-小分子共晶的重对接基准"
 ARCHIVE, TABLE = "docking-benchmark.zip", "benchmark.csv"
 OUTPUTS = ("report.html", "plot.png", TABLE, ARCHIVE, "run.json")
-METHOD = "用独立的 CCD 理想构象在已知刚性口袋重对接。3MXF/JQ1 先用确定性的 ETKDGv3/MMFF94s 配体优化获得低能起始构象。分别统计首位和全部候选的共晶 RMSD 与 PoseBusters 检查结果。"
+METHOD = "已知刚性口袋重对接。3MXF/JQ1 保留 CCD 电荷，用显式氢、ETKDGv3 和 MMFF94s 选择低能起始构象。其余三例使用原始 CCD 理想构象。按 Vina 排序后核对共晶 RMSD 与 PoseBusters 检查结果。"
 LIMITS = "四个共晶各计一次。最佳构象需借助已知答案选出。结果只反映已知姿势复现，不能用于亲和力或新配体命中率估计。"
 ENGINE = "Meeko / AutoDock Vina / RDKit / PoseBusters"
 DATA = Path(__file__).resolve().with_name("docking_data")
 POSE_LIMIT, RMSD_THRESHOLD = engine.POSE_LIMIT, engine.RMSD_THRESHOLD
+START_SEED, START_COUNT, MMFF_STEPS = 20261222, 32, 1000
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Case:
     label: str
     heavy_atoms: int
     omit_lys: int | None = None
+    sample_ring: bool = False
 
     @property
     def case_id(self):
@@ -55,7 +57,7 @@ class Case:
 # All ligand instances and receptors use author chain A. See REMARK 470 for the two omissions.
 CASES = (
     Case("2XHT", "C0Y", 1224, "Human Hsp90α", 19, 224),
-    Case("3MXF", "JQ1", 1, "Human BRD4", 31, 141),
+    Case("3MXF", "JQ1", 1, "Human BRD4", 31, 141, sample_ring=True),
     Case("1M17", "AQ4", 999, "Human EGFR", 29),
     Case("1IEP", "STI", 201, "Mouse c-Abl", 37),
 )
@@ -66,28 +68,47 @@ class DockingBenchmarkError(ValueError):
 
 
 def _relaxed_ligand(mol):
-    """Return a deterministic low-energy ETKDGv3/MMFF94s starting conformer.
-
-    The crystal reference remains untouched. This is a ligand-preparation step,
-    not a retrospective fit to the protein or to the crystal pose.
-    """
+    """Select a starting geometry with ligand-only energy, before docking."""
     from rdkit import Chem
     from rdkit.Chem import AllChem
 
-    heavy = Chem.RemoveHs(mol)
+    # Keep explicit H throughout embedding AND minimization. Never pass a
+    # crystal pose, bound coordinates or receptor contacts to the generator.
+    ensemble = Chem.AddHs(mol)
+    ensemble.RemoveAllConformers()
+    if not AllChem.MMFFHasAllMoleculeParams(ensemble):
+        raise DockingBenchmarkError("MMFF94s 缺少配体参数。")
     params = AllChem.ETKDGv3()
-    params.randomSeed = engine.SEED
+    params.randomSeed = START_SEED
     params.numThreads = 1
-    ids = list(AllChem.EmbedMultipleConfs(heavy, numConfs=32, params=params))
-    results = AllChem.MMFFOptimizeMoleculeConfs(heavy, numThreads=1, maxIters=1000,
+    ids = list(AllChem.EmbedMultipleConfs(ensemble, numConfs=START_COUNT, params=params))
+    if not ids:
+        raise DockingBenchmarkError("ETKDGv3 未能生成配体起始构象。")
+    results = AllChem.MMFFOptimizeMoleculeConfs(ensemble, numThreads=1, maxIters=MMFF_STEPS,
                                                 mmffVariant="MMFF94s")
     choices = [(energy, cid) for cid, (code, energy) in zip(ids, results, strict=True)
                if code == 0 and isfinite(energy)]
     if not choices:
         raise DockingBenchmarkError("配体没有得到有效的 ETKDGv3/MMFF94s 起始构象。")
-    _, cid = min(choices)
-    selected = Chem.Mol(heavy, confId=cid)
-    return Chem.AddHs(selected, addCoords=True)
+    energy, cid = min(choices)
+    selected = Chem.Mol(ensemble, confId=cid)
+    return selected, {"method": "ETKDGv3 + MMFF94s", "seed": START_SEED, "explicit_h": True,
+                      "requested": START_COUNT, "embedded": len(ids), "converged": len(choices),
+                      "max_iterations": MMFF_STEPS, "selected_id": cid, "energy_kcal_mol": energy}
+
+
+def _starting_ligand(directory, case, ideal):
+    from rdkit import Chem
+
+    start, info = _relaxed_ligand(ideal) if case.sample_ring else (ideal, {"method": "CCD ideal"})
+    if (start.GetNumConformers() != 1 or not start.GetConformer().Is3D()
+            or Chem.MolToSmiles(Chem.RemoveHs(start)) != Chem.MolToSmiles(Chem.RemoveHs(ideal))):
+        raise DockingBenchmarkError(f"{case.pdb} 起始配体连接、电荷、立体化学或三维构象与预期不符。")
+    path = directory / "starting-ligand.sdf"
+    with Chem.SDWriter(str(path)) as writer:
+        writer.write(start)
+    info.update(formal_charge=Chem.GetFormalCharge(start), sha256=sha256(path.read_bytes()).hexdigest())
+    return start, info
 
 
 def describe_workflows():
@@ -154,11 +175,6 @@ def _inputs(directory, case):
         if match is None:
             raise DockingBenchmarkError(f"{case.pdb} 共晶 SDF 坐标与 PDB 实例不符。")
         remaining.remove(match)
-    # RCSB's JQ1 ideal file is a charged, strained crystal-component depiction.
-    # Use a deterministic ligand-only low-energy start for this case. The
-    # crystal reference and RMSD frame remain the deposited coordinates.
-    if case.pdb == "3MXF":
-        ideal = _relaxed_ligand(ideal)
     contacts = engine._contacts(ligand, [engine._atom(line) for line in receptor])
     if not contacts:
         raise DockingBenchmarkError(f"{case.pdb} 没有找到登记口袋中的蛋白接触。")
@@ -206,8 +222,9 @@ def _run_case(directory, case):
     from rdkit.Chem import rdMolAlign
 
     crystal, ideal, center, sources = _inputs(directory, case)
+    start, preparation = _starting_ligand(directory, case, ideal)
     receptor = engine._receptor_pdbqt(directory)
-    docked, scores = engine._dock(directory, ideal, receptor, center, lambda *_: None, "")
+    docked, scores = engine._dock(directory, start, receptor, center, lambda *_: None, "")
     rows = []
     with Chem.SDWriter(str(directory / "poses.sdf")) as writer:
         for rank, (score, conf) in enumerate(zip(scores, docked.GetConformers(), strict=True), start=1):
@@ -230,7 +247,7 @@ def _run_case(directory, case):
               "valid_pose_count": sum(r["valid"] for r in rows),
               "top1_success": first["success"], "best_pose_success": any(r["success"] for r in rows)}
     write_record(directory, {"case": result, "sources": sources, "box_center_angstrom": center,
-                             "omitted_incomplete_lys": case.omit_lys, "poses": rows})
+                             "omitted_incomplete_lys": case.omit_lys, "starting_ligand": preparation, "poses": rows})
 
 
 def _execute(directory, index, progress):
@@ -358,13 +375,19 @@ known crystal answer and measures sampling, not the ability to select a pose.</p
 Each case folder contains pose-level metrics, chemical and geometric checks, and the predicted SDF.</small></p>
 <h2>Protocol and scope</h2>
 <p>Author chain A, major alternative A where present, protein atoms only. Incomplete Lys224 in 2XHT and Lys141 in
-3MXF were omitted. Each CCD ideal ligand was docked into its rigid holo receptor using a {engine.BOX_WIDTH:g} Å cube
-centred on the deposited ligand heavy-atom centroid. For 3MXF/JQ1 only, the CCD starting conformer was replaced by a deterministic ETKDGv3 conformer minimized with MMFF94s. Vina used one CPU thread, seed {engine.SEED},
+3MXF were omitted. The search cube ({engine.BOX_WIDTH:g} Å per side) was centred on the crystal ligand's
+heavy-atom centroid in the rigid receptor.</p>
+<p>2XHT, 1M17 and 1IEP used CCD ideal coordinates. After a missed pose in 3MXF, we revised the JQ1
+starting geometry. We kept the CCD charge (+1) and explicit hydrogens, generated up to {START_COUNT} conformers
+with ETKDGv3 (seed {START_SEED}) and selected the lowest-energy converged MMFF94s conformer before docking.
+This case informed protocol development. The archive includes the starting ligand for each complex.</p>
+<p>Vina used one CPU thread, seed {engine.SEED},
 exhaustiveness {engine.EXHAUSTIVENESS} and up to {POSE_LIMIT} poses. RDKit CalcRMS accounts for symmetry
 without fitting the ligand. PoseBusters checked the exported poses against the prepared receptor and reference ligand.</p>
 <p>These four selected complexes form a small reproducibility panel. The results cannot estimate affinity,
 screening accuracy, blind docking or performance on other complexes.</p>
 <p><a href="https://doi.org/10.1002/jcc.21334">AutoDock Vina</a> ·
+<a href="https://doi.org/10.1021/acs.jcim.0c00025">ETKDG</a> ·
 <a href="https://doi.org/10.1039/D3SC04185A">PoseBusters</a> ·
 <a href="https://www.rcsb.org/pages/policies">RCSB PDB data</a></p></html>""", encoding="utf-8")
 
@@ -384,7 +407,7 @@ def run_analysis(directory, mode, progress):
     write_record(directory, {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(),
                              "summary": summary, "cases": records,
                              "references": {d["case"]["case_id"]: {key: d[key] for key in
-                                            ("sources", "box_center_angstrom", "omitted_incomplete_lys")}
+                                            ("sources", "box_center_angstrom", "omitted_incomplete_lys", "starting_ligand")}
                                             for d in details},
                              "settings": {"seed": engine.SEED, "exhaustiveness": engine.EXHAUSTIVENESS, "cpu": 1,
                                           "box_width_angstrom": engine.BOX_WIDTH, "pose_limit": POSE_LIMIT,

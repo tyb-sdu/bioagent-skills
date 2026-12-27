@@ -13,7 +13,18 @@ from rdkit.Chem import rdMolAlign
 
 
 def controls(folder, case):
-    ref, _, _, _ = panel._inputs(folder, case)
+    ref, ideal, _, _ = panel._inputs(folder, case)
+    start, info = panel._starting_ligand(folder, case, ideal)
+    if case.pdb == "3MXF":
+        assert info["method"] == "ETKDGv3 + MMFF94s"
+        assert Chem.MolToInchiKey(start) == "DNVXATUJJDPFDM-KRWDZBQOSA-O"
+        # A graph with no input coordinates must yield the same ligand-only start.
+        graph = Chem.Mol(ideal)
+        graph.RemoveAllConformers()
+        repeat, repeat_info = panel._starting_ligand(folder, case, graph)
+        assert info == repeat_info and rdMolAlign.CalcRMS(Chem.RemoveHs(start), Chem.RemoveHs(repeat)) < 1e-6
+    else:
+        assert info["method"] == "CCD ideal" and start is ideal
     reversed_ref = Chem.RenumberAtoms(ref, list(reversed(range(ref.GetNumAtoms()))))
     shifted = Chem.Mol(ref)
     for i, (x, y, z) in enumerate(ref.GetConformer().GetPositions()):
