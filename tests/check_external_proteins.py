@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 import numpy as np
-from scipy.stats import ttest_ind, false_discovery_control
+from scipy.stats import t, ttest_ind, false_discovery_control
 
 from bioagent_skills.public_source import download
 from bioagent_skills import intensity_statistics, proteomics_differential
@@ -42,8 +42,20 @@ def limma_reference(log, ups):
     assert np.allclose(effect, log[:, 3:].mean(axis=1) - log[:, :3].mean(axis=1), rtol=0, atol=1e-10)
     assert np.allclose(q, false_discovery_control(p, method="bh"), rtol=1e-10, atol=1e-14)
     called = q <= .05
+    tp = np.array([float(r["treat_p"]) for r in rows])
+    tq = np.array([float(r["treat_q"]) for r in rows])
+    assert np.allclose(tq, false_discovery_control(tp), rtol=1e-10, atol=1e-14)
+    assert np.all(tp >= p - 1e-12)
+    test = ttest_ind(log[:, 3:], log[:, :3], axis=1, equal_var=False)
+    se = np.sqrt(log[:, 3:].var(axis=1, ddof=1)/3 + log[:, :3].var(axis=1, ddof=1)/3)
+    raw = np.minimum(1., 2*t.sf((np.abs(effect)-np.log2(1.5))/se, test.df))
+    def bounded_metrics(qvals):
+        hits = qvals <= .05
+        return dict(**binary(int(sum(hits & ups)), int(sum(hits & ~ups)), int(sum(ups)), len(log)),
+                    lower=int(sum(hits & ups & (effect < 0))), min_abs_log2fc=float(np.log2(1.5)))
     order = np.argsort(p, kind="stable")
     return {"versions": versions, "raw_log2_sha256": digest,
+            "treat": bounded_metrics(tq), "welch_margin": bounded_metrics(false_discovery_control(raw)),
             "bh": {"ups_higher": int(np.sum(called & ups & (effect > 0))),
                    "ups_lower": int(np.sum(called & ups & (effect < 0))),
                    "non_ups": int(np.sum(called & ~ups))},
@@ -124,6 +136,8 @@ def main():
     assert outcomes["CPTAC"]["reported"]["by_confidence_bound"]["top5_ups"] >= 3
     for source in ("CPTAC", "Staes_08_vs_02", "Staes_04_vs_02", "Staes_08_vs_04"):
         item = outcomes[source]
+        for method in ("treat", "welch_margin"):
+            report(source + "-" + method, **item["limma_trend_robust"][method])
         for method, case in (("reported", source), ("limma_trend_robust", source + "-limma")):
             fit = item[method]
             data = fit["bh"]
