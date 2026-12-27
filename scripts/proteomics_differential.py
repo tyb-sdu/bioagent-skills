@@ -35,7 +35,9 @@ MIN_REPLICATES, ALPHA = intensity_statistics.MIN_REPLICATES, intensity_statistic
 # existing rule, while preventing sparse proteins from entering larger studies.
 MIN_DETECTION_FRACTION = 0.5
 SUMMARY_FIELDS = ("samples", "proteins", "tested", "insufficient_observations", "zero_variance", "up", "down")
-METHODS = {"welch": "Welch 双侧 t 检验", "paired": "配对双侧 t 检验"}
+MODERATED_ALPHA = .025
+METHODS = {"welch": "Welch 双侧 t 检验", "paired": "配对双侧 t 检验",
+           "limma_independent": "limma 独立样本模型", "limma_paired": "limma 配对固定效应模型"}
 LIMITATIONS = ("请提供已质控、尺度一致且适合样本间比较的蛋白强度。缺失值保留，分析基于观测强度。"
                "丰度相关缺失可能造成偏倚。当前模型只支持两组独立或一对一配对设计。")
 SOURCES = {
@@ -117,8 +119,18 @@ def _margin(value):
     return float(value)
 
 
+def _configure(contrast, demo, margin, limma_treat, primary):
+    contrast["min_abs_log2fc"] = _margin(margin)
+    protein_treat.validate(limma_treat, contrast, demo, primary=primary)
+    if limma_treat:
+        contrast["limma_treat"] = True
+    if primary:
+        contrast["moderated_primary"] = True
+        contrast["model"] = "limma_paired" if contrast["pairs"] else "limma_independent"
+
+
 def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=None, reference=None,
-                 min_abs_log2fc=0.0, limma_treat=False):
+                 min_abs_log2fc=0.0, limma_treat=False, moderated_primary=False):
     demo = matrix is None
     if demo:
         if any(value is not None for value in (groups, scale, comparison, reference)):
@@ -130,16 +142,18 @@ def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=No
         raise ExpressionError("请选择线性强度或已取 log₂ 的强度。")
     samples = proteomics._header(proteomics._table(matrix, proteomics.MAX_TABLE_BYTES))
     contrast, _, _ = _design(samples, groups, comparison, reference)
-    contrast["min_abs_log2fc"] = _margin(min_abs_log2fc)
-    protein_treat.validate(limma_treat, contrast, demo)
-    if limma_treat:
-        contrast["limma_treat"] = True
-    return {"id": WORKFLOW_ID, "title": TITLE, "engine": "SciPy + limma TREAT" if limma_treat else "SciPy", "request": request,
+    _configure(contrast, demo, min_abs_log2fc, limma_treat, moderated_primary)
+    engine = "limma" if moderated_primary else "SciPy + limma TREAT" if limma_treat else "SciPy"
+    eligibility = ("仅检验完整观测且方差可估的蛋白，至少 100 个。须有 R、limma 与 statmod。"
+                   "采用稳健经验贝叶斯方差估计和丰度趋势，零门槛用 eBayes，正门槛用 TREAT。"
+                   "每个蛋白只检验一次，Holm 严格门槛 2.5%。独立样本假设组间残差方差相近。"
+                   if moderated_primary else f"每组至少保留 {MIN_DETECTION_FRACTION:.0%} 的观测。")
+    return {"id": WORKFLOW_ID, "title": TITLE, "engine": engine, "request": request,
             "input_mode": "demo" if demo else "abundance-tsv", "outputs": list(OUTPUTS), "scale": scale, "contrast": contrast,
             "input_summary": f"{'内置教学数据' if demo else '蛋白丰度与分组 TSV'} · {len(samples)} 个样本",
             "method": (f"{comparison} 相对 {reference}。{proteomics.SCALE[scale]}。"
                        f"{METHODS[contrast['model']]}，逐蛋白报告有效观测数、log₂ 倍数变化与 95% 置信区间，"
-                       f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。每组至少保留 {MIN_DETECTION_FRACTION:.0%} 的观测，"
+                       f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。{eligibility}"
                        "仅在实际检验的蛋白中做 BH 校正。"
                        "通过筛查的候选按 95% 区间距零的距离排序。另对本次比较的全部检验一起做 Holm 严格复核。" +
                        (" 同时在至少 100 个无缺失的受检蛋白上分别复核 Welch 和 limma TREAT，独立校正，不合并结果。"
@@ -177,23 +191,23 @@ def rank_candidates(tested):
     return selected
 
 
-def _strict_review(directory, tested, model, eligible=(), sensitivity=()):
+def _strict_review(directory, tested, model, eligible=(), sensitivity=(), *, alpha=ALPHA):
     """Calibrate all requested tests in one family before any filtering by BH or rank."""
     primary, secondary = protein_multiplicity.holm([r["p_value"] for r in tested], sensitivity)
     hits = []
     for row, adjusted in zip(tested, primary, strict=True):
         row["p_holm"] = float(adjusted)
-        row["holm_direction"] = row["direction"] if adjusted <= ALPHA else "none"
-        if adjusted <= ALPHA:
+        row["holm_direction"] = row["direction"] if adjusted <= alpha else "none"
+        if adjusted <= alpha:
             hits.append((model, row["protein_id"], row["log2_fold_change"], row["p_value"], adjusted))
     n_primary = len(hits)
     for row, raw, adjusted in zip(eligible, sensitivity, secondary, strict=True):
-        if adjusted <= ALPHA:
+        if adjusted <= alpha:
             hits.append(("limma_treat", row["protein_id"], row["log2_fold_change"], raw, adjusted))
     hits.sort(key=lambda r: (r[0], r[4], r[3], r[1]))
     proteomics._csv(directory / "protein-holm.csv",
                     ("method", "protein_id", "log2_fold_change", "p_value", "p_holm"), hits)
-    return {"alpha": ALPHA, "tests": len(primary) + len(secondary), "primary_hits": n_primary,
+    return {"alpha": alpha, "tests": len(primary) + len(secondary), "primary_hits": n_primary,
             "treat_hits": len(hits) - n_primary, "scope": "all primary and requested TREAT tests in this contrast"}, secondary
 
 
@@ -225,7 +239,8 @@ def _coverage_figure(directory, rows, contrast):
     values = [reasons[key] for key in ("", *EXCLUSIONS)]
     bars.barh(range(len(values)), values, color=[BLUE, "#8796a8", ORANGE, "#007761", "#8796a8", "#8796a8", "#bb6d2a", "#8796a8"], height=.65)
     bars.set_yticks(range(len(values)), ["Tested", "Neither group", "Comparison only", "Reference only",
-                                         "Too few samples", "Too few pairs", "Low detection", "Zero SE"])
+                                         "Too few samples", "Too few pairs",
+                                         "Incomplete" if contrast.get("moderated_primary") else "Low detection", "Zero SE"])
     bars.invert_yaxis()
     bars.set(title="Testing eligibility", xlabel="Proteins", xlim=(0, max(values) * 1.25))
     bars.xaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
@@ -238,7 +253,11 @@ def _report(directory, record):
     summary, contrast = record["summary"], record["contrast"]
     chart = base64.b64encode((directory / "plot.png").read_bytes()).decode("ascii")
     coverage = base64.b64encode((directory / "coverage.png").read_bytes()).decode("ascii")
-    reasons = "，".join(f"{label} {record['exclusions'][key]} 个" for key, label in EXCLUSIONS.items()
+    exclusions = EXCLUSIONS.copy()
+    primary = contrast.get("moderated_primary")
+    if primary:
+        exclusions["low_detection_fraction"] = "未达到完整观测要求"
+    reasons = "，".join(f"{label} {record['exclusions'][key]} 个" for key, label in exclusions.items()
                        if record["exclusions"][key]) or "所有蛋白均可检验"
     warning = ("<p>至少一组仅 3 个样本。小样本下的方差估计可能不稳定。先核对技术重复、样本批次和强度分布，"
                "结合效应区间和独立样本复核候选。技术重复不能代替独立生物学样本。</p>"
@@ -262,7 +281,15 @@ def _report(directory, record):
                        '若缺失与丰度相关，完整观测子集仍可能有选择偏倚。详见压缩包内的 protein-treat.csv。</p>')
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in record["citations"].items())
     observation = ("配对设计中，组均值、变化量和检验均使用该蛋白两侧都有观测的配对。"
-                   if contrast["model"] == "paired" else "独立设计按蛋白使用每组的有效观测。")
+                   if contrast["pairs"] else "独立设计按蛋白使用每组的有效观测。")
+    inference = "以预先指定的幅度为边界，按双侧 t 置信区间反演计算 p 值。"
+    required = "独立设计每组至少有 3 个且不少于半数的有效观测。配对设计至少有 3 个且不少于半数的完整配对。"
+    if primary:
+        inference = (f'主检验采用 limma {record["moderation"]["test"]}。稳健经验贝叶斯估计按平均丰度调整方差，'
+                     '逐蛋白区间采用调整后的标准误及自由度。每个蛋白只检验一次。')
+        required = ("仅检验各样本均有观测的蛋白，未填补缺失值。完整观测筛选可能偏向丰度较高的蛋白。"
+                    "配对设计控制配对编号。独立设计假设两组残差方差相近。请在分析前选定方法，避免事后挑选结果。")
+    duplicate = "同一蛋白可以出现两次，不能把两列命中数相加作为蛋白总数。" if check else ""
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>{TITLE}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{{font:16px/1.65 system-ui;margin:30px auto;max-width:860px;padding:0 16px;color:#192e3a}}
@@ -270,7 +297,7 @@ img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 <h1>{TITLE}</h1><p>{escape(contrast["comparison"])}（{contrast["n_comparison"]} 个样本）相对
 {escape(contrast["reference"])}（{contrast["n_reference"]} 个样本）。{METHODS[contrast["model"]]}。</p>
 <p>{summary["proteins"]} 个蛋白中检验了 {summary["tested"]} 个（{summary["tested"]/summary["proteins"]:.1%}）。
-检验的零假设为 |log₂ FC| ≤ {margin:g}。以预先指定的幅度为边界，按双侧 t 置信区间反演计算 p 值。
+检验的零假设为 |log₂ FC| ≤ {margin:g}。{inference}
 BH 校正 P ≤ {ALPHA:g}，丰度较高 {summary["up"]} 个，丰度较低 {summary["down"]} 个。
 观测数不足 {summary["insufficient_observations"]} 个，检验标准误为零 {summary["zero_variance"]} 个。</p>
 {warning}<img alt="横轴为 log₂ 倍数变化、纵轴为负 log₁₀ 校正 p 值的火山图" src="data:image/png;base64,{chart}">
@@ -281,14 +308,14 @@ BH 校正 P ≤ {ALPHA:g}，丰度较高 {summary["up"]} 个，丰度较低 {sum
 {record["review"]["intervals_crossing_zero"]} 个受检蛋白的区间包含零。探索排名不改变显著性或方向判定。</p>
 <h2>Holm 严格复核</h2>
 <p>共校正 {strict["tests"]} 项检验。主分析通过 {strict["primary_hits"]} 个{extra}。{scope}
-在检验模型和 P 值有效的前提下，Holm 法将本次比较中出现至少一次假阳性的概率控制在 {ALPHA:.0%} 以内。
+Holm 校正 P ≤ {strict["alpha"]:g}。在模型和 P 值有效的前提下，本次比较出现至少一次假阳性的名义上限为 {strict["alpha"]:.1%}。
 这一标准可能增加漏检，无法消除批次偏差或缺失偏倚。不同任务不合并校正。</p>
-<p>压缩包中 protein-holm.csv 按方法列出通过的检验。同一蛋白可以出现两次，不能把两列命中数相加作为蛋白总数。
+<p>压缩包中 protein-holm.csv 按方法列出通过的检验。{duplicate}
 全表中的 p_holm 为严格校正值。原 BH 筛查和排名保留。</p>
 {sensitivity}<h2>检出覆盖和排除原因</h2><p>{reasons}。仅一组检出时不推断变化方向。图中左侧按两组检出样本数统计蛋白，右侧按互斥原因统计。</p>
 <img alt="两组检出样本数和蛋白检验资格" src="data:image/png;base64,{coverage}">
 <p>{proteomics.SCALE[record["scale"]]}。{observation}
-独立设计每组至少有 3 个且不少于半数的有效观测。配对设计至少有 3 个且不少于半数的完整配对。CSV 保留所有蛋白及检验状态。
+{required}CSV 保留所有蛋白及检验状态。
 95% 置信区间为逐蛋白的区间。图上将极小的校正 p 值截到 10⁻³⁰⁰。</p>
 <p>{LIMITATIONS}</p><h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
 
@@ -305,20 +332,22 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
     samples, proteins, values = proteomics._read(raw, scale)
     margin = _margin(contrast.get("min_abs_log2fc", 0.0))
     limma_treat = contrast.get("limma_treat", False)
+    primary = contrast.get("moderated_primary", False)
     contrast, (a, b), metadata = _design(samples, groups, contrast["comparison"], contrast["reference"])
-    contrast["min_abs_log2fc"] = margin
-    protein_treat.validate(limma_treat, contrast, mode == "demo")
-    if limma_treat:
-        contrast["limma_treat"] = True
-    paired = contrast["model"] == "paired"
+    _configure(contrast, mode == "demo", margin, limma_treat, primary)
+    paired = bool(contrast["pairs"])
+    detection = 1.0 if primary else MIN_DETECTION_FRACTION
     progress(30, "正在按蛋白比较两组的观测丰度。")
     rows = [{"protein_id": protein, **intensity_statistics.compare_log2(
                 cmp, ref, paired=paired, min_abs_log2fc=margin,
-                min_detection_fraction=MIN_DETECTION_FRACTION)}
+                min_detection_fraction=detection, estimate_only=primary)}
             for protein, cmp, ref in zip(proteins, values[:, a], values[:, b])]
     for row in rows:
         _diagnose(row, contrast)
     reasons = Counter(row["exclusion_reason"] for row in rows)
+    if primary:
+        progress(50, "正在拟合完整观测蛋白的 limma 主模型。")
+        versions = protein_treat.primary_fit(rows, values, a, b, margin, paired)
     tested = intensity_statistics.adjust_p_values(rows)
     candidates = rank_candidates(tested)
     statuses = Counter(row["status"] for row in rows)
@@ -330,13 +359,16 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
         eligible, raw_treat, q_treat, versions = protein_treat.complete_fit(rows, values, a, b, margin)
     else:
         eligible, raw_treat = (), ()
-    strict, adjusted = _strict_review(directory, tested, contrast["model"], eligible, raw_treat)
+    strict, adjusted = _strict_review(directory, tested, contrast["model"], eligible, raw_treat,
+                                       alpha=MODERATED_ALPHA if primary else ALPHA)
     progress(75, "正在绘制火山图并写入差异丰度结果。")
     for filename, data in ((OUTPUTS[2], rows), ("protein-review.csv", candidates)):
         proteomics._csv(directory / filename, FIELDS, ([row.get(key) for key in FIELDS] for row in data))
     proteomics._csv(directory / "sample-design.csv", ("sample_id", "group", "pair_id"),
                     ((sample, item["group"], item.get("pair_id")) for sample, item in zip(samples, metadata)))
     title = f"Protein abundance · |log₂ FC| > {margin:g}" if margin else "Protein differential abundance"
+    if primary:
+        title = f"limma TREAT · |log₂ FC| > {margin:g}" if margin else "limma · moderated t"
     intensity_statistics.save_volcano(tested, directory / "plot.png", directory / "figure.svg",
                                      title=title, empty_message="No proteins met the testing criteria",
                                      review_ids=[row["protein_id"] for row in candidates[:8]])
@@ -349,11 +381,19 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
                          "intervals_crossing_zero": sum(r["ci95_abs_lower_bound"] == 0 for r in tested),
                          "ties": "raw p, then protein ID", "selection_adjusted": False},
               "test": "Two-sided t interval inversion for |log2 FC| above the prespecified margin, no variance moderation",
-              "min_detection_fraction": MIN_DETECTION_FRACTION,
+              "min_detection_fraction": detection,
               "fdr_threshold": ALPHA, "zero_is_missing": scale == "linear", "imputation": False,
               "source_sha256": {"protein": sha256(raw).hexdigest(), "groups": sha256(groups).hexdigest()},
               "source_job_id": parent, "versions": {name: version(name) for name in ("numpy", "scipy", "matplotlib")},
               "citations": SOURCES}
+    if primary:
+        method = "TREAT" if margin else "eBayes"
+        record["moderation"] = {"test": method, "trend": True, "robust": True, "complete_cases": True,
+                                "design": "~pair + group" if paired else "~group"}
+        record["test"] = f"limma {method}, complete proteins, robust trend, single prespecified primary model"
+        record["versions"].update(versions)
+        record["citations"] = {**SOURCES, "limma · Bioconductor": "https://bioconductor.org/packages/limma/",
+                               "Kammers et al. · proteomics": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4373093/"}
     if limma_treat:
         record["limma_treat"] = protein_treat.export(directory, eligible, raw_treat, q_treat, versions, adjusted, margin)
         record["citations"] = {**SOURCES, "limma · Bioconductor": "https://bioconductor.org/packages/limma/"}

@@ -37,6 +37,28 @@ stopifnot(identical(rownames(y)[priority], review$protein_id))
 design <- model.matrix(~group, data.frame(group = rep(0:1, each = 3)))
 fit <- eBayes(lmFit(y, design), trend = TRUE, robust = TRUE)
 stopifnot(max(abs(fc - fit$coefficients[, 2])) < 1e-8)
+# Read the browser download. Cross-check moderated statistics and per-protein intervals.
+check_fit <- function(tab, fit, column) {
+    tab <- tab[tab$status == "tested", ]
+    est <- fit$coefficients[, column]
+    pv <- fit$p.value[, column]
+    half <- qt(.975, fit$df.total) * sqrt(fit$s2.post) * fit$stdev.unscaled[, column]
+    stopifnot(nrow(tab) == length(est),
+              max(abs(tab$p_value - pv)) < 1e-8,
+              max(abs(tab$p_holm - p.adjust(pv, "holm"))) < 1e-8,
+              max(abs(tab$fdr_bh - p.adjust(pv, "BH"))) < 1e-8,
+              max(abs(tab$ci95_lower - (est-half))) < 1e-8,
+              max(abs(tab$ci95_upper - (est+half))) < 1e-8)
+}
+primary <- file.path(out, "moderated", "proteomics-differential.zip")
+check_fit(read.csv(unz(primary, "protein-differential.csv")),
+          treat(lmFit(y, design), lfc=log2(1.5), trend=TRUE, robust=TRUE), 2)
+paired <- as.matrix(read.delim(file.path(out, "paired-ordered.tsv"), header=FALSE))
+donor <- factor(rep(1:8, 2))
+condition <- rep(c(-.5, .5), each=8)
+check_fit(read.csv(file.path(out, "paired-results.csv")),
+          eBayes(lmFit(paired, model.matrix(~0 + donor + condition)), trend=TRUE, robust=TRUE), "condition")
+cat("Verified independent TREAT and shuffled paired eBayes against R including both CI endpoints\n")
 score <- function(method, pval) {
     selected <- p.adjust(pval, "BH") <= .05
     ranked <- order(pval, rownames(y))

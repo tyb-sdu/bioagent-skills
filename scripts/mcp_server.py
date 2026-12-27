@@ -225,6 +225,16 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                         return None
                     extra["review"] = {"count": count, "ranking": "ci95_distance_from_zero",
                                        "file_in_zip": "protein-review.csv"}
+                primary = record["contrast"].get("moderated_primary") is True
+                if primary != model.startswith("limma_"):
+                    return None
+                if primary:
+                    method = "TREAT" if extra["min_abs_log2fc"] else "eBayes"
+                    if (record["moderation"]["test"] != method or extra["min_detection_fraction"] != 1
+                            or counts["tested"] < 100 or "holm" not in record
+                            or bool(record["contrast"]["pairs"]) != (model == "limma_paired")):
+                        return None
+                    extra.update(moderated_primary=True, primary_test=method)
                 if record["contrast"].get("limma_treat") is True:
                     check = {k: record["limma_treat"][k] for k in ("tested", "both", "welch_only", "treat_only")}
                     if (model != "welch" or extra.get("min_abs_log2fc", 0) <= 0
@@ -236,13 +246,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                 if "holm" in record:
                     strict = {k: record["holm"][k] for k in ("tests", "primary_hits", "treat_hits")}
                     sensitivity = extra.get("limma_treat", {})
-                    if (record["holm"]["alpha"] != proteomics_differential.ALPHA
+                    alpha = proteomics_differential.MODERATED_ALPHA if primary else proteomics_differential.ALPHA
+                    if (record["holm"]["alpha"] != alpha
                             or not all(type(n) is int and n >= 0 for n in strict.values())
                             or strict["tests"] != counts["tested"] + sensitivity.get("tested", 0)
                             or strict["primary_hits"] > counts["up"] + counts["down"]
                             or strict["treat_hits"] > sensitivity.get("both", 0) + sensitivity.get("treat_only", 0)):
                         return None
-                    extra["holm"] = {**strict, "alpha": proteomics_differential.ALPHA, "file_in_zip": "protein-holm.csv"}
+                    extra["holm"] = {**strict, "alpha": alpha, "file_in_zip": "protein-holm.csv"}
                 return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts, **extra}
         if workflow_id == vcf_overview.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in vcf_overview.SUMMARY_FIELDS}
@@ -807,8 +818,11 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     @server.tool(annotations=planning)
     def prepare_proteomics_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
                                         comparison: str | None = None, reference: str | None = None,
-                                        min_abs_log2fc: float = 0.0, limma_treat: bool = False) -> dict[str, Any]:
-        """Prepare a paired demo or reuse protein QC with sample_id/group TSV and optional pair_id. Prespecify |log2 FC| margin (0–10). Read protein-holm.csv for strict calls across all tests in a job. Keep BH screening separate. Optional limma_treat requires independent uploads, positive margin, 100 testable complete proteins and R/limma/statmod. Approve real plans in the browser."""
+                                        min_abs_log2fc: float = 0.0, limma_treat: bool = False,
+                                        moderated_primary: bool = False) -> dict[str, Any]:
+        """Prepare demo or reuse protein QC with sample_id/group TSV and optional pair_id. Prespecify |log2 FC| margin (0–10). For independent or paired uploads, moderated_primary uses limma eBayes at zero or TREAT above zero, strict Holm 0.025. Alternative limma_treat adds sensitivity only for independent positive-margin uploads. Both options need 100 complete testable proteins and R/limma/statmod. Use protein-holm.csv for strict calls, BH for screening. Approve real plans on the web."""
+        if moderated_primary and (source_job_id is None or limma_treat):
+            raise ToolError("limma 主分析需要已有蛋白组质控任务，且不能叠加 TREAT 复核。")
         if limma_treat and (source_job_id is None or min_abs_log2fc <= 0):
             raise ToolError("TREAT 复核需要上传的独立样本和大于 0 的变化阈值。")
         if not 0 <= min_abs_log2fc <= 10:
@@ -827,7 +841,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             job = store.create(proteomics_differential.TITLE, workflow_id=proteomics_differential.WORKFLOW_ID,
                                groups=groups_tsv.encode("utf-8"), comparison=comparison, reference=reference,
                                protein_qc_parent=source_job_id, protein_min_abs_log2fc=min_abs_log2fc,
-                               protein_limma_treat=limma_treat)
+                               protein_limma_treat=limma_treat, protein_moderated_primary=moderated_primary)
             return browser_job(job, port)
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error

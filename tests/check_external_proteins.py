@@ -47,6 +47,11 @@ def limma_reference(log, ups):
     assert np.allclose(tq, false_discovery_control(tp), rtol=1e-10, atol=1e-14)
     assert np.all(tp >= p - 1e-12)
     observed_p, observed_q, env = protein_treat.fit(log, 3, np.log2(1.5))
+    primary_p, primary_q, primary_versions, low, high = protein_treat.fit(log, 3, np.log2(1.5), primary=True)
+    assert primary_versions == env and np.allclose(primary_p, tp) and np.allclose(primary_q, tq)
+    assert np.all((low < effect) & (effect < high))
+    zero_p, zero_q, *_ = protein_treat.fit(log, 3, 0, primary=True)
+    assert np.allclose(zero_p, p, rtol=1e-10, atol=1e-14) and np.allclose(zero_q, q, rtol=1e-10, atol=1e-14)
     assert env == versions
     assert np.allclose(observed_p, tp, rtol=1e-10, atol=1e-14)
     assert np.allclose(observed_q, tq, rtol=1e-10, atol=1e-14)
@@ -59,15 +64,16 @@ def limma_reference(log, ups):
     for actual, column in ((wh, "welch_holm"), (th, "treat_holm")):
         assert np.allclose(actual, [float(r[column]) for r in rows], rtol=1e-9, atol=1e-12)
     assert np.all(th + 1e-12 >= tq) and np.all(wh + 1e-12 >= false_discovery_control(raw))
-    def bounded_metrics(qvals):
-        hits = qvals <= .05
+    def bounded_metrics(qvals, alpha=.05):
+        hits = qvals <= alpha
         return dict(**binary(int(sum(hits & ups)), int(sum(hits & ~ups)), int(sum(ups)), len(log)),
                     lower=int(sum(hits & ups & (effect < 0))), min_abs_log2fc=float(np.log2(1.5)))
     order = np.argsort(p, kind="stable")
     return {"versions": versions, "raw_log2_sha256": digest,
             "treat": bounded_metrics(tq), "welch_margin": bounded_metrics(false_discovery_control(raw)),
             "treat_holm": bounded_metrics(th), "welch_margin_holm": bounded_metrics(wh),
-            "primary_holm": bounded_metrics(chosen),
+            "primary_holm": bounded_metrics(chosen, proteomics_differential.MODERATED_ALPHA),
+            "standard_holm": bounded_metrics(protein_multiplicity.holm(raw)[0]),
             "bh": {"ups_higher": int(np.sum(called & ups & (effect > 0))),
                    "ups_lower": int(np.sum(called & ups & (effect < 0))),
                    "non_ups": int(np.sum(called & ~ups))},
@@ -209,7 +215,7 @@ def main():
     assert outcomes["CPTAC"]["reported"]["by_confidence_bound"]["top5_ups"] >= 3
     for source in ("CPTAC", "Staes_08_vs_02", "Staes_04_vs_02", "Staes_08_vs_04", "CPTAC_E_vs_D"):
         item = outcomes[source]
-        for method in ("treat", "welch_margin", "treat_holm", "welch_margin_holm", "primary_holm"):
+        for method in ("treat", "welch_margin", "treat_holm", "welch_margin_holm", "primary_holm", "standard_holm"):
             report(source + "-" + method, **item["limma_trend_robust"][method])
         stats = item["reported"]["holm"]
         report(source + "-welch_zero_holm", **binary(stats["ups_higher"] + stats["ups_lower"],

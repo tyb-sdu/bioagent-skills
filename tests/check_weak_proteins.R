@@ -1,7 +1,8 @@
 # Public CI only. A data-independent comparison of two prespecified primary tests.
 stopifnot(Sys.getenv("GITHUB_ACTIONS") == "true")
 suppressPackageStartupMessages(library(limma))
-set.seed(74201)
+seed <- 74839L # Fresh stream after the 74201 pilot. Fixed before validation.
+set.seed(seed)
 n <- 8L
 m <- 200L
 reps <- 1000L
@@ -36,13 +37,13 @@ one <- function(design, active, lfc = 0) {
     fit <- lmFit(y, designs[[design]])
     model <- if (lfc > 0) treat(fit, lfc=lfc, robust=TRUE, trend=TRUE) else eBayes(fit, robust=TRUE, trend=TRUE)
     stopifnot(max(abs(model$coefficients[, "group"]-fc)) < 1e-9)
-    score <- function(p) {
-        passed <- p.adjust(p, method="holm") <= .05
+    score <- function(p, alpha) {
+        passed <- p.adjust(p, method="holm") <= alpha
         c(any_false=any(passed & !positive), false=sum(passed & !positive),
           true=sum(passed & positive & sign(fc)==sign(effect)),
           wrong_sign=sum(passed & positive & sign(fc)!=sign(effect)))
     }
-    rbind(standard=score(raw), moderated=score(model$p.value[, "group"]))
+    rbind(standard=score(raw, .05), moderated=score(model$p.value[, "group"], .025))
 }
 
 check <- function(design, active, lfc=0) {
@@ -51,10 +52,11 @@ check <- function(design, active, lfc=0) {
         hits <- rowSums(x[method,,])
         ci <- binom.test(hits["any_false"], reps)$conf.int
         data.frame(design=design, method=method, samples_per_group=n, families=reps, proteins=m, active=active,
-                   margin=lfc, effect=.40, seed=74201, any_false=unname(hits["any_false"]),
+                   margin=lfc, effect=.40, seed=seed, any_false=unname(hits["any_false"]),
                    rate=unname(hits["any_false"])/reps, lower=ci[1], upper=ci[2],
                    correct=unname(hits["true"]), wrong_sign=unname(hits["wrong_sign"]),
-                   recall=if(active > 0) unname(hits["true"])/(active*reps) else NA)
+                   recall=if(active > 0) unname(hits["true"])/(active*reps) else NA,
+                   alpha=if(method == "standard") .05 else .025, false_calls=unname(hits["false"]))
     }))
     print(out, row.names=FALSE)
     out
@@ -66,3 +68,8 @@ path <- file.path(Sys.getenv("RUNNER_TEMP"), "weak-proteins.csv")
 write.csv(result, path, row.names=FALSE)
 cat("WEAK_PROTEIN_ROWS\n")
 write.csv(result, stdout(), row.names=FALSE)
+# A regression check for this fixed benchmark, not a general bound on future data.
+new <- subset(result, method == "moderated")
+old <- subset(result, method == "standard")
+stopifnot(all(new$rate <= .05), all(new$wrong_sign == 0L),
+          all(new$recall[new$active > 0] > old$recall[old$active > 0]))

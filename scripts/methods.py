@@ -50,7 +50,7 @@ METHODS = {
     "human-spatial-expression": Method("exploratory", "单切片内的点位", "Moran’s I 按切片筛查。全切片与指定基因的置换复核分别做 BH 校正。两者使用同一批点位。"),
     "human-spatial-region-comparison": Method("exploratory", "同一供体内的区域配对", "供体映射缺失或有效配对不足时仅汇总。组织组成差异可能解释表达变化。"),
     "human-pathway-enrichment": Method("exploratory", "受检基因和预定义基因集", "ORA 需完整受检背景，预排序 GSEA 需有方向的完整排序。富集本身不能证明通路激活。"),
-    "human-proteomics-differential": Method("exploratory", "独立样本或完整配对", "先检查缺失机制与批次。BH 供筛查，另对本次全部检验作 Holm 复核。TREAT 与主分析不得按较小 P 值拼接。"),
+    "human-proteomics-differential": Method("exploratory", "独立样本或完整配对", "先检查缺失机制与批次，预先选定主检验。BH 供筛查，严格结果见 protein-holm.csv。limma 主分析仅用完整蛋白，Holm 门槛 2.5%。不得按较小 P 值拼接。"),
     "metabolomics-peak-differential": Method("exploratory", "独立生物学样本", "仅支持两组非配对比较，需先核实漂移、缺失与批次。差异峰不能直接命名为已鉴定代谢物。"),
     "microbiome-community-overview": Method("exploratory", "独立样本", "仅可交换的样本适用全局置换。组内离散度差异也会影响结果，不能据此指认差异物种。"),
     "transcriptome-proteome-overview": Method("exploratory", "两组学中匹配的同一样本", "秩相关按共有观测计算。固定阈值筛选不能证明显著性、调控方向或机制。"),

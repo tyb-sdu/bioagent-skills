@@ -17,7 +17,7 @@ FIELDS = ("status", "n_comparison_observed", "n_reference_observed", "n_complete
 
 
 def compare_log2(comparison, reference, *, paired=False, min_abs_log2fc=0.0,
-                 min_detection_fraction=0.0):
+                 min_detection_fraction=0.0, estimate_only=False):
     import numpy as np
     from scipy.stats import t
 
@@ -51,6 +51,8 @@ def compare_log2(comparison, reference, *, paired=False, min_abs_log2fc=0.0,
     row["log2_fold_change"] = effect
     if not se:
         return {**row, "status": "zero_variance"}
+    if estimate_only:
+        return {**row, "status": "tested"}
     half_width = float(t.ppf(.975, df)) * se
     # Invert the two-sided t interval. Reject only if it clears the entire
     # interval null [-margin, margin] on either side (Welch df are approximate).

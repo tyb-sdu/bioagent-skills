@@ -14,7 +14,8 @@ def verify_delivery(store, output, source, tool, args, archive_name, link, stem,
         planned = asyncio.run(call_stdio(store, server.server_port, tool, {"source_job_id": source, **args}))
         assert planned["status"] == "pending" and planned["plan"]["source_job_id"] == source
         if upload:
-            assert planned["plan"]["contrast"]["limma_treat"] is True
+            option = "moderated_primary" if args.get("moderated_primary") else "limma_treat"
+            assert planned["plan"]["contrast"][option] is True
         with sync_playwright() as driver:
             browser = driver.chromium.launch(channel="chrome")
             page = browser.new_page(http_credentials=credentials)
@@ -30,7 +31,7 @@ def verify_delivery(store, output, source, tool, args, archive_name, link, stem,
                 for field in ("comparison", "reference"):
                     page.locator("#protein-" + field).fill(args[field])
                 page.locator("#protein-margin").fill(str(args["min_abs_log2fc"]))
-                page.locator("#protein-treat").select_option("on")
+                page.locator("#protein-treat").select_option("primary" if args.get("moderated_primary") else "on")
                 with page.expect_response(lambda r: r.url.endswith("/api/jobs") and r.request.method == "POST") as pending:
                     page.locator("#preview").click()
                 preview = pending.value.json()
@@ -57,10 +58,16 @@ def verify_delivery(store, output, source, tool, args, archive_name, link, stem,
                 name = stem + ext
                 data = figures.read(name)
                 if ext != ".pdf":
-                    assert archive.read(name) == data
+                    assert archive.read("figure.svg" if name == "plot.svg" else name) == data
                 (output / name).write_bytes(data)
             if upload:
-                assert finished["summary"]["limma_treat"]["tested"] == record["limma_treat"]["tested"]
+                if args.get("moderated_primary"):
+                    assert finished["summary"]["primary_test"] == record["moderation"]["test"] == "TREAT"
+                    assert finished["summary"]["holm"]["alpha"] == record["holm"]["alpha"] == .025
+                    assert "limma_treat" not in record and "protein-treat.csv" not in archive.namelist()
+                    assert finished["summary"]["tested"] == record["holm"]["tests"]
+                else:
+                    assert finished["summary"]["limma_treat"]["tested"] == record["limma_treat"]["tested"]
                 assert "protein-holm.csv" in archive.namelist()
                 assert finished["summary"]["holm"]["tests"] == record["holm"]["tests"]
             else:

@@ -550,6 +550,11 @@ class Handler(BaseHTTPRequestHandler):
                             if type(payload["limma_treat"]) is not bool:
                                 raise RequestError(400, "请选择是否增加 limma TREAT 复核。")
                             job_args["protein_limma_treat"] = payload["limma_treat"]
+                        if "moderated_primary" in payload:
+                            required.add("moderated_primary")
+                            if type(payload["moderated_primary"]) is not bool:
+                                raise RequestError(400, "请选择是否使用 limma 主分析。")
+                            job_args["protein_moderated_primary"] = payload["moderated_primary"]
                         if set(payload) != required:
                             raise RequestError(400, "请上传蛋白丰度和分组 TSV，选择强度尺度并填写比较组和参考组。")
                         job_args.update(comparison=payload["comparison"], reference=payload["reference"])

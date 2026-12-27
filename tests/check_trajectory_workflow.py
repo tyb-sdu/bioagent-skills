@@ -727,6 +727,11 @@ def check_proteomics_differential_upload(store, request):
         request("POST", "/api/jobs", {**payload, **options}, expected=(400,))
     opt_in = json.loads(request("POST", "/api/jobs", {**payload, "limma_treat": True, "min_abs_log2fc": .5}))
     assert opt_in["plan"]["contrast"]["limma_treat"] is True
+    for options in ({"moderated_primary": "yes"},
+                    {"moderated_primary": True, "limma_treat": True, "min_abs_log2fc": .5}):
+        request("POST", "/api/jobs", {**payload, **options}, expected=(400,))
+    primary = json.loads(request("POST", "/api/jobs", {**payload, "moderated_primary": True}))
+    assert primary["plan"]["contrast"]["model"] == "limma_independent"
     request("POST", "/api/jobs", {**payload, "groups": encode(b"sample_id\tgroup\nA1\tcontrol\n")}, expected=(400,))
     bad_pairs = workflow.DEMO_GROUPS.replace(b"B2\ttreatment\tD2", b"B2\ttreatment\tD1")
     request("POST", "/api/jobs", {**payload, "groups": encode(bad_pairs)}, expected=(400,))
@@ -763,6 +768,11 @@ def check_proteomics_differential_upload(store, request):
     optional = asyncio.run(call("prepare_proteomics_differential", {**args, "groups_tsv": groups,
                                "limma_treat": True, "min_abs_log2fc": .5}))
     assert optional["plan"]["contrast"]["limma_treat"] and optional["status"] == "pending"
+    asyncio.run(call("prepare_proteomics_differential", {"moderated_primary": True}, error=True))
+    asyncio.run(call("prepare_proteomics_differential", {**args, "moderated_primary": True,
+                                                          "limma_treat": True, "min_abs_log2fc": .5}, error=True))
+    primary = asyncio.run(call("prepare_proteomics_differential", {**args, "moderated_primary": True}))
+    assert primary["plan"]["contrast"]["model"] == "limma_paired" and primary["status"] == "pending"
     child = asyncio.run(call("prepare_proteomics_differential", {**args, "min_abs_log2fc": .5}))
     assert child["status"] == "pending" and child["plan"]["source_job_id"] == qc["id"]
     assert child["plan"]["scale"] == "log2" and child["plan"]["contrast"]["pairs"] == 4

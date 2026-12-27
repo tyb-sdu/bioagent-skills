@@ -1,4 +1,4 @@
-"""Optional complete-case limma TREAT sensitivity analysis for independent samples."""
+"""Complete-case limma primary model or independent-sample TREAT sensitivity analysis."""
 import csv
 from pathlib import Path
 import shutil
@@ -20,29 +20,32 @@ FILES = ("protein-treat.csv", "protein-treat.png", "protein-treat.svg")
 ALPHA = intensity_statistics.ALPHA
 
 
-def validate(enabled, contrast, demo):
-    if not isinstance(enabled, bool):
-        raise ExpressionError("请明确选择是否增加 limma TREAT 复核。")
+def validate(enabled, contrast, demo, *, primary=False):
+    if type(enabled) is not bool or type(primary) is not bool:
+        raise ExpressionError("请明确选择蛋白组分析方法。")
+    if primary and (demo or enabled):
+        raise ExpressionError("limma 主分析仅用于上传数据，不能与 TREAT 补充复核同时选择。")
     if enabled and (demo or contrast["model"] != "welch" or contrast["min_abs_log2fc"] <= 0):
         raise ExpressionError("limma TREAT 仅用于上传的两组独立样本，须预先指定大于零的 log₂ 变化阈值。")
 
 
-def fit(matrix, nref, margin):
+def fit(matrix, nref, margin, *, paired=False, primary=False):
     """Return p, q and version information. Reference samples occupy the first nref columns."""
     import numpy as np
     from scipy.stats import false_discovery_control
 
     if len(matrix) < MIN_ROWS:
-        raise ExpressionError(f"可检验且无缺失的蛋白少于 {MIN_ROWS} 个，无法执行本工具的 limma TREAT 复核。")
+        raise ExpressionError(f"可检验且无缺失的蛋白少于 {MIN_ROWS} 个，无法执行本工具的 limma 分析。")
     executable = shutil.which("Rscript")
     if executable is None:
-        raise ExpressionError("计算主机缺少 Rscript。请安装 R、limma 与 statmod 后重试，或关闭 TREAT 复核。")
+        raise ExpressionError("计算主机缺少 Rscript。请安装 R、limma 与 statmod 后重试。")
     try:
         with tempfile.TemporaryDirectory() as folder:
             src, dst = Path(folder)/"values.tsv", Path(folder)/"fit.csv"
             np.savetxt(src, matrix, delimiter="\t", fmt="%.17g")
             result = subprocess.run([executable, "--vanilla", str(Path(__file__).with_suffix(".R")),
-                                     str(src), str(dst), str(nref), str(float(margin))],
+                                     str(src), str(dst), str(nref), str(float(margin)),
+                                     "paired" if paired else "independent"],
                                     capture_output=True, text=True, encoding="utf-8", errors="replace",
                                     timeout=120, check=True)
             versions = dict(zip(("R", "limma", "statmod"), result.stdout.strip().split("\t"), strict=True))
@@ -56,11 +59,27 @@ def fit(matrix, nref, margin):
                 or not all(np.all((v >= 0) & (v <= 1)) for v in (p, q))
                 or not np.allclose(q, false_discovery_control(p), rtol=1e-10, atol=1e-14)):
             raise ValueError("contrast or BH mismatch")
+        if primary:
+            low, high = (np.asarray([float(r[k]) for r in rows]) for k in ("low", "high"))
+            if (not np.all(np.isfinite([low, high])) or not np.all((low <= effect) & (effect <= high))
+                    or not np.allclose((low + high)/2, difference, rtol=1e-10, atol=1e-10)):
+                raise ValueError("invalid moderated intervals")
+            return p, q, versions, low, high
     except subprocess.TimeoutExpired as error:
-        raise ExpressionError("limma TREAT 超过 120 秒，当前任务未完成。") from error
+        raise ExpressionError("limma 超过 120 秒，当前任务未完成。") from error
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, csv.Error) as error:
-        raise ExpressionError("limma TREAT 拟合或结果校验失败。请核对输入及计算主机的 limma、statmod 安装。") from error
+        raise ExpressionError("limma 拟合或结果校验失败。请核对输入及计算主机的 limma、statmod 安装。") from error
     return p, q, versions
+
+
+def primary_fit(rows, values, comparison, reference, margin, paired):
+    """Both column groups are in identical pair_id order for paired data."""
+    indices = [i for i, row in enumerate(rows) if row["status"] == "tested"]
+    p, _, versions, low, high = fit(values[indices][:, reference + comparison], len(reference), margin,
+                                    paired=paired, primary=True)
+    for i, raw, lo, hi in zip(indices, p, low, high, strict=True):
+        rows[i].update(p_value=float(raw), ci95_lower=float(lo), ci95_upper=float(hi))
+    return versions
 
 
 def complete_fit(rows, values, comparison, reference, margin):

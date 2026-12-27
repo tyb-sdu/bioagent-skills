@@ -358,13 +358,14 @@
               <input class="workflow" id="protein-margin" type="number" min="0" max="10" step="any" value="0">
             </label>
             <p class="help">在看结果前确定阈值。0 表示检验有无变化，1 表示检验变化是否超过两倍或降至一半以下。除 BH 筛查外，结果包中的 protein-holm.csv 单列严格复核通过的检验。启用 TREAT 时，Holm 校正会同时计入两种方法，可能漏掉较弱的信号。</p>
-            <label for="protein-treat">敏感性分析
+            <label for="protein-treat">预先选定分析方法
               <select class="workflow" id="protein-treat">
-                <option value="off">仅做主分析</option>
+                <option value="off">Welch 或配对 t 检验（默认）</option>
+                <option value="primary">limma 主分析 · 独立或配对设计</option>
                 <option value="on">增加 limma TREAT 对照图和明细表</option>
               </select>
             </label>
-            <p class="help">TREAT 仅用于两组独立样本，变化阈值须大于 0，至少有 100 个可检验的完整蛋白。计算主机须安装 R、limma 和 statmod。主分析结果不变。</p>
+            <p class="help">limma 主分析借助其他蛋白估计方差，适合关注弱变化的完整数据。阈值为 0 时用 eBayes，大于 0 时用 TREAT。Holm 严格门槛为 2.5%。独立设计要求组间残差方差相近。增加 TREAT 对照仅限独立样本且阈值大于 0，保留原 Welch 主分析。两种 limma 选项均需至少 100 个可检验的完整蛋白及 R、limma 和 statmod。</p>
           </div>
           <div class="files" id="metabolomics-files" hidden>
             <label for="peak-table">峰面积 TSV（最多 4 MiB）
@@ -1907,6 +1908,8 @@
               if (byId('protein-treat').value === 'on') {
                 if (!(data.min_abs_log2fc > 0)) throw new Error('使用 TREAT 前请指定大于 0 的最小变化阈值。');
                 data.limma_treat = true;
+              } else if (byId('protein-treat').value === 'primary') {
+                data.moderated_primary = true;
               }
               if (!Number.isFinite(data.min_abs_log2fc) || data.min_abs_log2fc < 0 || data.min_abs_log2fc > 10) {
                 throw new Error('请输入 0 至 10 的最小绝对 log₂ 倍数变化。');

@@ -34,6 +34,36 @@ def tsv(rows):
     return ("\n".join("\t".join(row) for row in rows) + "\n").encode()
 
 
+def check_paired_primary(store, output):
+    import numpy as np
+
+    rng = np.random.default_rng(91248)
+    a = rng.normal(20, 2, (160, 8))
+    b = a + rng.normal(0, .2, a.shape)
+    b[:10] += .4
+    names = [f"{side}{i}" for side in "AB" for i in range(8)]
+    ids = rng.permutation(len(names))
+    table = tsv([("protein_id", *(names[i] for i in ids)),
+                 *((f"PROT{j}", *map(str, row[ids])) for j, row in enumerate(np.column_stack((a, b)))),
+                 ("PARTIAL", "NA", *(str(i) for i in range(15)))])
+    groups = tsv([("sample_id", "group", "pair_id"), *((s, s[0], "D" + s[1]) for s in reversed(names))])
+    job = store.create("Shuffled paired samples", workflow_id=WORKFLOW_ID, table=table, groups=groups,
+                       abundance_scale="log2", comparison="B", reference="A", protein_moderated_primary=True)
+    wait_for_completed(store, store.submit(job["id"]))
+    summary = read_job_summary(store, job["id"], WORKFLOW_ID, "abundance-tsv")
+    assert summary["model"] == "limma_paired" and summary["primary_test"] == "eBayes"
+    assert summary["tested"] == summary["holm"]["tests"] == 160 and summary["min_detection_fraction"] == 1
+    with ZipFile(store.artifact(job["id"], "proteomics-differential.zip")) as archive:
+        data = archive.read("protein-differential.csv")
+        results = list(csv.DictReader(data.decode().splitlines()))
+        assert results[-1]["exclusion_reason"] == "low_detection_fraction" and not results[-1]["p_value"]
+        assert np.allclose([float(r["log2_fold_change"]) for r in results[:-1]], (b-a).mean(axis=1))
+        assert all(bool(r["holm_direction"] in ("up", "down")) == (float(r["p_holm"]) <= .025)
+                   for r in results[:-1])
+    (output / "paired-results.csv").write_bytes(data)
+    np.savetxt(output / "paired-ordered.tsv", np.column_stack((a, b)), delimiter="\t", fmt="%.17g")
+
+
 def check_results(result, log_values, spikes, margin):
     expected = {}
     for protein, row in result.items():
@@ -217,6 +247,16 @@ def main(output):
                                         path.name, "定量蛋白组差异丰度结果包", "protein-treat", upload=matrix)
             assert delivered["limma_treat"] == via_mcp["limma_treat"]
             assert delivered["holm"] == via_mcp["holm"]
+            check_paired_primary(store, output)
+            primary = verify_delivery(store, output / "moderated", qc["id"], "prepare_proteomics_differential",
+                                      {"groups_tsv": groups.decode(), "comparison": "CD", "reference": "CC",
+                                       "min_abs_log2fc": margin, "moderated_primary": True},
+                                      path.name, "定量蛋白组差异丰度结果包", "plot", upload=matrix)
+            assert primary["model"] == "limma_independent" and primary["tested"] == len(values)
+            with ZipFile(output / "moderated" / path.name) as archive:
+                calls = list(csv.DictReader(archive.read("protein-holm.csv").decode().splitlines()))
+                assert len(calls) == primary["holm"]["primary_hits"]
+                assert all(r["method"] == "limma_independent" and float(r["p_holm"]) <= .025 for r in calls)
     summary = {"source": SOURCE, "source_sha256": sha256(raw).hexdigest(), "publication": PUBLICATION,
                "reference": "6C (2.22 fmol/μL UPS1)", "comparison": "6D (6.67 fmol/μL UPS1)", "samples": SAMPLES,
                "preparation": "Published MaxLFQ columns; remove reverse and site-only hits, retain UPS1 in mixed groups.",
