@@ -1,0 +1,29 @@
+name: Stage human redocking references
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/holdout-stage.yml'
+      - 'tests/holdout/stage.py'
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check structures and split blind inputs from the answer key
+        run: |
+          python -m pip install --only-binary=:all: '.[hsp90]'
+          python tests/holdout/stage.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdout-freeze
+          path: ${{ runner.temp }}/staging
+          if-no-files-found: error

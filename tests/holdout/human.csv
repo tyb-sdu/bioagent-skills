@@ -1,0 +1,95 @@
+pdb,ccd,uniprot,chains,resolution,target
+5SB2,1K2,Q08345,A,1.6,Epithelial discoidin domain-containing receptor 1
+5SIS,JSM,Q9Y233,A,1.85,"cAMP and cAMP-inhibited cGMP 3',5'-cyclic phosphodiesterase 10A"
+6M2B,EZO,Q02127,A,1.76,"Dihydroorotate dehydrogenase (quinone), mitochondrial"
+6WTN,RXT,O60674,A,1.83,Tyrosine-protein kinase JAK2
+6YQW,82I,Q9H8M2,A,1.5,Bromodomain-containing protein 9
+6YT6,PKE,Q05397,A+B,1.537,Focal adhesion kinase 1
+6YYO,Q1K,P25774,AAA+BBB,1.5,Cathepsin S
+6Z2C,Q5E,P80188,A+B+C,1.8,Neutrophil gelatinase-associated lipocalin
+6ZC3,JOR,Q92997,A+B,1.67,"Dishevelled, dsh homolog 3 (Drosophila), isoform CRA_b"
+6ZCY,QF8,P43405,A,1.81,Tyrosine-protein kinase SYK
+7AKL,RK5,Q13627,A,2.0,Dual specificity tyrosine-phosphorylation-regulated kinase 1A
+7B94,ANP,Q02750,A+B,2.0,"Dual specificity mitogen-activated protein kinase kinase 1,Dual specificity mitogen-activated protein kinase kinase 1"
+7BJJ,TVW,O14757,A,1.8,Serine/threonine-protein kinase Chk1
+7BTT,F8R,Q9UM73,A,1.86,ALK tyrosine kinase receptor
+7CD9,FVR,Q15047,A+B,1.6,Histone-lysine N-methyltransferase SETDB1
+7DUA,HJ0,P07949,A+B,1.64,Proto-oncogene tyrosine-protein kinase receptor Ret
+7EBG,J0L,Q16654,A+B,1.95,"[Pyruvate dehydrogenase (acetyl-transferring)] kinase isozyme 4, mitochondrial"
+7F5D,EUO,Q12830,A,1.5715086186,Nucleosome-remodeling factor subunit BPTF
+7FB7,8NF,Q96T88,A+B,1.45,E3 ubiquitin-protein ligase UHRF1
+7FHA,ADX,O95340,A+B,2.0,Bifunctional 3'-phosphoadenosine 5'-phosphosulfate synthase 2
+7FRX,O88,P30613,A+B+C+D+E+F+G+H,1.847,Pyruvate kinase PKLR
+7FT9,4MB,O00560,A+B+C+D,1.77,Syntenin-1
+7JG0,GAR,P22102,A,1.984,Trifunctional purine biosynthetic protein adenosine-3
+7JXX,VP7,Q5TCY1,A,1.56,Tau-tubulin kinase 1
+7K0V,VQP,P15056,A+B+C+D,1.93,Non-specific serine/threonine protein kinase
+7KC5,BJZ,P20701,A+C,1.86,Integrin alpha-L
+7LCU,XTA,P09958,A,1.24,Furin
+7LZD,YHY,Q9BYW2,A,1.8,Histone-lysine N-methyltransferase SETD2
+7MYU,ZR7,P56817,A+B,1.94,Beta-secretase 1
+7N03,ZRP,P36639,A,1.13,"7,8-dihydro-8-oxoguanine triphosphatase"
+7N6F,0I1,Q9Y6A2,A,1.4,Cholesterol 24-hydroxylase
+7NP6,UK8,P51449,A,1.84,Nuclear receptor ROR-gamma
+7NPL,UKZ,P01009,A,1.82,Alpha-1-antitrypsin
+7NR8,UOE,P28482,A,1.627,Mitogen-activated protein kinase 1
+7NUT,GLP,Q9Y303,A+B,1.898,N-acetylglucosamine-6-phosphate deacetylase
+7NXO,UU8,P54687,A+B,1.71,"Branched-chain-amino-acid aminotransferase, cytosolic"
+7OPG,06N,P49759,A+B+C,1.93,Dual specificity protein kinase CLK1
+7P1M,4IU,O00214,A+B,1.52,Galectin-8
+7PJQ,OWH,Q96MU7,A+B,1.2,YTH domain-containing protein 1
+7PL1,SFG,Q9UBP6,A,1.85,tRNA (guanine-N(7)-)-methyltransferase
+7POM,7VZ,Q16790,A+B+C+D,1.98,Carbonic anhydrase 9
+7PRM,81I,Q99685,A,1.65,Monoglyceride lipase
+7PUV,84Z,O43570,A+B+C+D,1.4,Carbonic anhydrase 12
+7Q25,8J9,P12821,A+B,1.6,Angiotensin-converting enzyme
+7Q27,8KC,P12821,A,1.5,Angiotensin-converting enzyme
+7QGP,DJ8,O94804,A,1.9,Serine/threonine-protein kinase 10
+7QHG,T3B,P53671,A+B,1.45,LIM domain kinase 2
+7QPP,VDX,P11473,A,1.52,Vitamin D3 receptor
+7R59,I5F,Q9UGN5,A,2.0,Poly [ADP-ribose] polymerase 2
+7R7R,AWJ,Q9UM73,A,1.935,ALK tyrosine kinase receptor
+7R9N,F97,Q92918,A+B,1.5,Hematopoietic progenitor kinase
+7RH3,59O,P17931,A,1.05,Galectin-3
+7ROU,66I,P54577,A,1.7,"Tyrosine--tRNA ligase, cytoplasmic"
+7RSV,7IQ,Q8NEB9,A+B,1.78,Phosphatidylinositol 3-kinase catalytic subunit type 3
+7SIU,9ID,Q92918,A+B,1.786,Mitogen-activated protein kinase kinase kinase kinase 1
+7T1D,E7K,Q8IXJ6,A+B,1.75,NAD-dependent protein deacetylase sirtuin-2
+7THI,PGA,P07738,A+B,1.33,Bisphosphoglycerate mutase
+7TS6,KMI,P29475,A+B+C+D,1.8,"Nitric oxide synthase, brain"
+7TUO,KL9,Q96RU2,A,1.96,Ubiquitin carboxyl-terminal hydrolase 28
+7TYP,KUR,Q15562,A+B,1.6,Transcriptional enhancer factor TEF-4
+7U3J,L6U,Q8IVV7,A,1.642,Glucose-induced degradation protein 4 homolog
+7UAS,MBU,P61964,A+B,1.808,WD repeat-containing protein 5
+7UJ4,OQ4,O00255,A+B,1.96,Isoform 2 of Menin
+7UJF,R3V,P03372,A+B+C+D,1.7,Estrogen receptor
+7UQ3,O2U,Q8N371,A,1.49,Bifunctional peptidase and arginyl-hydroxylase JMJD5
+7USH,82V,P25440,A,1.27,Bromodomain-containing protein 2
+7V14,ORU,P03951,A,1.697,Coagulation factor XIa light chain
+7V3S,5I9,P08581,A,1.9,Hepatocyte growth factor receptor
+7VBU,6I4,Q15119,A,1.89,"[Pyruvate dehydrogenase (acetyl-transferring)] kinase isozyme 2, mitochondrial"
+7VWF,K55,Q03181,A+B,1.9,Peroxisome proliferator-activated receptor delta
+7WPW,F15,P05413,A,0.97,"Fatty acid-binding protein, heart"
+7XFA,D9J,P17931,A,0.98,Galectin-3
+7XI7,4RI,P00374,A,1.65,Dihydrofolate reductase
+7Z2O,IAJ,Q460N3,A+B,1.5,Protein mono-ADP-ribosyltransferase PARP15
+7Z7F,IF3,Q9Y5A9,A+B,1.95,YTH domain-containing family protein 2
+7ZHP,IQY,Q5TCY1,A,1.8,Tau-tubulin kinase 1
+7ZL5,IWE,P00915,AAA+BBB,1.479,Carbonic anhydrase 1
+7ZU2,DHT,P10275,A,1.74,Androgen receptor
+7ZZW,KKW,Q92769,A+B+C,1.73,Histone deacetylase 2
+8AAU,LH0,P53667,L,1.74,LIM domain kinase 1
+8AEM,LVF,P68400,A,1.6,Casein kinase II subunit alpha
+8AQL,PLG,P34897,A+B+C+D,1.23,"Serine hydroxymethyltransferase, mitochondrial"
+8BOM,QU6,P29317,A,1.12,Ephrin type-A receptor 2
+8BTI,RFO,Q6P988,A,1.31,Palmitoleoyl-protein carboxylesterase NOTUM
+8CNH,V6U,Q96PN6,A,2.0,Adenylate cyclase type 10
+8D19,GSH,O43813,A+B,1.52,Glutathione S-transferase LANCL1
+8DHG,T78,Q02127,A,1.85,"Dihydroorotate dehydrogenase (quinone), mitochondrial"
+8DSC,NCA,P43490,A+B,1.321,Nicotinamide phosphoribosyltransferase
+8EAB,VN2,P26718,A+B,1.44,NKG2-D type II integral membrane protein
+8EX2,Q2Q,O60674,A,1.9,Tyrosine-protein kinase JAK2
+8EXL,799,P42336,A,1.989,"Phosphatidylinositol 4,5-bisphosphate 3-kinase catalytic subunit alpha isoform"
+8F8E,XJI,Q9Y4B6,A+B,1.55,DDB1- and CUL4-associated factor 1
+8FAV,4Y5,P51449,A+B,1.85,Nuclear receptor ROR-gamma
+8FLV,ZB9,Q06187,A,1.3,Tyrosine-protein kinase BTK
