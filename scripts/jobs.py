@@ -84,7 +84,10 @@ ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.O
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
 HEARTBEAT_SECONDS = 5
-STALE_AFTER_SECONDS = 120
+# A compiled docking or alignment call can hold the Python GIL for several
+# minutes, so the in-process heartbeat thread cannot refresh SQLite during
+# that call. Keep stale recovery conservative while retaining the watchdog.
+STALE_AFTER_SECONDS = 600
 logger = logging.getLogger(__name__)
 
 
