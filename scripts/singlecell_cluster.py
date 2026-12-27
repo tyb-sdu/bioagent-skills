@@ -38,6 +38,8 @@ METHOD = "先进行质控、归一化及 PCA，再对 UMAP 使用的邻居图做
 LIMITS = "面板标签属于探索性注释。无适用标记或证据冲突时保留未定状态。群标记用于描述表达差异。"
 SOURCES = {**singlecell.SOURCES, "Leiden 方法": "https://doi.org/10.1038/s41598-019-41695-z",
            "Azimuth · PBMC marker reference": "https://azimuth.hubmapconsortium.org/references/human_pbmc/",
+           "CellTypist · marker-based annotation": "https://doi.org/10.1038/s41592-022-01436-6",
+           "sc-best-practices · cell-type annotation": "https://www.sc-best-practices.org/cellular_structure/annotation.html",
            "Seurat PBMC3k 标记": "https://satijalab.org/seurat/articles/pbmc3k_tutorial",
            "Scanpy PBMC3k 教学": "https://scanpy.scverse.org/en/latest/tutorials/basics/clustering-2017.html",
            "Allen Institute · T cell markers": "https://apps.allenimmunology.org/aifi/resources/imm-health-atlas/cell-type-descriptions/cd8-t-cells-gdt-cells-and-mait-cells/"}
@@ -360,11 +362,39 @@ def _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, c
                            ("cell_index", "sample_id", "cluster", "cluster_candidate", "review_flag",
                             "dc_detected", "dc_positive_neighbors", "dc_neighbor_weight_fraction", "dc_preliminary",
                             "platelet_detected", "platelet_count_fraction"), evidence())
+    def rare_rescue():
+        """Export a cell-level rare-lineage review without changing clusters."""
+        for i, original in enumerate(np.flatnonzero(retained)):
+            if review["conflict"][i] or review["rescue_conflict"][i]:
+                suggestion, level = "Conflict", "review"
+            elif review["dc_rescue"][i]:
+                suggestion = "Dendritic cell"
+                level = "high" if review["dc"][i] else "candidate"
+            elif review["platelet_rescue"][i]:
+                suggestion = "Platelet"
+                level = "high" if review["platelet"][i] else "candidate"
+            else:
+                suggestion, level = "", "none"
+            yield (int(original) + 1, samples[original], clusters[i], labels[clusters[i]][0],
+                   suggestion, level, int(review["dc_marker_count"][i]),
+                   float(review["dc_module_score"][i]), float(review["dc_support"][i]),
+                   int(review["platelet_marker_count"][i]), float(review["platelet_fraction"][i]))
+    singlecell.write_table(directory / "rare-cell-rescue.csv",
+                           ("cell_index", "sample_id", "cluster", "cluster_candidate",
+                            "rare_type_suggestion", "rescue_level", "dc_marker_count",
+                            "dc_module_score", "dc_neighbor_weight_fraction",
+                            "platelet_marker_count", "platelet_count_fraction"), rare_rescue())
     summary = {"dc_flags": int(review["dc"].sum()), "platelet_flags": int(review["platelet"].sum()),
                "conflicting_flags": int(review["conflict"].sum()), "dc_preliminary": review["background"]["screened"],
+               "dc_rescue_candidates": int(review["dc_rescue"].sum()),
+               "platelet_rescue_candidates": int(review["platelet_rescue"].sum()),
+               "rescue_conflicts": int(review["rescue_conflict"].sum()),
                "dc_mapped_genes": len(review["dc_genes"]), "platelet_mapped_genes": len(review["platelet_genes"])}
     settings = {"dc_genes": review["dc_genes"], "platelet_genes": review["platelet_genes"], "dc_background": review["background"],
                 "min_dc_support": pbmc_review.MIN_DC_SUPPORT, "min_platelet_fraction": pbmc_review.MIN_PLATELET_FRACTION,
+                "min_rescue_dc_support": pbmc_review.MIN_RESCUE_DC_SUPPORT,
+                "min_rescue_dc_score": pbmc_review.MIN_RESCUE_DC_SCORE,
+                "min_rescue_platelet_fraction": pbmc_review.MIN_RESCUE_PLATELET_FRACTION,
                 "min_dc_positive_neighbors": 2, "min_markers_available": 2, "changes_cluster_labels": False}
     figure = Figure(figsize=(8.4, 3.95), layout="constrained")
     FigureCanvasAgg(figure)
@@ -422,13 +452,14 @@ def _report(directory, record, clusters, type_ids, decisions):
         panel = (f"<h2>逐群标记表达</h2><p>{warning}少数细胞类型可能并入较大群。点面积表示群内检出比例，颜色表示群内"
                  "平均 log1p 表达。灰色列为基因缺失或符号不唯一。图中最多显示最大的 16 群，完整记录见 pbmc-markers.csv。</p>"
                  f'<img alt="PBMC 各群标记表达及检出比例" src="data:image/png;base64,{dots}">'
-                 f'<h2>稀有标记复核</h2><p>树突状细胞相关信号见 {marker_text("dc")}。血小板相关信号见 {marker_text("platelet")}。'
-                 f'两类同时满足的 {counts["conflicting_flags"]} 个细胞单列为冲突，未计入下图两类着色点。</p>'
+                 f'<h2>稀有标记复核</h2><p>树突状细胞相关信号见 {marker_text("dc")}，另有 {counts["dc_rescue_candidates"]} 个模块复核候选。'
+                 f'血小板相关信号见 {marker_text("platelet")}，另有 {counts["platelet_rescue_candidates"]} 个模块复核候选。'
+                 f'保守标记冲突 {counts["conflicting_flags"]} 个，扩展模块冲突 {counts["rescue_conflicts"]} 个，均单列为冲突，未计入下图两类着色点。</p>'
                  f'<p>{baseline}</p><img alt="保留原始嵌入坐标的两类标记复核图" src="data:image/png;base64,{overlay}">'
                  '<p>树突状细胞复核要求自身检出至少一个标记，且至少两个阳性近邻合计占邻边权重的 25% 或以上。'
                  '血小板复核要求同一细胞检出至少两个标记，合计占原始计数至少 2%。'
                  '项目阈值仅用于筛查，不能排除环境 RNA、双细胞或血小板黏附，也不能区分巨核细胞与血小板。'
-                 '原标签不变，逐细胞依据见 pbmc-review.csv。</p>')
+                 '原群标签不变。扩展的逐细胞模块候选见 rare-cell-rescue.csv，保守复核见 pbmc-review.csv。</p>')
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
     note = {"too_few_cells": "质控保留细胞不足 12 个。", "too_few_variable_genes": "有效变化的非线粒体基因不足。",
             "nonfinite_embedding": "UMAP 坐标不可用。", "computed": ""}[record["embedding"]["status"]]
@@ -528,4 +559,6 @@ def run_analysis(directory, mode, progress, *, settings):
         for name in (*OUTPUTS[:-1], "figure.svg", "cell-qc.csv", "sample-qc.csv", "cluster-summary.csv",
                      "annotation-evidence.csv", "annotation-panel.csv", "annotation-decisions.csv", "cluster-samples.csv"):
             archive.write(directory / name, name)
+        if panel is PBMC and summaries:
+            archive.write(directory / "rare-cell-rescue.csv", "rare-cell-rescue.csv")
     return list(OUTPUTS)

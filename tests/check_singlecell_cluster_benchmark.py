@@ -91,19 +91,30 @@ def compare_annotations(output, root, archive, barcodes, summary):
     review = {int(r["cell_index"]): r for r in csv.DictReader(archive.read("pbmc-review.csv").decode().splitlines())}
     assert len(review) == summary["retained"]
     assert "pbmc-review.svg" in archive.namelist()
+    rescue = list(csv.DictReader(archive.read("rare-cell-rescue.csv").decode().splitlines()))
+    assert len(rescue) == summary["retained"]
+    assert {"Dendritic cell", "Platelet", "Conflict"} >= {row["rare_type_suggestion"] for row in rescue
+                                                               if row["rare_type_suggestion"]}
+    assert int(summary["dc_rescue_candidates"]) >= summary["dc_flags"]
+    assert int(summary["platelet_rescue_candidates"]) >= summary["platelet_flags"]
+    rescue_by_cell = {int(row["cell_index"]): row for row in rescue}
+    assert set(rescue_by_cell) == set(review)
     counts = Counter(r["review_flag"] for r in review.values())
     assert (counts["dc"], counts["platelet"], counts["conflict"]) == (
         summary["dc_flags"], summary["platelet_flags"], summary["conflicting_flags"])
     signal_table = Counter()
+    rescue_table = Counter()
     for cell in cells:
         barcode = barcodes[int(cell["cell_index"]) - 1]
         if cell["retained"] != "1" or barcode not in reference:
             continue
         ref = reference[barcode]
         signal = review[int(cell["cell_index"])]
+        rescue_signal = rescue_by_cell[int(cell["cell_index"])]
         assert signal["cluster_candidate"] == cell["cell_type_candidate"]
         assert signal["cluster"] == cell["cluster"]
         signal_table[ref, signal["review_flag"]] += 1
+        rescue_table[ref, rescue_signal["rare_type_suggestion"]] += 1
         prediction = cell["cell_type_candidate"] or "Unassigned"
         refs.append(LINEAGE[ref])
         predictions.append(cell["cell_type_candidate"])
@@ -144,6 +155,17 @@ def compare_annotations(output, root, archive, barcodes, summary):
         report("PBMC3k-" + flag, **binary(f["matched"], f["other"], f["reference_cells"], len(refs)))
     assert result["dc"]["matched"] >= 25 and result["platelet"]["matched"] >= 10
     assert all(result[k]["matched"] > result[k]["other"] for k in ("dc", "platelet"))
+    rescue_metrics = {}
+    for target, flag in (("Dendritic cell", "dc"), ("Platelet", "platelet")):
+        positives = sum(n for (label, _), n in rescue_table.items() if LINEAGE[label] == target)
+        tp = sum(n for (label, pred), n in rescue_table.items()
+                 if LINEAGE[label] == target and pred == target)
+        fp = sum(n for (label, pred), n in rescue_table.items()
+                 if LINEAGE[label] != target and pred == target)
+        rescue_metrics[flag] = binary(tp, fp, positives, len(refs))
+        report("PBMC3k-rescue-" + flag, **rescue_metrics[flag])
+        assert rescue_metrics[flag]["precision"] is not None and rescue_metrics[flag]["recall"] > 0
+    result["rescue"] = rescue_metrics
     (output / "annotation-check.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result))
 

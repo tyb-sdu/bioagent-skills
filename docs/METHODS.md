@@ -14,6 +14,12 @@
 
 计数模型要求每组至少 3 个样本或至少 3 个完整配对。这是实现下限，不能替代样本量和功效设计。分组文件无法证明生物学独立性。参考 [DESeq2 设计说明](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html)、[PyDESeq2 论文](https://doi.org/10.1093/bioinformatics/btad547)、[Squair 等的单细胞差异分析评估](https://doi.org/10.1038/s41467-021-25960-2) 和 [R survival 的组间比较定义](https://stat.ethz.ch/R-manual/R-devel/library/survival/html/survdiff.html)。
 
+### 稀有 PBMC 细胞的二次复核
+
+单细胞聚类先给出 Leiden 群级候选类型。树突状细胞和血小板/巨核细胞数量少，不能因为没有独立群就判定缺失。PBMC 面板任务另输出 `rare-cell-rescue.csv`，用多标记模块的逐细胞检出数、log1p 模块分数和邻接图支持生成 `candidate` 或 `high` 级别的复核建议。`pbmc-review.csv` 中的背景置换和保守标记仍保留，原有群标签不会被 rescue 结果静默改写。`Conflict` 表示树突状和血小板模块同时出现，需要检查双细胞、环境 RNA 或血小板黏附。
+
+该二次复核只作为稀有群的候选筛查。应在独立样本、蛋白标签或实验验证中确认细胞身份。GitHub Actions 的 PBMC3k 和 IFNB 检查分别报告树突状细胞与血小板/巨核细胞的 precision、recall 和 F1，不能把模块候选当作全数据集的细胞类型准确率。
+
 ## 怎样选择
 
 网页按用途列出项目。选定后可查看分析单位和解释限制。确认页以本次具体输入为准。MCP 的 `list_workflows(scope="primary")` 返回限定方法和可用输入。教学连接器中的 `primary_input_modes` 为空，表示不能通过该连接器提交真实研究数据。无参数时保留完整目录，方便已有客户端和明确指定的任务使用。`method_scope` 在任务层返回当次用途。历史任务展示当前适用范围，不代表已按新版本重跑。

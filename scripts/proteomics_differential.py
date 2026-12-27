@@ -28,6 +28,10 @@ DEFAULT_REQUEST = "演示配对蛋白组差异丰度分析"
 INPUT_NAME, GROUP_NAME = "protein.tsv", "protein-groups.tsv"
 OUTPUTS = ("report.html", "plot.png", "protein-differential.csv", "proteomics-differential.zip", "run.json")
 MIN_REPLICATES, ALPHA = intensity_statistics.MIN_REPLICATES, intensity_statistics.ALPHA
+# Require at least half of the biological samples in each group to be
+# observed. With the minimum three replicates this is equivalent to the
+# existing rule, while preventing sparse proteins from entering larger studies.
+MIN_DETECTION_FRACTION = 0.5
 SUMMARY_FIELDS = ("samples", "proteins", "tested", "insufficient_observations", "zero_variance", "up", "down")
 METHODS = {"welch": "Welch 双侧 t 检验", "paired": "配对双侧 t 检验"}
 LIMITATIONS = ("请提供已质控、尺度一致且适合样本间比较的蛋白强度。缺失值保留，分析基于观测强度。"
@@ -61,7 +65,7 @@ FIELDS = ("protein_id", *intensity_statistics.FIELDS, "detection_pattern", "comp
           "reference_fraction", "exclusion_reason", "min_abs_log2fc", "ci95_abs_lower_bound", "review_rank")
 EXCLUSIONS = {"neither": "两组均未检出", "comparison_only": "仅比较组检出", "reference_only": "仅参考组检出",
               "too_few_per_group": "至少一组观测不足", "too_few_pairs": "两侧观测数足够，完整配对不足",
-              "zero_variance": "标准误为零"}
+              "low_detection_fraction": "任一组检出比例低于 50%", "zero_variance": "标准误为零"}
 
 
 def describe_workflows():
@@ -127,7 +131,8 @@ def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=No
             "input_summary": f"{'内置教学数据' if demo else '蛋白丰度与分组 TSV'} · {len(samples)} 个样本",
             "method": (f"{comparison} 相对 {reference}。{proteomics.SCALE[scale]}。"
                        f"{METHODS[contrast['model']]}，逐蛋白报告有效观测数、log₂ 倍数变化与 95% 置信区间，"
-                       f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。仅在实际检验的蛋白中做 BH 校正。"
+                       f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。每组至少保留 {MIN_DETECTION_FRACTION:.0%} 的观测，"
+                       "仅在实际检验的蛋白中做 BH 校正。"
                        "通过筛查的候选按 95% 区间距零的距离排序。"),
             "limitations": LIMITATIONS, "compute": "计算主机 CPU"}
 
@@ -139,7 +144,11 @@ def _diagnose(row, contrast):
     if row["status"] == "zero_variance":
         reason = "zero_variance"
     elif row["status"] == "insufficient_observations":
-        reason = (pattern if pattern != "both" else "too_few_per_group" if min(a, b) < MIN_REPLICATES else "too_few_pairs")
+        low_fraction = (a / contrast["n_comparison"] < MIN_DETECTION_FRACTION
+                        or b / contrast["n_reference"] < MIN_DETECTION_FRACTION)
+        reason = (pattern if pattern != "both" else
+                  "too_few_per_group" if min(a, b) < MIN_REPLICATES else
+                  "low_detection_fraction" if low_fraction else "too_few_pairs")
     row.update(detection_pattern=pattern, comparison_fraction=a / contrast["n_comparison"],
                reference_fraction=b / contrast["n_reference"], exclusion_reason=reason,
                min_abs_log2fc=contrast["min_abs_log2fc"])
@@ -182,9 +191,9 @@ def _coverage_figure(directory, rows, contrast):
         figure.colorbar(heat, ax=axis, label="Proteins", shrink=.8)
     reasons = Counter(row["exclusion_reason"] for row in rows)
     values = [reasons[key] for key in ("", *EXCLUSIONS)]
-    bars.barh(range(len(values)), values, color=[BLUE, "#8796a8", ORANGE, "#007761", "#8796a8", "#8796a8", "#8796a8"], height=.65)
+    bars.barh(range(len(values)), values, color=[BLUE, "#8796a8", ORANGE, "#007761", "#8796a8", "#8796a8", "#bb6d2a", "#8796a8"], height=.65)
     bars.set_yticks(range(len(values)), ["Tested", "Neither group", "Comparison only", "Reference only",
-                                         "Too few samples", "Too few pairs", "Zero SE"])
+                                         "Too few samples", "Too few pairs", "Low detection", "Zero SE"])
     bars.invert_yaxis()
     bars.set(title="Testing eligibility", xlabel="Proteins", xlim=(0, max(values) * 1.25))
     bars.xaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
@@ -243,7 +252,9 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
     contrast["min_abs_log2fc"] = margin
     paired = contrast["model"] == "paired"
     progress(30, "正在按蛋白比较两组的观测丰度。")
-    rows = [{"protein_id": protein, **intensity_statistics.compare_log2(cmp, ref, paired=paired, min_abs_log2fc=margin)}
+    rows = [{"protein_id": protein, **intensity_statistics.compare_log2(
+                cmp, ref, paired=paired, min_abs_log2fc=margin,
+                min_detection_fraction=MIN_DETECTION_FRACTION)}
             for protein, cmp, ref in zip(proteins, values[:, a], values[:, b])]
     for row in rows:
         _diagnose(row, contrast)
@@ -270,6 +281,7 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
               "review": {"count": len(candidates), "ranking": "ci95_distance_from_zero",
                          "ties": "raw p, then protein ID", "selection_adjusted": False},
               "test": "Two-sided t interval inversion for |log2 FC| above the prespecified margin, no variance moderation",
+              "min_detection_fraction": MIN_DETECTION_FRACTION,
               "fdr_threshold": ALPHA, "zero_is_missing": scale == "linear", "imputation": False,
               "source_sha256": {"protein": sha256(raw).hexdigest(), "groups": sha256(groups).hexdigest()},
               "source_job_id": parent, "versions": {name: version(name) for name in ("numpy", "scipy", "matplotlib")},

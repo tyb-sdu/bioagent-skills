@@ -16,7 +16,8 @@ FIELDS = ("status", "n_comparison_observed", "n_reference_observed", "n_complete
           "p_value", "fdr_bh", "direction")
 
 
-def compare_log2(comparison, reference, *, paired=False, min_abs_log2fc=0.0):
+def compare_log2(comparison, reference, *, paired=False, min_abs_log2fc=0.0,
+                 min_detection_fraction=0.0):
     import numpy as np
     from scipy.stats import t
 
@@ -28,7 +29,14 @@ def compare_log2(comparison, reference, *, paired=False, min_abs_log2fc=0.0):
     a = comparison[complete if paired else observed_a].tolist()
     b = reference[complete if paired else observed_b].tolist()
     row.update(mean_comparison_log2=mean(a) if a else None, mean_reference_log2=mean(b) if b else None)
-    if min(len(a), len(b)) < MIN_REPLICATES:
+    # A minimum count alone is unsafe for larger experiments because a protein
+    # observed in only a small fraction of one group can produce a spuriously
+    # large fold change. Callers may require a prespecified detection fraction
+    # in addition to the biological-replicate minimum.
+    if (min(len(a), len(b)) < MIN_REPLICATES
+            or (min_detection_fraction and
+                (len(a) / len(comparison) < min_detection_fraction
+                 or len(b) / len(reference) < min_detection_fraction))):
         return {**row, "status": "insufficient_observations"}
     if paired:
         differences = [x - y for x, y in zip(a, b)]

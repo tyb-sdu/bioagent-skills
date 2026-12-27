@@ -59,7 +59,7 @@ Gene_C	3	10
 | `batch` | `~batch + condition` | 至少 2 个已知批次，且分组与批次能够独立估计 |
 | `pair_id` 和 `batch` | `~pair_id + batch + condition` | 至少 3 个完整配对，且两个固定效应能够独立估计 |
 
-在网页明确填写比较组与参考组。系统按分组表的列选择模型，建立任务前校验完整配对、矩阵秩和剩余自由度。批次在每对内恒定时，配对项已经吸收该批次差异，可以只保留 `pair_id`。支持两个条件的加性固定效应。正的 log₂ 倍数变化表示比较组表达较高。流程先预筛低计数，再做双侧 Wald 检验及 BH 校正。火山图和 `differential.csv` 交付结果，`run.json` 包含实际设计矩阵、对比向量、逐样本大小因子和离散度拟合方式。 [PyDESeq2 实现](https://pydeseq2.readthedocs.io/en/v0.7.0/generated/pydeseq2.dds.DeseqDataSet.html) · [DESeq2 模型与配对设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html) · [DESeq2 方法论文](https://doi.org/10.1186/s13059-014-0550-8)
+在网页明确填写比较组与参考组。系统按分组表的列选择模型，建立任务前校验完整配对、矩阵秩和剩余自由度。批次在每对内恒定时，配对项已经吸收该批次差异，可以只保留 `pair_id`。支持两个条件的加性固定效应。正的 log₂ 倍数变化表示比较组表达较高。流程先预筛低计数，再用 DESeq2 独立过滤剔除低信息特征，随后做双侧 Wald 检验及 BH 校正。差异表同时提供未收缩的 `log2FoldChange` 和 apeGLM 自适应 Cauchy 收缩的 `log2FoldChange_shrunk`，火山图优先使用收缩估计。独立过滤而不进入 BH 家族的特征标记为 `independent_filtered`，不会被误报为阴性。火山图和 `differential.csv` 交付结果，`run.json` 包含实际设计矩阵、对比向量、逐样本大小因子、离散度拟合方式、过滤数量和收缩状态。 [PyDESeq2 实现](https://pydeseq2.readthedocs.io/en/v0.7.0/generated/pydeseq2.dds.DeseqDataSet.html) · [DESeq2 模型与配对设计](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html) · [DESeq2 方法论文](https://doi.org/10.1186/s13059-014-0550-8)
 
 ### 科研表格绘图
 

@@ -1,6 +1,7 @@
 import unittest
+import inspect
 
-from scripts.differential import DifferentialError, demo_inputs, prepare_plan, read_inputs
+from scripts.differential import DifferentialError, demo_inputs, fit_model, prepare_plan, read_inputs
 
 
 class DifferentialInputTests(unittest.TestCase):
@@ -31,6 +32,10 @@ class DifferentialInputTests(unittest.TestCase):
             prepare_plan("分析我的 RNA-seq 差异表达")
         with self.assertRaises(DifferentialError):
             prepare_plan("进行差异表达", files=demo_inputs(), comparison="treatment", reference="control")
+
+    def test_production_defaults_enable_power_and_effect_size_stabilization(self):
+        defaults = inspect.signature(fit_model).parameters
+        self.assertTrue(defaults["independent_filter"].default)
 
     def _with_design(self, **columns):
         header, *rows = self.groups.decode().splitlines()

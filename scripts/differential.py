@@ -41,7 +41,7 @@ GROUP_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,31}")
 COVARIATE_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
 COVARIATES = ("pair_id", "batch")
 HUMAN_GENE = re.compile(r"ENSG[0-9]{11}(?:\.[0-9]{1,6})?")
-RESULT_COLUMNS = ("baseMean", "log2FoldChange", "lfcSE", "pvalue", "padj")
+RESULT_COLUMNS = ("baseMean", "log2FoldChange", "log2FoldChange_shrunk", "lfcSE", "pvalue", "padj")
 DESIGN_DOC = "https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html"
 METHOD_PAPER = "https://doi.org/10.1186/s13059-014-0550-8"
 
@@ -256,7 +256,8 @@ def plot_volcano(path: Path, rows: list[dict], *, title="Bulk RNA-seq differenti
 
     figure = Figure(figsize=(7.2, 3.75), layout="constrained")
     FigureCanvasAgg(figure)
-    points = ((r["log2FoldChange"], r["padj"], r["feature_id"], None, None) for r in rows
+    points = ((r["log2FoldChange_shrunk"] if r.get("log2FoldChange_shrunk") is not None
+               else r["log2FoldChange"], r["padj"], r["feature_id"], None, None) for r in rows
               if r["status"] in ("up", "down", "not_significant"))
     volcano(figure, points, title, ALPHA)
     save_figure(figure, path)
@@ -292,7 +293,7 @@ table {{border-collapse:collapse}} th,td {{text-align:left;padding:.3rem .8rem;b
 <p>比较组 <strong>{x}</strong>（{contrast['n_comparison']} 个样本）相对参考组 <strong>{y}</strong>（{contrast['n_reference']} 个样本）。</p>
 <p>共输入 {summary['total_features']} 个{label}，其中 {summary['tested']} 个取得校正后 p 值。按 FDR ≤ 0.05 判定，{increased} {summary['up']} 个，{decreased} {summary['down']} 个。</p>
 <img src="data:image/png;base64,{image}" alt="{html.escape(plot_alt)}">
-<p>{METHOD.replace("基因", label)} 采用正计数大小因子、Cook’s distance 标记异常值，并对有可用 p 值的{label}做 BH 校正。log₂ 倍数变化为未收缩估计。火山图将小于 1e−300 的校正值画在 300 处。</p>
+<p>{METHOD.replace("基因", label)} 采用正计数大小因子、Cook’s distance 标记异常值，并对有可用 p 值的{label}做 BH 校正。差异表同时保留未收缩和 apeGLM 自适应收缩的 log₂ 倍数变化，火山图优先使用收缩估计。独立过滤留下的低信息{label}会标注为 independent_filtered。火山图将小于 1e−300 的校正值画在 300 处。</p>
 <h2>模型与样本诊断</h2>
 <p>设计公式 <code>{formula}</code>。{factors}设计矩阵秩 {model['rank']}，剩余自由度 {model['residual_df']}。
 大小因子范围 {min(sizes):.3g}–{max(sizes):.3g}。离散度趋势 {html.escape(model['dispersion_fit'])}。</p>
@@ -325,8 +326,8 @@ def run_analysis(job_dir: Path, mode: str, progress: Callable[[int, str], None],
     return list(OUTPUTS)
 
 
-def fit_inputs(job_dir, inputs, progress):
-    rows, result = fit_model(inputs, progress)
+def fit_inputs(job_dir, inputs, progress, *, independent_filter=True):
+    rows, result = fit_model(inputs, progress, independent_filter=independent_filter)
     progress(90, "正在写入差异基因表和报告")
     with (job_dir / "differential.csv").open("w", encoding="utf-8", newline="") as stream:
         out = csv.DictWriter(stream, fieldnames=("feature_id", *RESULT_COLUMNS, "status"))
@@ -343,6 +344,12 @@ def _verify_bh(rows):
         p, q = row["pvalue"], row["padj"]
         if p is None and q is None:
             continue
+        # Independent filtering deliberately leaves padj undefined for a subset
+        # of low-information genes. Those p-values are not part of the BH family.
+        if p is not None and q is None:
+            if not 0 <= p <= 1:
+                raise DifferentialError("原始 P 值超出范围，已停止生成结果。")
+            continue
         if p is None or q is None or not (0 <= p <= 1 and 0 <= q <= 1):
             raise DifferentialError("原始与校正 P 值不完整或超出范围，已停止生成结果。")
         family.append((p, q))
@@ -354,7 +361,8 @@ def _verify_bh(rows):
     return len(family)
 
 
-def fit_model(inputs, progress, *, feature_label="基因", max_test_features=None):
+def fit_model(inputs, progress, *, feature_label="基因", max_test_features=None,
+              independent_filter=True):
     import numpy as np
     import pandas as pd
     from pydeseq2.dds import DeseqDataSet
@@ -387,8 +395,24 @@ def fit_model(inputs, progress, *, feature_label="基因", max_test_features=Non
     dds.deseq2()
     progress(70, "正在进行 Wald 检验与多重校正")
     stats = DeseqStats(dds, contrast=test_contrast,
-                       alpha=ALPHA, cooks_filter=True, independent_filter=False, n_cpus=1, quiet=True)
+                       alpha=ALPHA, cooks_filter=True, independent_filter=independent_filter,
+                       n_cpus=1, quiet=True)
     stats.summary()
+    # Keep the MLE in the canonical column for compatibility and add an
+    # adaptive apeGLM estimate for ranking and visualisation. Shrinkage leaves
+    # the Wald p-values and BH decisions unchanged, while reducing unstable
+    # fold changes from low-count genes.
+    mle_lfc = stats.results_df["log2FoldChange"].copy()
+    mle_se = stats.results_df["lfcSE"].copy()
+    shrinkage_error = None
+    try:
+        stats.lfc_shrink(adapt=True)
+        shrunk_lfc = stats.results_df["log2FoldChange"].copy()
+    except (ValueError, KeyError, RuntimeError, FloatingPointError) as exc:
+        # A failed shrinkage must be visible in run.json rather than silently
+        # changing the scientific result. The unshrunk estimate remains valid.
+        shrinkage_error = f"{type(exc).__name__}: {exc}"
+        shrunk_lfc = mle_lfc
     results = stats.results_df.to_dict(orient="index")
     rows = []
     for gene in inputs.features:
@@ -397,20 +421,27 @@ def fit_model(inputs, progress, *, feature_label="基因", max_test_features=Non
         status = "low_count"
         if record is not None:
             for column in RESULT_COLUMNS:
-                value = float(record[column])
+                source = (shrunk_lfc if column == "log2FoldChange_shrunk" else
+                          mle_lfc if column == "log2FoldChange" else
+                          mle_se if column == "lfcSE" else stats.results_df[column])
+                value = float(source.loc[gene])
                 values[column] = value if math.isfinite(value) else None
             padj, effect = values["padj"], values["log2FoldChange"]
-            status = "unavailable" if padj is None or effect is None else "not_significant"
+            status = ("independent_filtered" if padj is None and values["pvalue"] is not None
+                      else "unavailable" if padj is None or effect is None else "not_significant")
             if status == "not_significant" and padj <= ALPHA:
+                shrink_effect = values["log2FoldChange_shrunk"]
+                effect = shrink_effect if shrink_effect is not None else effect
                 status = "up" if effect > 0 else "down" if effect < 0 else "not_significant"
         rows.append({"feature_id": gene, **values, "status": status})
     family_size = _verify_bh(rows)
     buckets = Counter(row["status"] for row in rows)
-    tested = len(rows) - buckets["low_count"] - buckets["unavailable"]
+    tested = len(rows) - buckets["low_count"] - buckets["unavailable"] - buckets["independent_filtered"]
     if tested == 0:
         raise DifferentialError("这批数据没有得到可用的差异检验结果。")
     summary = {"samples": len(inputs.samples), "total_features": len(rows), "tested": tested,
-               "up": buckets["up"], "down": buckets["down"], "filtered": buckets["low_count"], "unavailable": buckets["unavailable"]}
+               "up": buckets["up"], "down": buckets["down"], "filtered": buckets["low_count"],
+               "independent_filtered": buckets["independent_filtered"], "unavailable": buckets["unavailable"]}
     fitted = dds.obsm["design_matrix"].loc[inputs.samples]
     size_factors = dds.obs.loc[inputs.samples, "size_factors"].to_numpy(dtype=float)
     if not np.isfinite(size_factors).all() or np.any(size_factors <= 0):
@@ -427,6 +458,9 @@ def fit_model(inputs, progress, *, feature_label="基因", max_test_features=Non
     settings = {"design": definition.summary["formula"], "size_factors": "poscounts", "fdr_method": "BH", "alpha": ALPHA,
                 "bh_family_size": family_size, "bh_recomputed": True,
                 "low_count_filter": "count>=10 in at least 3 samples", "cooks_filter": True,
-                "refit_cooks": False, "independent_filter": False, "lfc_shrinkage": False}
+                "refit_cooks": False, "independent_filter": bool(independent_filter),
+                "independent_filtered": buckets["independent_filtered"],
+                "lfc_shrinkage": "apeglm_adaptive_cauchy" if shrinkage_error is None else False,
+                "lfc_shrinkage_error": shrinkage_error}
     return rows, {"contrast": contrast, "summary": summary, "settings": settings, "model": model,
                   "versions": {name: version(name) for name in ("numpy", "pandas", "matplotlib", "pydeseq2")}}

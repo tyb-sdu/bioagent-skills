@@ -71,8 +71,12 @@ def example(folder, name, *, seed=314159, magnitude=2.):
     (folder / "groups.tsv").write_bytes(group_bytes)
     (folder / "counts.tsv").write_bytes(count_bytes)
     inputs = differential.read_inputs(count_bytes, group_bytes, "case", "baseline")
-    rows, result = differential.fit_model(inputs, lambda *_: None)
+    # Keep this numerical cross-check on the exact unfiltered DESeq2 family.
+    # The production workflow enables independent filtering by default.
+    rows, result = differential.fit_model(inputs, lambda *_: None, independent_filter=False)
     assert result["summary"]["filtered"] == 5
+    assert result["settings"]["lfc_shrinkage"] == "apeglm_adaptive_cauchy"
+    assert all("log2FoldChange_shrunk" in row for row in rows)
     with (folder / "python.tsv").open("w", newline="") as f:
         out = csv.writer(f, delimiter="\t")
         fields = ["feature_id", "log2FoldChange", "pvalue", "padj"]

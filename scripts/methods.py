@@ -46,7 +46,7 @@ METHODS = {
     "human-singlecell-pseudobulk": Method("primary", "独立样本或供体配对", "对事先指定的细胞群按样本汇总。细胞数不能代替供体数，重复取样需明确配对。"),
     "survival-overview": Method("primary", "独立随访个体", "共同起点、右删失、组内独立删失。限未调整的总体比较，不能估计校正后的治疗效应。"),
 
-    "human-singlecell-clustering": Method("exploratory", "细胞与聚类", "群级标签属于候选。PBMC 逐细胞信号可提示混合群，不能确认细胞身份或排除双细胞。"),
+    "human-singlecell-clustering": Method("exploratory", "细胞与聚类", "群级标签属于候选。PBMC 逐细胞信号可提示混合群；rare-cell-rescue.csv 用多标记模块给出树突状细胞和血小板/巨核细胞的二次复核候选，不能确认细胞身份或排除双细胞。"),
     "human-spatial-expression": Method("exploratory", "单切片内的点位", "Moran’s I 按切片筛查。全切片与指定基因的置换复核分别做 BH 校正。两者使用同一批点位。"),
     "human-spatial-region-comparison": Method("exploratory", "同一供体内的区域配对", "供体映射缺失或有效配对不足时仅汇总。组织组成差异可能解释表达变化。"),
     "human-pathway-enrichment": Method("exploratory", "受检基因和预定义基因集", "ORA 需完整受检背景，预排序 GSEA 需有方向的完整排序。富集本身不能证明通路激活。"),

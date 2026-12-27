@@ -185,14 +185,18 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["up"] + counts["down"] <= counts["tested"]):
                 extra = {}
                 if "exclusions" in record:
-                    reasons = {key: record["exclusions"][key] for key in proteomics_differential.EXCLUSIONS}
+                    reasons = {key: record["exclusions"].get(key, 0) for key in proteomics_differential.EXCLUSIONS}
                     margin = record["contrast"]["min_abs_log2fc"]
                     if (type(margin) not in (int, float) or not 0 <= margin <= 10
                             or not all(type(v) is int and v >= 0 for v in reasons.values())
                             or reasons["zero_variance"] != counts["zero_variance"]
                             or sum(reasons.values()) + counts["tested"] != counts["proteins"]):
                         return None
-                    extra = {"min_abs_log2fc": margin, "exclusions": reasons}
+                    fraction = record.get("min_detection_fraction", proteomics_differential.MIN_DETECTION_FRACTION)
+                    if type(fraction) not in (int, float) or not .0 < fraction <= 1.0:
+                        return None
+                    extra = {"min_abs_log2fc": margin, "min_detection_fraction": fraction,
+                             "exclusions": reasons}
                 if "review" in record:
                     count = record["review"]["count"]
                     if (type(count) is not int or count != counts["up"] + counts["down"]

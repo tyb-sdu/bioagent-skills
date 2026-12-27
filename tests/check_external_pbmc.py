@@ -38,6 +38,22 @@ def evaluate(root, prefix):
     signals = pbmc_review.examine(matrix, graph, index, np.repeat(prefix, len(labels)))
     result["dc_background"] = signals["background"]
     result["broad_agreement"] = detail
+    rescue_labels = np.full(len(labels), "", dtype=object)
+    rescue_labels[signals["conflict"]] = "Conflict"
+    rescue_labels[signals["dc_rescue"]] = "Dendritic cell"
+    rescue_labels[signals["platelet_rescue"]] = "Platelet"
+    rescue_metrics = {}
+    from score_accuracy import binary
+    for target, flag in (("Dendritic cell", "dc"), ("Platelet", "platelet")):
+        expected = labels == ("DC" if flag == "dc" else "Mk")
+        predicted = rescue_labels == target
+        tp = int((expected & predicted).sum())
+        fp = int((~expected & predicted).sum())
+        rescue_metrics[flag] = binary(tp, fp, int(expected.sum()), len(labels))
+        report(prefix + "-rescue-" + flag, **rescue_metrics[flag])
+    result["rescue"] = rescue_metrics
+    assert all(metric["precision"] is not None and metric["recall"] > 0
+               for metric in rescue_metrics.values())
     for label, broad, markers in (("DC", "Dendritic cell", ("CD1C", "CLEC10A", "FCER1A")),
                                   ("Mk", "Platelet", ("PPBP", "PF4", "GNG11", "TUBB1", "GP9"))):
         expected = labels == label

@@ -6,7 +6,7 @@
 
 ## 科研方法选择
 
-[优先方法、适用条件与独立验证](docs/METHODS.md)列出两组 RNA-seq、指定细胞群的样本级差异分析和右删失随访比较。网页按用途分组，MCP 可用 `list_workflows(scope="primary")` 查看优先名单。真实研究输入以连接器返回的 `primary_input_modes` 为准。
+[优先方法、适用条件与独立验证](docs/METHODS.md)列出两组 RNA-seq、指定细胞群的样本级差异分析和右删失随访比较，也说明单细胞稀有 PBMC 细胞的二次复核。网页按用途分组，MCP 可用 `list_workflows(scope="primary")` 查看优先名单。真实研究输入以连接器返回的 `primary_input_modes` 为准。
 
 ## 通过计算主机执行分析
 
