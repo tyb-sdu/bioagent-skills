@@ -49,8 +49,8 @@ def evaluate(root, prefix):
         full = binary(int((expected & chosen).sum()), int((~expected & chosen).sum()),
                       int(expected.sum()), len(labels))
         report(prefix + "-reference-" + flag, **full)
-        assert full["tp"] > 0
-    assert atlas["overall_agreement"] > .75
+        assert full["tp"] > full["fp"]
+    assert atlas["overall_agreement"] > .85 and atlas["macro_recall"] > detail["macro_recall"]
     signals = pbmc_review.examine(matrix, graph, index, np.repeat(prefix, len(labels)))
     result["dc_background"] = signals["background"]
     result["broad_agreement"] = detail

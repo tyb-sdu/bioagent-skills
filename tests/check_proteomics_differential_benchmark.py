@@ -194,6 +194,13 @@ def main(output):
             else:
                 assert "protein-treat.csv" not in archive.namelist()
             (output / "margin-1.5x.csv").write_bytes(archive.read("protein-differential.csv"))
+        if use_treat and os.environ.get("BIOAGENT_CHECK_DELIVERY") == "1":
+            from reference_delivery import verify_delivery
+            delivered = verify_delivery(store, output / "delivery", qc["id"], "prepare_proteomics_differential",
+                                        {"groups_tsv": groups.decode(), "comparison": "CD", "reference": "CC",
+                                         "min_abs_log2fc": margin, "limma_treat": True},
+                                        path.name, "定量蛋白组差异丰度结果包", "protein-treat", upload=matrix)
+            assert delivered["limma_treat"] == via_mcp["limma_treat"]
     summary = {"source": SOURCE, "source_sha256": sha256(raw).hexdigest(), "publication": PUBLICATION,
                "reference": "6C (2.22 fmol/μL UPS1)", "comparison": "6D (6.67 fmol/μL UPS1)", "samples": SAMPLES,
                "preparation": "Published MaxLFQ columns; remove reverse and site-only hits, retain UPS1 in mixed groups.",

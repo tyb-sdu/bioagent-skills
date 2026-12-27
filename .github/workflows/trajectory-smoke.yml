@@ -93,6 +93,7 @@ on:
       - 'tests/check_multiomics_benchmark.py'
       - 'tests/check_survival_benchmark.py'
       - 'tests/workbench_browser.py'
+      - 'tests/reference_delivery.py'
       - 'tests/check_methylation_benchmark.py'
       - 'tests/check_splicing_benchmark.py'
       - 'tests/check_atac_benchmark.py'
@@ -642,8 +643,9 @@ jobs:
 
   singlecell-cluster-public:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 12
     env:
+      BIOAGENT_CHECK_DELIVERY: "1"
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
@@ -653,7 +655,7 @@ jobs:
           python-version: '3.12'
       - name: Install BioAgent single-cell clustering dependencies
         run: |
-          python -m pip install --only-binary=:all: ".[singlecell-cluster]" "anndata>=0.11,<0.13"
+          python -m pip install --only-binary=:all: ".[singlecell-cluster,mcp]" "anndata>=0.11,<0.13" "playwright==1.60.0"
       - name: Validate clustering and annotation on public PBMC3k
         run: python tests/check_singlecell_cluster_benchmark.py
       - name: Upload public PBMC3k analysis

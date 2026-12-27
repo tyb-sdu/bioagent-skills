@@ -17,6 +17,8 @@ on:
       - 'scripts/intensity_statistics.py'
       - 'tests/check_protein_reference.R'
       - 'tests/check_proteomics_differential_benchmark.py'
+      - 'tests/reference_delivery.py'
+      - 'tests/workbench_browser.py'
       - 'tests/check_matrix_reference.py'
       - 'pyproject.toml'
       - '.github/workflows/method-reference.yml'
@@ -30,6 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       BIOAGENT_CHECK_TREAT: "1"
+      BIOAGENT_CHECK_DELIVERY: "1"
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends r-bioc-limma r-cran-statmod
-          python -m pip install --only-binary=:all: ".[expression,study]"
+          python -m pip install --only-binary=:all: ".[expression,study,mcp]" "playwright==1.60.0"
           python tests/check_proteomics_differential_benchmark.py
           Rscript tests/check_protein_reference.R
       - uses: actions/upload-artifact@v4

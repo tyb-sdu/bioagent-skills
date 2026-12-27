@@ -170,8 +170,9 @@ def compare_annotations(output, root, archive, barcodes, summary):
     report("PBMC3k", **result["broad_agreement"])
     result["reference_agreement"] = atlas = labels(refs, atlas_predictions, clusters)
     report("PBMC3k-reference", **atlas)
-    assert atlas["overall_agreement"] > .75
-    assert all(atlas["per_class"][key]["tp"] > 0 for key in ("Dendritic cell", "Platelet"))
+    assert atlas["overall_agreement"] > .90 and atlas["macro_recall"] > result["broad_agreement"]["macro_recall"]
+    for key in ("Dendritic cell", "Platelet"):
+        assert atlas["per_class"][key]["tp"] > atlas["per_class"][key]["fp"]
     for flag in ("dc", "platelet"):
         f = result[flag]
         report("PBMC3k-" + flag, **binary(f["matched"], f["other"], f["reference_cells"], len(refs)))
@@ -285,6 +286,13 @@ def main(output):
             print(json.dumps(summary, sort_keys=True), flush=True)
             compare_annotations(output, root, archive, barcodes, summary)
         shutil.copyfile(path, output / "cell-clustering.zip")
+        if os.environ.get("BIOAGENT_CHECK_DELIVERY") == "1":
+            from reference_delivery import verify_delivery
+            delivered = verify_delivery(store, output / "delivery", qc["id"], "prepare_singlecell_clustering",
+                                        {"panel": "pbmc", "resolution": .6}, "cell-clustering.zip",
+                                        "单细胞聚类与注释结果包", "pbmc-reference")
+            for key in ("retained", "reference_assigned", "reference_unassigned", "reference_disagreements"):
+                assert delivered[key] == summary[key]
     (output / "source.json").write_text(json.dumps({"dataset": DATASET, "source_archive": SOURCE,
         "license": "https://creativecommons.org/licenses/by/4.0/", "credit": "10x Genomics",
         "source_sha256": sha256(raw).hexdigest(), "note": "Converted the published filtered 10x matrix to H5AD and ran BioAgent."},

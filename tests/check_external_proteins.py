@@ -126,7 +126,8 @@ def main():
                 "cptac_sha256": hashlib.sha256(raw).hexdigest(), "cptac_source": SOURCE,
                 "comparison": {"expression": "identical uncentered log2 values, first 3 reference, last 3 comparison",
                                "eligibility": "positive finite intensity in all 6 samples, no imputation",
-                               "methods": ["Welch", "limma lmFit + eBayes(trend=TRUE, robust=TRUE)"],
+                               "methods": ["Welch", "limma lmFit + eBayes(trend=TRUE, robust=TRUE)",
+                                           "Welch interval and robust trend TREAT at log2(1.5)"],
                                "adjustment": "BH within method and contrast, threshold 0.05",
                                "scope": "Technical spike-ins. Detection counts both directions, lower counts wrong signs. "
                                         "Background calls are a diagnostic. No pooled estimate or method selection."}}
