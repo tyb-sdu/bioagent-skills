@@ -3,10 +3,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from math import isfinite
 
 from rdkit import Chem
-from rdkit.Chem import AllChem, rdMolAlign
+from rdkit.Chem import rdMolAlign
 from bioagent_skills import docking_benchmark as panel
 
 
@@ -23,18 +22,6 @@ def neutral(mol):
     return result
 
 
-def relax(mol):
-    # One conformer chosen by ligand-only energy before looking at the protein.
-    params = AllChem.ETKDGv3()
-    params.randomSeed = 20261222
-    params.numThreads = 1
-    ids = AllChem.EmbedMultipleConfs(mol, numConfs=32, params=params)
-    scores = AllChem.MMFFOptimizeMoleculeConfs(mol, numThreads=1, maxIters=1000, mmffVariant="MMFF94s")
-    energy, cid = min((e, i) for i, (code, e) in zip(ids, scores, strict=True) if code == 0 and isfinite(e))
-    print("CONFORMER", len(ids), cid, energy, flush=True)
-    return Chem.Mol(mol, confId=cid)
-
-
 def test_condition(folder, identity, geometry):
     case = next(c for c in panel.CASES if c.pdb == "3MXF")
     ref, ligand, center, _ = panel._inputs(folder, case)
@@ -43,7 +30,8 @@ def test_condition(folder, identity, geometry):
         ref = neutral(ref)
         Chem.MolToMolFile(ref, str(folder / "crystal-ligand.sdf"))
     if geometry == "relaxed":
-        ligand = relax(ligand)
+        ligand, info = panel._relaxed_ligand(ligand)
+        print("CONFORMER", info, flush=True)
     print("STATE", identity, geometry, Chem.MolToInchiKey(ligand), flush=True)
     receptor = panel.engine._receptor_pdbqt(folder)
     predicted, scores = panel.engine._dock(folder, ligand, receptor, center, lambda *_: None, "")
