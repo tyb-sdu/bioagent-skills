@@ -1,0 +1,40 @@
+{
+  "browser": "passed",
+  "container_stdio": "passed",
+  "workbuddy_receiver": "byte-identical",
+  "independent_sdf_rmsd": [
+    {
+      "case": "2XHT_C0Y",
+      "max_abs_rmsd_error_A": 5.826769200467652e-08,
+      "poses": 9
+    },
+    {
+      "case": "3MXF_JQ1",
+      "max_abs_rmsd_error_A": 1.982094781638466e-07,
+      "poses": 9
+    },
+    {
+      "case": "1M17_AQ4",
+      "max_abs_rmsd_error_A": 3.409509661267407e-07,
+      "poses": 9
+    },
+    {
+      "case": "1IEP_STI",
+      "max_abs_rmsd_error_A": 1.859184930452784e-07,
+      "poses": 4
+    }
+  ],
+  "reversed_atoms_and_5A_translation": "passed",
+  "four_case_archive": "passed",
+  "volume_persistence": "passed",
+  "summary": {
+    "cases": 4,
+    "pose_limit": 9,
+    "threshold_angstrom": 2.0,
+    "valid_top1": 4,
+    "top1_within_2a": 3,
+    "best_within_2a": 3,
+    "top1_success": 3,
+    "best_pose_success": 3
+  }
+}
