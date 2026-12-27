@@ -5,9 +5,11 @@ import json
 from pathlib import Path
 
 if __package__:
+    from . import pbmc_consistency
     from .figure_export import CATEGORIES, save_figure
     from .singlecell_input import SingleCellError
 else:
+    import pbmc_consistency
     from figure_export import CATEGORIES, save_figure
     from singlecell_input import SingleCellError
 
@@ -18,7 +20,7 @@ MIN_SUPPORT = 2
 MIN_SCORE = .60
 MIN_GAP = .20
 CLASSES = ("B cell", "Dendritic cell", "Monocyte", "NK cell", "Platelet", "T cell")
-FILES = ("pbmc-reference.csv", "pbmc-reference.png", "pbmc-reference.svg")
+FILES = ("pbmc-reference.csv", "pbmc-reference.png", "pbmc-reference.svg", "pbmc-needs-review.csv")
 
 
 def model():
@@ -73,7 +75,7 @@ def project(matrix, index):
     return info, rows
 
 
-def export(directory, matrix, index, retained, samples, coords, clusters, labels, writer):
+def export(directory, matrix, index, retained, samples, coords, clusters, labels, writer, *, graph, signals):
     import numpy as np
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -83,23 +85,40 @@ def export(directory, matrix, index, retained, samples, coords, clusters, labels
         return info, {}
     original = np.flatnonzero(retained)
     group = [labels[c][0] for c in clusters]
-    called = np.array([r[0] or "Unassigned" for r in rows])
+    raw = np.asarray([r[0] for r in rows])
+    review = pbmc_consistency.assess(graph, raw, signals)
+    passed = review["label"]
+    withheld = (raw != "") & (passed == "")
+    info["review"] = {"min_neighbors": pbmc_consistency.MIN_NEIGHBORS,
+                      "min_weight_fraction": pbmc_consistency.MIN_FRACTION,
+                      "self_included": False, "unassigned_in_denominator": True, "relabel": False,
+                      "reasons": dict(Counter(review["reason"].tolist())),
+                      "supported": dict(Counter(passed[passed != ""].tolist())),
+                      "withheld": dict(Counter(raw[withheld].tolist()))}
     comparison = ["no_reference_call" if not r[0] else "no_cluster_call" if not g else
                   "agree" if r[0] == g else "disagree" for r, g in zip(rows, group)]
-    writer(directory / FILES[0],
-           ("cell_index", "sample_id", "cluster", "cluster_candidate", "reference_candidate", "decision",
-            "class_score", "score_gap", "detected_support_genes", "comparison"),
-           ((int(j)+1, samples[j], clusters[i], group[i], *rows[i], comparison[i]) for i, j in enumerate(original)))
-    # Plot labels on the original coordinates. Absolute counts make abstentions visible.
+    columns = ("cell_index", "sample_id", "cluster", "cluster_candidate", "reference_candidate", "decision",
+               "class_score", "score_gap", "detected_support_genes", "comparison", "reviewed_candidate",
+               "review_reason", "agreeing_neighbors", "agreeing_weight_fraction")
+
+    def record(i):
+        j = original[i]
+        return (int(j)+1, samples[j], clusters[i], group[i], *rows[i], comparison[i], passed[i],
+                review["reason"][i], int(review["count"][i]), float(review["share"][i]))
+
+    writer(directory / FILES[0], columns, (record(i) for i in range(len(rows))))
+    writer(directory / FILES[3], columns, (record(i) for i in np.flatnonzero(withheld)))
+    # The two grey groups have different meanings. Keep the original graph coordinates.
     figure = Figure(figsize=(7.2, 3.6), layout="constrained")
     FigureCanvasAgg(figure)
     scatter, bar = figure.subplots(1, 2, width_ratios=(1.08, 1))
-    colors = (*CATEGORIES[:len(CLASSES)], "#bcc7ce")
-    categories = (*CLASSES, "Unassigned")
+    colors = (*CATEGORIES[:len(CLASSES)], "#42576c", "#c6d1d9")
+    categories = (*CLASSES, "Review", "Unassigned")
+    called = np.where(withheld, "Review", np.where(raw == "", "Unassigned", passed))
     sizes = [int((called == label).sum()) for label in categories]
-    scatter.set(title="Reference candidates", xlabel="UMAP 1", ylabel="UMAP 2", xticks=[], yticks=[])
+    scatter.set(title="Reviewed candidates", xlabel="UMAP 1", ylabel="UMAP 2", xticks=[], yticks=[])
     if coords is not None:
-        for i in reversed(range(len(categories))):
+        for i in (len(CLASSES)+1, *reversed(range(len(CLASSES))), len(CLASSES)):
             mask = called == categories[i]
             if sizes[i]:
                 scatter.scatter(*coords[mask].T, s=5, alpha=.78, color=colors[i], linewidths=0,
@@ -110,9 +129,10 @@ def export(directory, matrix, index, retained, samples, coords, clusters, labels
     bar.barh(range(len(categories)), sizes, color=colors, height=.64)
     bar.set_yticks(range(len(categories)), categories)
     bar.invert_yaxis()
-    bar.set(xlabel="Cells", title="Reference assignments", xlim=(0, max(1, max(sizes))*1.35))
+    bar.set(xlabel="Cells", title="Support by cell type", xlim=(0, max(1, max(sizes))*1.35))
     for i, count in enumerate(sizes):
         bar.annotate(f"{count:,}", (count, i), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8)
     save_figure(figure, directory / FILES[1], directory / FILES[2])
     return info, {"reference_assigned": len(rows)-sizes[-1], "reference_unassigned": sizes[-1],
+                  "reference_supported": sum(sizes[:-2]), "reference_withheld": sizes[-2],
                   "reference_disagreements": comparison.count("disagree")}

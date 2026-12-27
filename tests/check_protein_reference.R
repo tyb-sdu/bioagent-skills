@@ -24,6 +24,7 @@ stopifnot(identical(rownames(y), observed$protein_id), sum(spike) >= 5)
 p <- apply(y, 1, function(x) t.test(x[4:6], x[1:3], var.equal = FALSE)$p.value)
 fc <- rowMeans(y[, 4:6]) - rowMeans(y[, 1:3])
 stopifnot(max(abs(p - observed$p_value)) < 1e-8,
+          max(abs(p.adjust(p, "holm") - observed$p_holm)) < 1e-8,
           max(abs(p.adjust(p, "BH") - observed$fdr_bh)) < 1e-8,
           max(abs(fc - observed$log2_fold_change)) < 1e-8)
 interval <- apply(y, 1, function(x) t.test(x[4:6], x[1:3], var.equal = FALSE)$conf.int)

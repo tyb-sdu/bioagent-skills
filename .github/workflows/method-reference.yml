@@ -13,6 +13,7 @@ on:
       - 'tests/score_accuracy.py'
       - 'scripts/proteomics_differential.py'
       - 'scripts/protein_treat.py'
+      - 'scripts/protein_multiplicity.py'
       - 'scripts/protein_treat.R'
       - 'scripts/intensity_statistics.py'
       - 'tests/check_protein_reference.R'

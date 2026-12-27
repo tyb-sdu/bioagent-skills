@@ -63,39 +63,51 @@ def fit(matrix, nref, margin):
     return p, q, versions
 
 
-def export(directory, rows, values, comparison, reference, margin):
+def complete_fit(rows, values, comparison, reference, margin):
+    """Keep row identity, including when the Welch and TREAT test families differ."""
+    import numpy as np
+
+    indices = [i for i, row in enumerate(rows) if row["status"] == "tested" and np.isfinite(values[i]).all()]
+    eligible = [rows[i] for i in indices]
+    p, q, versions = fit(values[indices][:, reference+comparison], len(reference), margin)
+    return eligible, p, q, versions
+
+
+def export(directory, eligible, p, q, versions, adjusted, margin):
     import numpy as np
     from scipy.stats import false_discovery_control
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    indices = [i for i, row in enumerate(rows) if row["status"] == "tested" and np.isfinite(values[i]).all()]
-    eligible = [rows[i] for i in indices]
-    p, q, versions = fit(values[indices][:, reference+comparison], len(reference), margin)
     welch = false_discovery_control([r["p_value"] for r in eligible])
+    primary = np.asarray([r["p_holm"] for r in eligible])
     effect = np.array([r["log2_fold_change"] for r in eligible])
     first, second = welch <= ALPHA, q <= ALPHA
     calls = np.select([first & second, first, second], ["both", "welch_only", "treat_only"], default="neither")
     proteomics._csv(directory / FILES[0],
                     ("protein_id", "log2_fold_change", "min_abs_log2fc", "welch_p", "welch_bh_complete",
-                     "treat_p", "treat_bh_complete", "comparison"),
-                    ((r["protein_id"], effect[i], margin, r["p_value"], welch[i], p[i], q[i], calls[i])
+                     "treat_p", "treat_bh_complete", "comparison", "welch_holm_joint", "treat_holm_joint"),
+                    ((r["protein_id"], effect[i], margin, r["p_value"], welch[i], p[i], q[i], calls[i],
+                      primary[i], adjusted[i])
                      for i, r in enumerate(eligible)))
     figure = Figure(figsize=(7.2, 3.55), layout="constrained")
     FigureCanvasAgg(figure)
     axes = figure.subplots(1, 2, sharex=True, sharey=True)
-    for ax, scores, label in zip(axes, (welch, q), ("Welch", "limma TREAT")):
+    for ax, scores, strict, label in zip(axes, (welch, q), (primary, adjusted), ("Welch", "limma TREAT")):
         selected = scores <= ALPHA
+        passed = strict <= ALPHA
         for mask, color in ((~selected, "#a3b4c1"), (selected & (effect < 0), BLUE), (selected & (effect > 0), ORANGE)):
             ax.scatter(effect[mask], -np.log10(np.maximum(1e-300, scores[mask])), color=color, s=9,
                        alpha=.85 if color != "#a3b4c1" else .55, linewidths=0, rasterized=len(q) > 3000)
+        ax.scatter(effect[passed], -np.log10(np.maximum(1e-300, scores[passed])), s=30,
+                   facecolors="none", edgecolors="#132943", linewidths=.65, zorder=4)
         ax.axhline(-np.log10(ALPHA), ls="--", lw=.8, color="#506271")
         for boundary in (-margin, margin):
             ax.axvline(boundary, ls=":", lw=.8, color="#506271")
-        ax.set(title=f"{label} · {selected.sum():,} hits", xlabel="log₂ fold change")
+        ax.set(title=f"{label} · {selected.sum():,} BH / {passed.sum():,} Holm", xlabel="log₂ fold change")
     axes[0].set_ylabel("−log₁₀ BH-adjusted P")
     save_figure(figure, directory / FILES[1], directory / FILES[2])
-    return {"tested": len(indices), "both": int((first & second).sum()),
+    return {"tested": len(eligible), "both": int((first & second).sum()),
             "welch_only": int((first & ~second).sum()), "treat_only": int((second & ~first).sum()),
             "trend": True, "robust": True, "min_abs_log2fc": margin, "versions": versions,
             "family": "complete, Welch-testable proteins", "primary_changed": False}

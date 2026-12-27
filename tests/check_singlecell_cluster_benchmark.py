@@ -105,7 +105,18 @@ def compare_annotations(output, root, archive, barcodes, summary):
     assert archive.read("pbmc-reference.png").startswith(b"\x89PNG") and "pbmc-reference.svg" in archive.namelist()
     assert sum(bool(r["reference_candidate"]) for r in atlas_rows.values()) == summary["reference_assigned"]
     assert sum(r["comparison"] == "disagree" for r in atlas_rows.values()) == summary["reference_disagreements"]
-    atlas_predictions = []
+    flagged = list(csv.DictReader(archive.read("pbmc-needs-review.csv").decode().splitlines()))
+    assert len(flagged) == summary["reference_withheld"]
+    assert flagged == [r for r in atlas_rows.values() if r["reference_candidate"] and not r["reviewed_candidate"]]
+    assert sum(bool(r["reviewed_candidate"]) for r in atlas_rows.values()) == summary["reference_supported"]
+    assert summary["reference_supported"] + len(flagged) == summary["reference_assigned"]
+    assert all(r["reviewed_candidate"] in ("", r["reference_candidate"]) for r in atlas_rows.values())
+    assert all(r["review_reason"] in ("marker_conflict", "weak_neighborhood") for r in flagged)
+    for row in atlas_rows.values():
+        if row["review_reason"] == "neighbors":
+            assert int(row["agreeing_neighbors"]) >= 2 and float(row["agreeing_weight_fraction"]) >= .25
+    assert b"pbmc-needs-review.csv" in archive.read("report.html")
+    atlas_predictions, reviewed_predictions = [], []
     rescue = list(csv.DictReader(archive.read("rare-cell-rescue.csv").decode().splitlines()))
     assert len(rescue) == summary["retained"]
     rescue_counts = Counter(row["rare_type_suggestion"] for row in rescue)
@@ -136,6 +147,7 @@ def compare_annotations(output, root, archive, barcodes, summary):
         mapped = atlas_rows[int(cell["cell_index"])]
         assert mapped["cluster_candidate"] == cell["cell_type_candidate"] and mapped["cluster"] == cell["cluster"]
         atlas_predictions.append(mapped["reference_candidate"])
+        reviewed_predictions.append(mapped["reviewed_candidate"])
         clusters.append(cell["cluster"])
         decision = decisions[cell["cluster"]]
         # Replay the original abstention rule on exactly the same clustering.
@@ -170,6 +182,10 @@ def compare_annotations(output, root, archive, barcodes, summary):
     report("PBMC3k", **result["broad_agreement"])
     result["reference_agreement"] = atlas = labels(refs, atlas_predictions, clusters)
     report("PBMC3k-reference", **atlas)
+    result["reviewed_agreement"] = reviewed = labels(refs, reviewed_predictions, clusters)
+    report("PBMC3k-reviewed", **reviewed)
+    assert reviewed["assigned"] - reviewed["correct"] < atlas["assigned"] - atlas["correct"]
+    assert reviewed["correct"] >= .95 * atlas["correct"]
     assert atlas["overall_agreement"] > .90 and atlas["macro_recall"] > result["broad_agreement"]["macro_recall"]
     for key in ("Dendritic cell", "Platelet"):
         assert atlas["per_class"][key]["tp"] > atlas["per_class"][key]["fp"]
@@ -291,7 +307,8 @@ def main(output):
             delivered = verify_delivery(store, output / "delivery", qc["id"], "prepare_singlecell_clustering",
                                         {"panel": "pbmc", "resolution": .6}, "cell-clustering.zip",
                                         "单细胞聚类与注释结果包", "pbmc-reference")
-            for key in ("retained", "reference_assigned", "reference_unassigned", "reference_disagreements"):
+            for key in ("retained", "reference_assigned", "reference_unassigned", "reference_disagreements",
+                        "reference_supported", "reference_withheld"):
                 assert delivered[key] == summary[key]
     (output / "source.json").write_text(json.dumps({"dataset": DATASET, "source_archive": SOURCE,
         "license": "https://creativecommons.org/licenses/by/4.0/", "credit": "10x Genomics",

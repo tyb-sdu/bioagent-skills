@@ -233,6 +233,16 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                             or check["both"] + check["welch_only"] + check["treat_only"] > check["tested"]):
                         return None
                     extra["limma_treat"] = {**check, "file_in_zip": "protein-treat.csv"}
+                if "holm" in record:
+                    strict = {k: record["holm"][k] for k in ("tests", "primary_hits", "treat_hits")}
+                    sensitivity = extra.get("limma_treat", {})
+                    if (record["holm"]["alpha"] != proteomics_differential.ALPHA
+                            or not all(type(n) is int and n >= 0 for n in strict.values())
+                            or strict["tests"] != counts["tested"] + sensitivity.get("tested", 0)
+                            or strict["primary_hits"] > counts["up"] + counts["down"]
+                            or strict["treat_hits"] > sensitivity.get("both", 0) + sensitivity.get("treat_only", 0)):
+                        return None
+                    extra["holm"] = {**strict, "alpha": proteomics_differential.ALPHA, "file_in_zip": "protein-holm.csv"}
                 return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts, **extra}
         if workflow_id == vcf_overview.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in vcf_overview.SUMMARY_FIELDS}
@@ -510,6 +520,12 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                             or mapped["reference_disagreements"] > mapped["reference_assigned"]):
                         return None
                     counts.update(mapped)
+                    if "review" in record["pbmc_reference"]:
+                        decisions = {k: record["summary"][k] for k in ("reference_supported", "reference_withheld")}
+                        if (not all(type(n) is int and n >= 0 for n in decisions.values())
+                                or sum(decisions.values()) != counts["reference_assigned"]):
+                            return None
+                        counts.update(decisions)
                 review_fields = ("dc_rescue_candidates", "platelet_rescue_candidates", "rescue_conflicts")
                 if any(key in record["summary"] for key in review_fields):
                     review = {key: record["summary"][key] for key in review_fields}
@@ -792,7 +808,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_proteomics_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
                                         comparison: str | None = None, reference: str | None = None,
                                         min_abs_log2fc: float = 0.0, limma_treat: bool = False) -> dict[str, Any]:
-        """Prepare a paired demo or reuse protein QC with sample_id/group TSV and optional pair_id. Prespecify |log2 FC| margin (0–10). Optional limma_treat adds a separate complete-case sensitivity comparison for independent uploads with positive margin and at least 100 testable complete proteins. Requires R, limma and statmod. Approve real plans in the browser."""
+        """Prepare a paired demo or reuse protein QC with sample_id/group TSV and optional pair_id. Prespecify |log2 FC| margin (0–10). Read protein-holm.csv for strict calls across all tests in a job. Keep BH screening separate. Optional limma_treat requires independent uploads, positive margin, 100 testable complete proteins and R/limma/statmod. Approve real plans in the browser."""
         if limma_treat and (source_job_id is None or min_abs_log2fc <= 0):
             raise ToolError("TREAT 复核需要上传的独立样本和大于 0 的变化阈值。")
         if not 0 <= min_abs_log2fc <= 10:
@@ -1106,7 +1122,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_singlecell_clustering(source_job_id: str | None = None, resolution: float = singlecell_cluster.DEFAULT_RESOLUTION,
                                       panel: Literal["none", "pbmc", "custom"] | None = None,
                                       marker_table: str | None = None) -> dict[str, Any]:
-        """Prepare Leiden clustering from H5AD QC or a demo. For human PBMC uploads, panel=pbmc adds separate six-lineage reference candidates if gene coverage permits, plus DC/platelet marker review. Cluster labels are unchanged. Custom TSV fields are cell_type and gene_symbol. Approve real jobs on the web."""
+        """Prepare Leiden clustering from H5AD QC or a demo. For human PBMC uploads, panel=pbmc adds six-lineage reference candidates if coverage permits. Use reviewed_candidate in pbmc-reference.csv and inspect pbmc-needs-review.csv separately. No relabeling. Custom TSV fields are cell_type and gene_symbol. Approve real jobs on the web."""
         if source_job_id is not None and allow_teaching_submit:
             raise ToolError("此连接器只接收教学任务。真实数据可在网页提交，或使用默认审阅连接。")
         if marker_table is not None and len(marker_table) > singlecell_cluster.MAX_MARKER_BYTES:

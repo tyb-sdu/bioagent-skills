@@ -59,6 +59,8 @@ def evaluate(root, prefix):
                             [clusters[i] for i in ix])
     result["reviewed"] = {"agreement": verified}
     report(prefix + "-reviewed", **verified, excluded=len(labels)-len(ix))
+    assert verified["assigned"] - verified["correct"] < atlas["assigned"] - atlas["correct"]
+    assert verified["correct"] >= .95 * atlas["correct"]
     for target, flag in (("DC", "dc"), ("Mk", "platelet")):
         expected, chosen = labels == target, passed == broad[target]
         full = binary(int((expected & chosen).sum()), int((~expected & chosen).sum()),
@@ -101,9 +103,31 @@ def evaluate(root, prefix):
     return result
 
 
+def review_edges():
+    from scipy.sparse import csr_matrix
+
+    # Includes a self-loop, an isolated pair, an unresolved cell, a marker rescue and a conflict.
+    graph = csr_matrix([[9, 1, 0, 0, 0, 0], [1, 0, 1, 6, 0, 0], [0, 1, 0, 0, 0, 0],
+                        [0, 6, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]])
+    flags = {key: np.zeros(6, dtype=bool) for key in ("dc_rescue", "platelet_rescue", "rescue_conflict")}
+    flags["platelet_rescue"][4] = True
+    flags["rescue_conflict"][5] = True
+    predictions = ["B cell"]*3 + ["", "Platelet", "Dendritic cell"]
+    review = pbmc_consistency.assess(graph, predictions, flags)
+    assert review["label"].tolist() == ["", "B cell", "", "", "Platelet", ""]
+    assert review["count"][0] == 1 and review["share"][1] == .25 and graph[0, 0] == 9
+    assert review["reason"].tolist() == ["weak_neighborhood", "neighbors", "weak_neighborhood",
+                                         "unassigned", "rare_markers", "marker_conflict"]
+    permutation = np.array([4, 0, 2, 5, 3, 1])
+    reordered = pbmc_consistency.assess(graph[permutation][:, permutation], np.asarray(predictions)[permutation],
+                                        {k: v[permutation] for k, v in flags.items()})
+    assert np.array_equal(reordered["label"], review["label"][permutation])
+
+
 if __name__ == "__main__":
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Run this benchmark on GitHub Actions.")
+    review_edges()
     root = Path(os.environ["RUNNER_TEMP"])
     results = {"CTRL": evaluate(root, "ifnb"), "STIM": evaluate(root, "second")}
     (root / "ifnb-check.json").write_text(json.dumps(results, indent=2))

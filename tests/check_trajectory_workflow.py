@@ -793,12 +793,18 @@ def check_proteomics_differential_upload(store, request):
         assert all(float(row["ci95_abs_lower_bound"]) > .5 for row in review)
         assert [int(row["review_rank"]) for row in review] == list(range(1, len(review)+1))
         assert few["review_rank"] == few["ci95_abs_lower_bound"] == ""
+        assert few["p_holm"] == few["holm_direction"] == ""
+        strict = list(csv.DictReader(archive.read("protein-holm.csv").decode().splitlines()))
+        assert result["summary"]["holm"]["tests"] == 4 and result["summary"]["holm"]["treat_hits"] == 0
+        assert result["summary"]["holm"]["primary_hits"] == len(strict)
+        assert all(r["method"] == "paired" and float(r["p_holm"]) <= .05 for r in strict)
         assert few["exploratory_rank"] == ""
         assert sorted(int(r["exploratory_rank"]) for r in rows.values() if r["status"] == "tested") == [1, 2, 3, 4]
     null = json.loads(request("POST", "/api/jobs", {**payload, "min_abs_log2fc": 10}))
     wait_for_completed(store, json.loads(request("POST", f"/api/jobs/{null['id']}/submit", {})))
     with ZipFile(store.artifact(null["id"], "proteomics-differential.zip")) as archive:
         assert not list(csv.DictReader(archive.read("protein-review.csv").decode().splitlines()))
+        assert not list(csv.DictReader(archive.read("protein-holm.csv").decode().splitlines()))
         assert b"No proteins passed the BH threshold" in archive.read("figure.svg")
 
 

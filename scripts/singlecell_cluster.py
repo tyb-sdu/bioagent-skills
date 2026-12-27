@@ -39,6 +39,7 @@ METHOD = "先进行质控、归一化及 PCA，再对 UMAP 使用的邻居图做
 LIMITS = "面板标签属于探索性注释。无适用标记或证据冲突时保留未定状态。群标记用于描述表达差异。"
 SOURCES = {**singlecell.SOURCES, "Leiden 方法": "https://doi.org/10.1038/s41598-019-41695-z",
            "Ding et al. · PBMC reference": "https://doi.org/10.1038/s41587-020-0465-8",
+           "Local label consistency · CellTypist tutorial": "https://celltypist.readthedocs.io/en/stable/notebook/celltypist_tutorial_cv.html",
            "Azimuth · PBMC marker reference": "https://azimuth.hubmapconsortium.org/references/human_pbmc/",
            "Single-cell best practices · annotation": "https://www.sc-best-practices.org/cellular-structure/annotation/",
            "Seurat PBMC3k 标记": "https://satijalab.org/seurat/articles/pbmc3k_tutorial",
@@ -123,7 +124,7 @@ def prepare_plan(request, *, upload=None, options=None, markers=None):
     source = "内置合成数据" if demo else f"H5AD · {qc['counts_source']} · 样本列 {qc['sample_column']}"
     return {"id": WORKFLOW_ID, "title": TITLE, "request": request, "engine": "Leiden / UMAP",
             "input_mode": "demo" if demo else "h5ad", "input_summary": f"{source} · 分辨率 {resolution:g} · {PANEL_LABELS[panel]}",
-            "method": METHOD + (" 另用固定的人类 PBMC 参考模型给出逐细胞候选，证据不足时留空。"
+            "method": METHOD + (" 逐细胞参考候选另做近邻与稀有标记复核，证据不足单列，保留原始候选。"
                                 if not demo and panel == "pbmc" else ""),
             "limitations": LIMITS, "compute": "计算主机 CPU", "outputs": list(OUTPUTS),
             "settings": {"qc": qc, "resolution": resolution, "panel": panel}}
@@ -414,7 +415,7 @@ def _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, c
             axis.scatter(*coords[positive].T, color=color, s=20, edgecolors="white", linewidths=.24)
         axis.set_aspect("equal", adjustable="box")
     save_figure(figure, directory / "pbmc-review.png", directory / "pbmc-review.svg")
-    return summary, settings
+    return summary, settings, review
 
 
 def _report(directory, record, clusters, type_ids, decisions):
@@ -476,8 +477,13 @@ def _report(directory, record, clusters, type_ids, decisions):
         if ref["status"] == "computed":
             image = base64.b64encode((directory / "pbmc-reference.png").read_bytes()).decode("ascii")
             reference_html += (f'给出候选 {counts["reference_assigned"]} 个，留空 {counts["reference_unassigned"]} 个。'
-                               f'两种方法都有标签但不一致的细胞有 {counts["reference_disagreements"]} 个。</p>'
-                               f'<img alt="PBMC reference candidates" src="data:image/png;base64,{image}">'
+                               f'其中 {counts["reference_supported"]} 个通过复核，{counts["reference_withheld"]} 个转入待查。'
+                               f'原始逐细胞候选和群标签都有值但不一致的细胞有 {counts["reference_disagreements"]} 个。</p>'
+                               f'<img alt="Reviewed PBMC candidates" src="data:image/png;base64,{image}">'
+                               '<p>先看 reviewed_candidate。深灰色 Review 对应 pbmc-needs-review.csv，浅灰色 Unassigned 表示原模型已留空。'
+                               '复核只保留原候选，不改成近邻的类别。去掉自身后，至少两个同类近邻合计达到总边权的 25%，'
+                               '或原候选与树突状细胞、血小板的扩展标记复核一致，才予保留。两类稀有标记冲突时转入待查。'
+                               '邻居和模型来自同一表达数据，复核不构成独立验证。稀有或孤立细胞更容易被搁置。</p>'
                                '<p>六类候选单独列在压缩包的 pbmc-reference.csv，不改变聚类或群标签。血小板类含巨核细胞。'
                                '至少检出 2 个支持基因、最高分 ≥ 0.60 且领先 ≥ 0.20 才报告。分值未经概率校准。'
                                '模型无法可靠识别参考集以外的细胞类型，需结合标记表达复核。</p>')
@@ -555,10 +561,11 @@ def run_analysis(directory, mode, progress, *, settings):
     flags, settings_review, reference = {}, None, None
     if panel is PBMC and summaries:
         _pbmc_markers(directory, normalized, symbols, clusters, summaries)
-        flags, settings_review = _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, clusters, labels)
+        flags, settings_review, signals = _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, clusters, labels)
         if mode == "h5ad":
             reference, metrics = pbmc_reference.export(directory, normalized, _symbol_index(symbols)[0],
-                                                       retained, samples, coords, clusters, labels, writer)
+                                                       retained, samples, coords, clusters, labels, writer,
+                                                       graph=graph, signals=signals)
             flags.update(metrics)
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "settings": settings,
               "source_sha256": hashes, "embedding": embed,

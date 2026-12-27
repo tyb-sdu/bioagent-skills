@@ -61,8 +61,12 @@ def verify_delivery(store, output, source, tool, args, archive_name, link, stem,
                 (output / name).write_bytes(data)
             if upload:
                 assert finished["summary"]["limma_treat"]["tested"] == record["limma_treat"]["tested"]
+                assert "protein-holm.csv" in archive.namelist()
+                assert finished["summary"]["holm"]["tests"] == record["holm"]["tests"]
             else:
                 assert finished["summary"]["reference_assigned"] == record["summary"]["reference_assigned"]
+                assert "pbmc-needs-review.csv" in archive.namelist()
+                assert finished["summary"]["reference_supported"] == record["summary"]["reference_supported"]
             (output / (stem + "-report.html")).write_bytes(archive.read("report.html"))
         print("Verified stdio planning, Chrome approval and ZIP download, then MCP summary:", stem, flush=True)
         return finished["summary"]

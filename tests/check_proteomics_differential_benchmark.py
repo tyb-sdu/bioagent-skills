@@ -168,6 +168,12 @@ def main(output):
                                  protein_limma_treat=use_treat)
         wait_for_completed(store, store.submit(threshold["id"]))
         with ZipFile(store.artifact(threshold["id"], path.name)) as archive:
+            strict = json.loads(archive.read("run.json"))["holm"]
+            assert strict["tests"] == baseline["tested"] * (2 if use_treat else 1)
+            approved = list(csv.DictReader(archive.read("protein-holm.csv").decode().splitlines()))
+            assert len(approved) == strict["primary_hits"] + strict["treat_hits"]
+            assert all(float(r["p_holm"]) <= .05 for r in approved)
+            assert b"protein-holm.csv" in archive.read("report.html")
             alt = {r["protein_id"]: r for r in csv.DictReader(archive.read("protein-differential.csv").decode().splitlines())}
             assert alt.keys() == result.keys()
             sensitivity = check_results(alt, log_values, spikes, margin)
@@ -186,6 +192,15 @@ def main(output):
                     assert isclose(float(normal["fdr_bh"]), float(row["welch_bh_complete"]), abs_tol=1e-12)
                 via_mcp = read_job_summary(store, threshold["id"], WORKFLOW_ID, "abundance-tsv")
                 assert via_mcp["limma_treat"]["tested"] == len(values)
+                assert all(via_mcp["holm"][k] == strict[k] for k in ("tests", "primary_hits", "treat_hits", "alpha"))
+                assert all(r["welch_holm_joint"] == alt[r["protein_id"]]["p_holm"] for r in values)
+                assert {(r["method"], r["protein_id"]) for r in approved} == {
+                    (method, r["protein_id"]) for r in values
+                    for method, field in (("welch", "welch_holm_joint"), ("limma_treat", "treat_holm_joint"))
+                    if float(r[field]) <= .05}
+                for method, field in (("welch", "welch_holm_joint"), ("treat", "treat_holm_joint")):
+                    hits = {v["protein_id"] for v in values if float(v[field]) <= .05}
+                    print("CPTAC strict delivery", method, "spikes", len(hits & spikes), "background", len(hits - spikes))
                 for key in ("both", "welch_only", "treat_only"):
                     assert via_mcp["limma_treat"][key] == check[key] == sum(r["comparison"] == key for r in values)
                 for name in ("protein-treat.csv", "protein-treat.svg", "protein-treat.png"):
@@ -201,6 +216,7 @@ def main(output):
                                          "min_abs_log2fc": margin, "limma_treat": True},
                                         path.name, "定量蛋白组差异丰度结果包", "protein-treat", upload=matrix)
             assert delivered["limma_treat"] == via_mcp["limma_treat"]
+            assert delivered["holm"] == via_mcp["holm"]
     summary = {"source": SOURCE, "source_sha256": sha256(raw).hexdigest(), "publication": PUBLICATION,
                "reference": "6C (2.22 fmol/μL UPS1)", "comparison": "6D (6.67 fmol/μL UPS1)", "samples": SAMPLES,
                "preparation": "Published MaxLFQ columns; remove reverse and site-only hits, retain UPS1 in mixed groups.",

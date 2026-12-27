@@ -300,7 +300,7 @@
                   <option value="custom">上传自定义标记面板</option>
                 </select>
               </label>
-              <p class="help">仅适用于人类外周血。PBMC 面板保留群标签，另列树突状细胞和血小板复核信号。上传数据的基因覆盖足够时，压缩包还提供六类逐细胞参考候选及图表，证据不足的细胞留空。</p>
+              <p class="help">PBMC 面板仅适用于人类外周血。基因覆盖足够时，逐细胞候选会核对近邻和稀有标记。请先查看 reviewed_candidate，证据不足的候选单列在 pbmc-needs-review.csv。原始标签保留。</p>
               <div id="singlecell-panel-file" hidden>
                 <label for="singlecell-markers">标记面板 TSV（最多 64 KiB）
                   <input id="singlecell-markers" type="file" accept=".tsv">
@@ -357,7 +357,7 @@
             <label for="protein-margin">最小绝对 log₂ 倍数变化
               <input class="workflow" id="protein-margin" type="number" min="0" max="10" step="any" value="0">
             </label>
-            <p class="help">在看结果前确定阈值。0 表示检验有无变化，1 表示检验变化是否超过两倍或降至一半以下。保留全表，另按 95% 区间距零的距离排列通过 BH 筛查的候选。</p>
+            <p class="help">在看结果前确定阈值。0 表示检验有无变化，1 表示检验变化是否超过两倍或降至一半以下。除 BH 筛查外，结果包中的 protein-holm.csv 单列严格复核通过的检验。启用 TREAT 时，Holm 校正会同时计入两种方法，可能漏掉较弱的信号。</p>
             <label for="protein-treat">敏感性分析
               <select class="workflow" id="protein-treat">
                 <option value="off">仅做主分析</option>

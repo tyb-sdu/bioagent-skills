@@ -120,13 +120,71 @@ def score(rows, columns, key):
     return results
 
 
+def check_adjustment():
+    # Ties, missing sensitivity rows, and reordered values in the same family.
+    out, supplement = protein_multiplicity.holm([.5, .01, .001], [.01, 1.])
+    assert np.allclose(out, [1., .04, .005]) and np.allclose(supplement, [.04, 1.])
+    assert all(len(part) == 0 for part in protein_multiplicity.holm([]))
+    for value in (-.1, 1.01, np.nan, np.inf):
+        try:
+            protein_multiplicity.holm([value])
+        except ValueError:
+            continue
+        raise AssertionError("Invalid p accepted")
+    # The complete-case Welch subset is not an additional family. Include the partial protein only once.
+    tested = [{"protein_id": f"R{i}", "log2_fold_change": 1., "direction": "up", "p_value": p}
+              for i, p in enumerate([.001, .02, .08])]
+    with tempfile.TemporaryDirectory() as folder:
+        stats, th = proteomics_differential._strict_review(Path(folder), tested, "welch",
+                                                          [tested[0], tested[2]], [.002, .6])
+        assert stats["tests"] == 5 and stats["primary_hits"] == stats["treat_hits"] == 1
+        assert np.allclose([r["p_holm"] for r in tested], [.005, .06, .16])
+        assert np.allclose(th, [.008, .6])
+
+
+def simulation():
+    """Known truth. Evaluate the per-comparison error event, not just individual calls."""
+    from scipy.stats import binomtest
+
+    seed, runs, features, pairs, changing, rho = 47021, 2000, 100, 8, 20, .2
+    rng = np.random.default_rng(seed)
+    # Rows are independent paired log2 differences. Proteins within each pair share a sample component.
+    differences = (rng.normal(size=(runs, features, pairs)) * np.sqrt(1 - rho)
+                   + rng.normal(size=(runs, 1, pairs)) * np.sqrt(rho))
+    differences[:, :changing, :] += 1.5
+    z = differences.mean(axis=2) / (differences.std(axis=2, ddof=1) / np.sqrt(pairs))
+    raw = 2*t.sf(np.abs(z), pairs-1)
+    for j in range(features):
+        result = intensity_statistics.compare_log2(differences[0, j], np.zeros(pairs), paired=True)
+        assert np.isclose(result["p_value"], raw[0, j], rtol=1e-10, atol=1e-14)
+    bh = false_discovery_control(raw, axis=1)
+    holm = np.stack([protein_multiplicity.holm(family)[0] for family in raw])
+    assert np.all(holm >= bh - 1e-14)
+    data = {"seed": seed, "runs": runs, "proteins": features, "pairs": pairs, "positives": changing,
+            "correlation": rho, "shift_log2": 1.5, "alpha": .05}
+    for name, values in (("BH", bh), ("Holm", holm)):
+        false = (values[:, changing:] <= .05).sum(axis=1)
+        true = (values[:, :changing] <= .05).sum(axis=1)
+        events = int(np.count_nonzero(false))
+        interval = binomtest(events, runs).proportion_ci(confidence_level=.95, method="exact")
+        data[name] = {"runs_with_false_call": events, "family_error_fraction": events/runs,
+                      "monte_carlo_95ci": [float(interval.low), float(interval.high)],
+                      "mean_false_discovery_proportion": float(np.mean(false / np.maximum(1, true + false))),
+                      "mean_recall": float(true.mean() / changing)}
+    report("paired-known-truth", **data)
+    assert data["Holm"]["family_error_fraction"] < .075 and data["Holm"]["mean_recall"] > 0
+    return data
+
+
 def main():
+    check_adjustment()
+    simulated = simulation()
     raw = download(SOURCE, 8 * 1024 * 1024)
     def spike(r):
         return "_HUMAN_UPS" in r["Protein IDs"]
     cptac = [r for r in parse(raw) if r["Reverse"] != "+" and r["Only identified by site"] != "+"
              and (r["Potential contaminant"] != "+" or spike(r))]
-    outcomes = {"CPTAC": score(cptac, ["LFQ intensity " + name for name in SAMPLES], spike),
+    outcomes = {"simulation": simulated, "CPTAC": score(cptac, ["LFQ intensity " + name for name in SAMPLES], spike),
                 "cptac_sha256": hashlib.sha256(raw).hexdigest(), "cptac_source": SOURCE,
                 "comparison": {"expression": "identical uncentered log2 values, first 3 reference, last 3 comparison",
                                "eligibility": "positive finite intensity in all 6 samples, no imputation",
