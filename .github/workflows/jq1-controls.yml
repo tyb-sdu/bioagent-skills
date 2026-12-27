@@ -1,0 +1,29 @@
+name: BRD4 ligand preparation controls
+on:
+  push:
+    paths:
+      - '.github/workflows/jq1-controls.yml'
+      - 'tests/probe_jq1.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paired-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        identity: [ccd, neutral]
+        geometry: [ideal, relaxed]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the same pinned docking tools as the workbench
+        run: python -m pip install --only-binary=:all: '.[hsp90]'
+      - name: Compare ligand preparation on the fixed 3MXF control
+        run: python tests/probe_jq1.py ${{ matrix.identity }} ${{ matrix.geometry }}
