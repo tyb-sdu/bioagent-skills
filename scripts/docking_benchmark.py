@@ -144,7 +144,7 @@ def _atom_element(line):
     return name[:2] if name[:2] in {"CL", "BR"} else name[:1]
 
 
-def _receptor_atoms(pdb_text, chain):
+def _receptor_atoms(pdb_text, chain, exclude_residues=()):
     atoms, lines = [], []
     model_count = sum(line.startswith("MODEL ") for line in pdb_text.splitlines())
     if model_count > 1:
@@ -160,6 +160,8 @@ def _receptor_atoms(pdb_text, chain):
         except ValueError as error:
             raise DockingBenchmarkError("公开 PDB 的蛋白原子记录无法解析。") from error
         element = _atom_element(line)
+        if (chain, residue_number) in exclude_residues:
+            continue
         if not element or element in ("H", "D"):
             continue
         if not all(isfinite(value) and abs(value) <= 9000 for value in xyz):
@@ -340,7 +342,10 @@ def _run_case(root, case, progress, index):
     if crystal.GetNumHeavyAtoms() != ideal.GetNumHeavyAtoms() or _chemical_key(crystal) != _chemical_key(ideal):
         raise DockingBenchmarkError(f"{case.case_id} 共晶配体与 CCD 理想配体的化学连接不一致。")
     text = pdb_raw.decode("ascii", errors="strict")
-    receptor_lines, protein = _receptor_atoms(text, case.chain)
+    # 2XHT contains an incomplete terminal Lys224. The fixed Hsp90 case omits it
+    # for the same reason, while the other public complexes retain their chain.
+    excluded = {(case.chain, 224)} if case.pdb == "2XHT" else set()
+    receptor_lines, protein = _receptor_atoms(text, case.chain, excluded)
     center_points = crystal.GetConformer().GetPositions()
     center = tuple(float(sum(float(point[axis]) for point in center_points) / len(center_points)) for axis in range(3))
     receptor_path = _prepare_receptor(directory, receptor_lines, case)
