@@ -69,8 +69,9 @@ def check(directory):
             receptor.write_text("\n".join([*atoms, "TER", "END", ""]))
             hsp90_case._receptor_pdbqt(root)
             frame = PoseBusters(config="redock", max_workers=0).bust(crystal, crystal, receptor)
-            print(entry, ligand, crystal.GetNumHeavyAtoms(), list(frame.columns), flush=True)
-            assert len(frame) == 1 and bool(frame["rmsd_within_threshold"].iloc[0])
+            print(entry, ligand, crystal.GetNumHeavyAtoms(), "reference flags",
+                  [key for key, ok in frame.iloc[0].items() if not ok], flush=True)
+            assert len(frame) == 1 and bool(frame["rmsd_≤_2å"].iloc[0])
 
 
 if __name__ == "__main__":
