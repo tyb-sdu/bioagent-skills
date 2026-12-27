@@ -31,11 +31,55 @@ for (design in commandArgs(trailingOnly=TRUE)) {
     keep <- is.finite(py$pvalue)
     check <- rep(NA_real_, nrow(py))
     check[keep] <- p.adjust(py$pvalue[keep], method="BH")
-    output <- data.frame(id=rownames(res), lfc=res$log2FoldChange, p=res$pvalue, q=res$padj, check=check)
+    tested <- is.finite(py$padj)
+    selected <- rep(NA_real_, nrow(py))
+    selected[tested] <- p.adjust(py$pvalue[tested], method="BH")
+    output <- data.frame(id=rownames(res), lfc=res$log2FoldChange, p=res$pvalue, q=res$padj,
+                         check=check, selected=selected)
     write.table(output, file.path(design, "reference.tsv"), sep="\t", quote=FALSE, row.names=FALSE)
 }
 writeLines(as.character(packageVersion("DESeq2")), "r-version.txt")
 """
+
+
+def evaluate(rows, effects, seed):
+    """Score both decisions on the same features, including independent-filter abstentions."""
+    import numpy as np
+    from scipy.stats import false_discovery_control
+
+    by_id = {r["feature_id"]: r for r in rows if r["status"] != "low_count"}
+    assert by_id.keys() == effects.keys()
+    available = [g for g, r in by_id.items() if r["pvalue"] is not None]
+    fixed = dict(zip(available, false_discovery_control([by_id[g]["pvalue"] for g in available])))
+    direction = {"up": 1, "down": -1}
+    production = {g: direction.get(r["status"], 0) for g, r in by_id.items()}
+    original = {g: int(np.sign(r["log2FoldChange"])) if fixed.get(g, 1.) <= .05 else 0
+                for g, r in by_id.items()}
+
+    def score(calls):
+        return signed_calls((int(np.sign(v)), calls[g]) for g, v in effects.items())
+
+    def errors(genes):
+        # Always use matched estimates, and expose omitted fits instead of substituting MLEs.
+        paired = [g for g in genes if by_id[g]["log2FoldChange_shrunk"] is not None
+                  and by_id[g]["log2FoldChange"] is not None]
+
+        def rmse(key):
+            return float(np.sqrt(np.mean([(by_id[g][key] - effects[g]) ** 2 for g in paired]))) if paired else None
+
+        return {"n": len(paired), "eligible": len(genes), "mle": rmse("log2FoldChange"),
+                "apeglm": rmse("log2FoldChange_shrunk")}
+
+    filtered = [g for g, r in by_id.items() if r["status"] == "independent_filtered"]
+    assert all(by_id[g]["pvalue"] is not None and by_id[g]["padj"] is None for g in filtered)
+    metrics = {"seed": seed, **score(production), "unfiltered_bh": score(original),
+               "independent_filtered": len(filtered),
+               "filtered_positives": sum(bool(effects[g]) for g in filtered),
+               "rmse": errors(effects), "rmse_changed": errors([g for g in effects if effects[g]]),
+               "rmse_null": errors([g for g in effects if not effects[g]])}
+    assert metrics["n"] == metrics["unfiltered_bh"]["n"] == 475
+    assert metrics["rmse"]["n"] > 0
+    return metrics, fixed
 
 
 def example(folder, name, *, seed=314159, magnitude=2.):
@@ -71,26 +115,31 @@ def example(folder, name, *, seed=314159, magnitude=2.):
     (folder / "groups.tsv").write_bytes(group_bytes)
     (folder / "counts.tsv").write_bytes(count_bytes)
     inputs = differential.read_inputs(count_bytes, group_bytes, "case", "baseline")
-    # Keep this numerical cross-check on the exact unfiltered DESeq2 family.
-    # The production workflow enables independent filtering by default.
-    rows, result = differential.fit_model(inputs, lambda *_: None, independent_filter=False)
+    rows, result = differential.fit_model(inputs, lambda *_: None)
     assert result["summary"]["filtered"] == 5
-    assert result["settings"]["lfc_shrinkage"] == "apeglm_adaptive_cauchy"
+    assert result["settings"]["independent_filter"] and result["settings"]["lfc_shrinkage"]
     assert all("log2FoldChange_shrunk" in row for row in rows)
     with (folder / "python.tsv").open("w", newline="") as f:
         out = csv.writer(f, delimiter="\t")
         fields = ["feature_id", "log2FoldChange", "pvalue", "padj"]
         out.writerow(fields)
         out.writerows(["NA" if row[k] is None else row[k] for k in fields] for row in rows)
-    direction = {"up": 1, "down": -1}
-    expected = {f"ENSG{i + 1:011d}": int(np.sign(v)) for i, v in enumerate(log_effect[:-5])}
-    observed = {row["feature_id"]: direction.get(row["status"], 0) for row in rows if row["status"] != "low_count"}
-    assert expected.keys() == observed.keys()
-    truth = signed_calls((expected[g], observed[g]) for g in expected)
-    return rows, result["versions"], truth
+    effects = {f"ENSG{i + 1:011d}": float(v) for i, v in enumerate(log_effect[:-5])}
+    metrics, fixed = evaluate(rows, effects, seed)
+    if name == "independent" and magnitude == 2.:
+        reverse = differential.read_inputs(count_bytes, group_bytes, "baseline", "case")
+        reverse_rows, reverse_result = differential.fit_model(reverse, lambda *_: None)
+        assert reverse_result["settings"]["lfc_shrinkage"]
+        back = {r["feature_id"]: r["log2FoldChange_shrunk"] for r in reverse_rows}
+        pairs = [(r["log2FoldChange_shrunk"], back[r["feature_id"]]) for r in rows
+                 if effects.get(r["feature_id"]) and r["log2FoldChange_shrunk"] is not None
+                 and back[r["feature_id"]] is not None]
+        assert len(pairs) >= 75 and all(a * b < 0 for a, b in pairs)
+        metrics["reverse_sign_checked"] = len(pairs)
+    return rows, result["versions"], metrics, fixed
 
 
-def compare(folder, rows):
+def compare(folder, rows, fixed):
     import numpy as np
     from scipy.stats import spearmanr
 
@@ -106,10 +155,15 @@ def compare(folder, rows):
         if other["check"] == "NA":
             assert row["padj"] is None
             continue
-        assert abs(row["padj"] - float(other["check"])) < 1e-10
+        full_bh = fixed[row["feature_id"]]
+        assert abs(full_bh - float(other["check"])) < 1e-10
+        if other["selected"] == "NA":
+            assert row["padj"] is None and row["status"] == "independent_filtered"
+        else:
+            assert abs(row["padj"] - float(other["selected"])) < 1e-10
         if other["q"] != "NA":
             pairs.append((row["log2FoldChange"], float(other["lfc"]), row["pvalue"], float(other["p"]),
-                          row["padj"], float(other["q"])))
+                          full_bh, float(other["q"])))
     a, b, p, r, q, t = np.asarray(pairs).T
     strong = np.abs(b) >= 1
     return {"eligible": len(ref), "comparable": len(pairs), "reference_large_effects": int(strong.sum()),
@@ -125,7 +179,7 @@ def main(root):
     fits = {name: example(root / name, name) for name in designs}
     (root / "reference.R").write_text(R_SCRIPT)
     subprocess.run(["Rscript", "reference.R", *designs], cwd=root, check=True)
-    stats = {name: compare(root / name, fits[name][0]) for name in designs}
+    stats = {name: compare(root / name, fits[name][0], fits[name][3]) for name in designs}
     report = {"DESeq2": (root / "r-version.txt").read_text().strip(),
               "python": fits["paired"][1], "designs": stats}
     report["planted"] = {name: fits[name][2] for name in designs}

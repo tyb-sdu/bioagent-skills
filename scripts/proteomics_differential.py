@@ -62,10 +62,11 @@ B3	treatment	D3
 B4	treatment	D4
 """
 FIELDS = ("protein_id", *intensity_statistics.FIELDS, "detection_pattern", "comparison_fraction",
-          "reference_fraction", "exclusion_reason", "min_abs_log2fc", "ci95_abs_lower_bound", "review_rank")
+          "reference_fraction", "exclusion_reason", "min_abs_log2fc", "ci95_abs_lower_bound", "review_rank",
+          "exploratory_rank")
 EXCLUSIONS = {"neither": "两组均未检出", "comparison_only": "仅比较组检出", "reference_only": "仅参考组检出",
               "too_few_per_group": "至少一组观测不足", "too_few_pairs": "两侧观测数足够，完整配对不足",
-              "low_detection_fraction": "任一组检出比例低于 50%", "zero_variance": "标准误为零"}
+              "low_detection_fraction": "有效观测或完整配对比例低于 50%", "zero_variance": "标准误为零"}
 
 
 def describe_workflows():
@@ -144,11 +145,11 @@ def _diagnose(row, contrast):
     if row["status"] == "zero_variance":
         reason = "zero_variance"
     elif row["status"] == "insufficient_observations":
-        low_fraction = (a / contrast["n_comparison"] < MIN_DETECTION_FRACTION
-                        or b / contrast["n_reference"] < MIN_DETECTION_FRACTION)
+        complete = row["n_complete_pairs"]
         reason = (pattern if pattern != "both" else
                   "too_few_per_group" if min(a, b) < MIN_REPLICATES else
-                  "low_detection_fraction" if low_fraction else "too_few_pairs")
+                  "too_few_pairs" if complete is not None and complete < MIN_REPLICATES else
+                  "low_detection_fraction")
     row.update(detection_pattern=pattern, comparison_fraction=a / contrast["n_comparison"],
                reference_fraction=b / contrast["n_reference"], exclusion_reason=reason,
                min_abs_log2fc=contrast["min_abs_log2fc"])
@@ -158,8 +159,10 @@ def rank_candidates(tested):
     """Order only BH hits. This changes neither the tested family nor its p values."""
     for row in tested:
         row["ci95_abs_lower_bound"] = max(0., row["ci95_lower"], -row["ci95_upper"])
-    selected = sorted((r for r in tested if r["direction"] in ("up", "down")),
-                      key=lambda r: (-r["ci95_abs_lower_bound"], r["p_value"], r["protein_id"]))
+    ordered = sorted(tested, key=lambda r: (-r["ci95_abs_lower_bound"], r["p_value"], r["protein_id"]))
+    for rank, row in enumerate(ordered, 1):
+        row["exploratory_rank"] = rank
+    selected = [r for r in ordered if r["direction"] in ("up", "down")]
     for rank, row in enumerate(selected, 1):
         row["review_rank"] = rank
     return selected
@@ -226,13 +229,15 @@ img{{width:100%;height:auto}}{REPORT_STYLE}</style>
 BH 校正后 FDR ≤ {ALPHA:.0%}，丰度较高 {summary["up"]} 个，丰度较低 {summary["down"]} 个。
 观测数不足 {summary["insufficient_observations"]} 个，检验标准误为零 {summary["zero_variance"]} 个。</p>
 {warning}<img alt="横轴为 log₂ 倍数变化、纵轴为负 log₁₀ 校正 p 值的火山图" src="data:image/png;base64,{chart}">
-<p>仅对通过 BH 筛查的候选排序。按 95% 置信区间距零的距离从大到小排列，跨零时记为 0。
+<p>protein-review.csv 和 review_rank 仅列通过 BH 筛查的候选。按 95% 置信区间距零的距离从大到小排列，跨零时记为 0。
 右图最多展示前 8 个。完整清单见 protein-review.csv。排序不改变检验或校正结果，
 区间未对多重比较和筛选做调整，不能把前几名的假阳性比例视为已知。</p>
+<p>全表的 exploratory_rank 按同一规则为所有可检验蛋白排序，供设计独立复核时参考。
+{record["review"]["intervals_crossing_zero"]} 个受检蛋白的区间包含零。探索排名不改变显著性或方向判定。</p>
 <h2>检出覆盖和排除原因</h2><p>{reasons}。仅一组检出时不推断变化方向。图中左侧按两组检出样本数统计蛋白，右侧按互斥原因统计。</p>
 <img alt="两组检出样本数和蛋白检验资格" src="data:image/png;base64,{coverage}">
 <p>{proteomics.SCALE[record["scale"]]}。{observation}
-检验至少需要每组 3 个观测或 3 个完整配对。CSV 保留所有蛋白及检验状态。
+独立设计每组至少有 3 个且不少于半数的有效观测。配对设计至少有 3 个且不少于半数的完整配对。CSV 保留所有蛋白及检验状态。
 95% 置信区间为逐蛋白的区间。图上将极小的校正 p 值截到 10⁻³⁰⁰。</p>
 <p>{LIMITATIONS}</p><h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
 
@@ -279,6 +284,8 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
               "contrast": contrast, "summary": summary, "min_replicates": MIN_REPLICATES,
               "exclusions": {key: reasons[key] for key in EXCLUSIONS},
               "review": {"count": len(candidates), "ranking": "ci95_distance_from_zero",
+                         "exploratory_rank_scope": "all_tested",
+                         "intervals_crossing_zero": sum(r["ci95_abs_lower_bound"] == 0 for r in tested),
                          "ties": "raw p, then protein ID", "selection_adjusted": False},
               "test": "Two-sided t interval inversion for |log2 FC| above the prespecified margin, no variance moderation",
               "min_detection_fraction": MIN_DETECTION_FRACTION,

@@ -6,6 +6,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import tempfile
 
 import numpy as np
 from scipy.stats import ttest_ind, false_discovery_control
@@ -13,6 +15,7 @@ from scipy.stats import ttest_ind, false_discovery_control
 from bioagent_skills.public_source import download
 from bioagent_skills import intensity_statistics, proteomics_differential
 from check_proteomics_differential_benchmark import SOURCE, SAMPLES
+from score_accuracy import report, binary
 
 
 STAES = ("https://raw.githubusercontent.com/statOmics/msqrob2data/"
@@ -23,6 +26,31 @@ def parse(raw):
     return list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig")), delimiter="\t", quoting=csv.QUOTE_NONE))
 
 
+def limma_reference(log, ups):
+    """Run Bioconductor on the unchanged complete-case matrix, blinded to UPS labels."""
+    with tempfile.TemporaryDirectory() as tmp:
+        matrix, result = Path(tmp) / "log2.tsv", Path(tmp) / "fit.csv"
+        np.savetxt(matrix, log, delimiter="\t", fmt="%.17g")
+        process = subprocess.run(["Rscript", "--vanilla", Path(__file__).with_name("check_external_limma.R"),
+                                  matrix, result], stdout=subprocess.PIPE, text=True, check=True, timeout=90)
+        versions = dict(zip(("R", "limma", "statmod"), process.stdout.strip().split("\t"), strict=True))
+        with result.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        digest = hashlib.sha256(matrix.read_bytes()).hexdigest()
+    assert [int(r["row_id"]) for r in rows] == list(range(1, len(log) + 1))
+    effect, p, q = (np.array([float(r[k]) for r in rows]) for k in ("effect", "p_value", "q_value"))
+    assert np.allclose(effect, log[:, 3:].mean(axis=1) - log[:, :3].mean(axis=1), rtol=0, atol=1e-10)
+    assert np.allclose(q, false_discovery_control(p, method="bh"), rtol=1e-10, atol=1e-14)
+    called = q <= .05
+    order = np.argsort(p, kind="stable")
+    return {"versions": versions, "raw_log2_sha256": digest,
+            "bh": {"ups_higher": int(np.sum(called & ups & (effect > 0))),
+                   "ups_lower": int(np.sum(called & ups & (effect < 0))),
+                   "non_ups": int(np.sum(called & ~ups))},
+            "by_p": {"average_precision": float((np.cumsum(ups[order]) / np.arange(1, len(log)+1))[ups[order]].mean()),
+                     "top5_ups": int(ups[order[called[order]][:5]].sum()), "n": min(5, int(called.sum()))}}
+
+
 def score(rows, columns, key):
     assert len(columns) == 6, columns
     x = np.array([[float(r[c]) if r[c] not in ("", "NA", "NaN") else np.nan for c in columns] for r in rows])
@@ -31,7 +59,8 @@ def score(rows, columns, key):
     log = np.log2(x[ok])
     assert len(log) > 250 and ups.sum() >= 5
     corrected = log - np.median(log - log.mean(axis=1, keepdims=True), axis=0)
-    results = {"tested": len(log), "ups": int(ups.sum())}
+    results = {"tested": len(log), "ups": int(ups.sum()), "columns": columns,
+               "limma_trend_robust": limma_reference(log, ups)}
     for mode, matrix in (("reported", log), ("centered", corrected)):
         test = ttest_ind(matrix[:, 3:], matrix[:, :3], axis=1, equal_var=False)
         assert np.isfinite(test.pvalue).all()
@@ -64,20 +93,27 @@ def score(rows, columns, key):
                     assert np.allclose([r["ci95_abs_lower_bound"] for r in tested], minimum, atol=1e-11)
                     ranked_ids = np.lexsort((np.arange(len(order)), test.pvalue, -minimum))
                     assert [r["protein_id"] for r in selected] == [f"R{i:05d}" for i in ranked_ids if called[i]]
+                    assert np.array_equal(np.argsort([r["exploratory_rank"] for r in tested]), ranked_ids)
+                    stats["priority"] = {"k": 10, "ups_by_bound": int(ups[ranked_ids[:10]].sum()),
+                                         "ups_by_p": int(ups[order[:10]].sum())}
         results[mode] = stats
-    print(json.dumps(results), flush=True)
     return results
 
 
 def main():
-    from score_accuracy import report, binary
     raw = download(SOURCE, 8 * 1024 * 1024)
     def spike(r):
         return "_HUMAN_UPS" in r["Protein IDs"]
     cptac = [r for r in parse(raw) if r["Reverse"] != "+" and r["Only identified by site"] != "+"
              and (r["Potential contaminant"] != "+" or spike(r))]
     outcomes = {"CPTAC": score(cptac, ["LFQ intensity " + name for name in SAMPLES], spike),
-                "cptac_sha256": hashlib.sha256(raw).hexdigest()}
+                "cptac_sha256": hashlib.sha256(raw).hexdigest(), "cptac_source": SOURCE,
+                "comparison": {"expression": "identical uncentered log2 values, first 3 reference, last 3 comparison",
+                               "eligibility": "positive finite intensity in all 6 samples, no imputation",
+                               "methods": ["Welch", "limma lmFit + eBayes(trend=TRUE, robust=TRUE)"],
+                               "adjustment": "BH within method and contrast, threshold 0.05",
+                               "scope": "Technical spike-ins. Detection counts both directions, lower counts wrong signs. "
+                                        "Background calls are a diagnostic. No pooled estimate or method selection."}}
     raw = download(STAES, 8 * 1024 * 1024)
     groups = parse(raw)
     assert len(groups) == 3694 and sum("UPS" in r["Protein.Group"] for r in groups) == 31
@@ -88,12 +124,16 @@ def main():
     assert outcomes["CPTAC"]["reported"]["by_confidence_bound"]["top5_ups"] >= 3
     for source in ("CPTAC", "Staes_08_vs_02", "Staes_04_vs_02", "Staes_08_vs_04"):
         item = outcomes[source]
-        data = item["reported"]["bh"]
-        report(source, **binary(data["ups_higher"] + data["ups_lower"], data["non_ups"],
-                                item["ups"], item["tested"]), lower=data["ups_lower"],
-               rank=item["reported"]["by_confidence_bound"])
+        for method, case in (("reported", source), ("limma_trend_robust", source + "-limma")):
+            fit = item[method]
+            data = fit["bh"]
+            measures = binary(data["ups_higher"] + data["ups_lower"], data["non_ups"], item["ups"], item["tested"])
+            fit["metrics"] = {**measures, "lower": data["ups_lower"], "higher": data["ups_higher"]}
+            report(case, **fit["metrics"], method="Welch" if method == "reported" else method, priority=fit.get("priority"),
+                   rank=fit.get("by_confidence_bound", fit["by_p"]), average_precision_by_p=fit["by_p"]["average_precision"])
     assert outcomes["Staes_08_vs_02"]["reported"]["by_confidence_bound"]["top5_ups"] == 5
-    (Path(os.environ["RUNNER_TEMP"]) / "ups-check.json").write_text(json.dumps(outcomes, indent=2))
+    (Path(os.environ["RUNNER_TEMP"]) / "ups-check.json").write_text(
+        json.dumps(outcomes, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

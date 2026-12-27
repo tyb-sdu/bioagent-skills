@@ -70,20 +70,23 @@ def check_results(result, log_values, spikes, margin):
 
 
 def main(output):
-    # Regression check for the conservative missingness guard used by protein
-    # differential analysis. Three of six observations (50%) remain eligible,
-    # while two of six are excluded before any p-value is calculated.
+    # Keep the absolute count constant and vary only the denominator.
     import numpy as np
+    from bioagent_skills import proteomics_differential as pd
     eligible = intensity_statistics.compare_log2(
-        np.array([1., 2., 3., 4., 5., np.nan]),
-        np.array([1., 2., 3., 4., 5., np.nan]),
-        min_detection_fraction=.5)
-    assert eligible["status"] == "tested", eligible
-    sparse = intensity_statistics.compare_log2(
-        np.array([1., 2., np.nan, np.nan, np.nan, np.nan]),
+        np.array([1., 2., 3., np.nan, np.nan, np.nan]),
         np.array([1., 2., 3., 4., 5., 6.]),
-        min_detection_fraction=.5)
-    assert sparse["status"] == "insufficient_observations" and not sparse["p_value"], sparse
+        min_detection_fraction=pd.MIN_DETECTION_FRACTION)
+    assert eligible["status"] == "tested", eligible
+    for paired in (False, True):
+        a = np.array([1., 2., 3., np.nan, np.nan, np.nan, np.nan])
+        b = np.array([2., 1., 4., 3., 5., 6., 7.])
+        if paired:
+            a[3], b[3] = 4., np.nan  # both sides >=50%, only 3/7 complete pairs
+        assert intensity_statistics.compare_log2(a, b, paired=paired)["status"] == "tested"
+        sparse = intensity_statistics.compare_log2(a, b, paired=paired, min_detection_fraction=pd.MIN_DETECTION_FRACTION)
+        pd._diagnose(sparse, {"n_comparison": 7, "n_reference": 7, "min_abs_log2fc": 0.})
+        assert sparse["exclusion_reason"] == "low_detection_fraction" and sparse["p_value"] is None
     raw = download(SOURCE, 8 * 1024 * 1024)
     reader = csv.DictReader(StringIO(raw.decode("utf-8-sig"), newline=""), delimiter="\t", quoting=csv.QUOTE_NONE)
     intensities = [f"LFQ intensity {name}" for name in SAMPLES]

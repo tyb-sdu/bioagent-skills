@@ -16,9 +16,9 @@
 
 ### 稀有 PBMC 细胞的二次复核
 
-单细胞聚类先给出 Leiden 群级候选类型。树突状细胞和血小板/巨核细胞数量少，不能因为没有独立群就判定缺失。PBMC 面板任务另输出 `rare-cell-rescue.csv`，用多标记模块的逐细胞检出数、log1p 模块分数和邻接图支持生成 `candidate` 或 `high` 级别的复核建议。`pbmc-review.csv` 中的背景置换和保守标记仍保留，原有群标签不会被 rescue 结果静默改写。`Conflict` 表示树突状和血小板模块同时出现，需要检查双细胞、环境 RNA 或血小板黏附。
+单细胞聚类先给出 Leiden 群级候选类型。树突状细胞和血小板/巨核细胞数量少，不能因为没有独立群就判定缺失。PBMC 面板任务的结果压缩包包含保守复核表 `pbmc-review.csv` 和扩展复核表 `rare-cell-rescue.csv`。两表与群标签独立保存，计数不可相加。`high` 表示同时通过保守复核，`candidate` 表示仅通过扩展复核。`Conflict` 单列两种信号重合的细胞，需检查双细胞、环境 RNA 或血小板黏附。
 
-该二次复核只作为稀有群的候选筛查，面板设计参考 [CellTypist](https://doi.org/10.1038/s41592-022-01436-6) 与 [sc-best-practices 的细胞类型注释建议](https://www.sc-best-practices.org/cellular_structure/annotation.html)。应在独立样本、蛋白标签或实验验证中确认细胞身份。GitHub Actions 的 PBMC3k 和 IFNB 检查分别报告树突状细胞与血小板/巨核细胞的 precision、recall 和 F1，不能把模块候选当作全数据集的细胞类型准确率。
+扩展的树突状细胞筛查沿用 [Azimuth 人类 PBMC 参考中的 cDC2 标记](https://azimuth.hubmapconsortium.org/references/human_pbmc/)，不覆盖所有树突状细胞亚型。同一细胞检出至少两个标记即可进入复核。若只检出一个，还需整批通过原有背景检查且至少两个阳性近邻合计占边权的 10% 或以上。血小板筛查要求至少两个标记同现，合计占原始计数的 1% 或以上。这些是项目的探索性筛查阈值。参见 [Single-cell best practices 注释指南](https://www.sc-best-practices.org/cellular-structure/annotation/)。GitHub Actions 的 PBMC3k 和 IFNB 检查分别报告两类信号的精确率、召回率和 F1，不能替代独立样本验证。
 
 ## 怎样选择
 

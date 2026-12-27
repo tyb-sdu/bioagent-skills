@@ -228,7 +228,8 @@ def run_analysis(directory, mode, progress, *, settings, parent=None):
         writer.writerows([sample, mapping[sample]["group"], *(mapping[sample][field] for field in factors)]
                          for sample in included)
     progress(22, "正在按生物学样本拟合伪批量差异表达。")
-    result = differential.fit_inputs(directory, differential.Inputs(included, genes, matrix, groups, contrast, design), progress)
+    result = differential.fit_inputs(directory, differential.Inputs(included, genes, matrix, groups, contrast, design),
+                                     progress, bulk=False)
     used_cells = sum(row[5] for row in coverage if row[-1] == "included")
     id_label = "聚类群" if mode == "cluster-job" else "细胞类型"
     links = " · ".join(f'<a href="{url}">{title}</a>' for title, url in SOURCES.items())

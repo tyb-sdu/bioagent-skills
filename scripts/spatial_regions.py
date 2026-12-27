@@ -180,7 +180,8 @@ def _fit(directory, genes, counts, eligible, donors, progress):
     fit_dir.mkdir()
     try:
         differential.require_analysis_dependencies()
-        fit = differential.fit_inputs(fit_dir, differential.Inputs(labels, genes, matrix, groups, contrast, design), progress)
+        fit = differential.fit_inputs(fit_dir, differential.Inputs(labels, genes, matrix, groups, contrast, design),
+                                      progress, bulk=False)
     except differential.DifferentialError as error:
         return "model_unavailable", {"reason": str(error)}, len(by_donor), names
     merge_figure(directory, fit_dir, "volcano")

@@ -140,7 +140,8 @@ def run_analysis(directory, mode, progress, *, plan, source):
             raise AccessibilityError("无法读取共识峰 BED、计数矩阵或分组表。") from error
     labels, contrast, design = _design(samples, groups, plan["contrast"]["comparison"], plan["contrast"]["reference"])
     rows, result = differential.fit_model(differential.Inputs(samples, features, counts, labels, contrast, design),
-                                          progress, feature_label="峰", max_test_features=MAX_TEST_PEAKS)
+                                          progress, feature_label="峰", max_test_features=MAX_TEST_PEAKS,
+                                          independent_filter=False, shrink=False)
     progress(88, "正在生成差异峰表、火山图和报告。")
     with (directory / TABLE).open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")

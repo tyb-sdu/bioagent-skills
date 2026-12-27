@@ -51,6 +51,15 @@ def check_conflict_rules():
     assert signals["dc_screen"].tolist() == [True, True, True, False, False]
     assert signals["background"]["upper_95"] == 3 and not signals["dc"].any()
     assert signals["platelet"].tolist() == [False, False, False, False, True]
+    assert signals["platelet_rescue"].tolist() == [False, False, False, True, True]
+    assert signals["rescue_conflict"].tolist() == [True, False, False, False, False]
+    assert not signals["dc_rescue"].any()
+    direct = csr_matrix([[1, 1, 0, 0, 198], [1, 1, 1, 1, 196], [3, 0, 0, 0, 197]])
+    isolated = pbmc_review.examine(direct, csr_matrix((3, 3)), idx, sample[:3])
+    assert isolated["dc_rescue"].tolist() == [True, False, False]
+    assert isolated["rescue_conflict"].tolist() == [False, True, False]
+    assert not isolated["platelet_rescue"].any()
+    assert not pbmc_review.examine(patterns, network, {"CD1C": 0}, sample)["dc_rescue"].any()
     assert not pbmc_review.examine(patterns[:2], network[:2, :2], idx, sample[:2])["dc_screen"].any()
     assert not pbmc_review.examine(patterns, network, {}, sample)["platelet"].any()
     assert not pbmc_review.examine(patterns, network, {"CD1C": 0}, sample)["dc_screen"].any()
@@ -93,10 +102,10 @@ def compare_annotations(output, root, archive, barcodes, summary):
     assert "pbmc-review.svg" in archive.namelist()
     rescue = list(csv.DictReader(archive.read("rare-cell-rescue.csv").decode().splitlines()))
     assert len(rescue) == summary["retained"]
-    assert {"Dendritic cell", "Platelet", "Conflict"} >= {row["rare_type_suggestion"] for row in rescue
-                                                               if row["rare_type_suggestion"]}
-    assert int(summary["dc_rescue_candidates"]) >= summary["dc_flags"]
-    assert int(summary["platelet_rescue_candidates"]) >= summary["platelet_flags"]
+    rescue_counts = Counter(row["rare_type_suggestion"] for row in rescue)
+    assert set(rescue_counts) <= {"Dendritic cell", "Platelet", "Conflict", ""}
+    assert (rescue_counts["Dendritic cell"], rescue_counts["Platelet"], rescue_counts["Conflict"]) == (
+        summary["dc_rescue_candidates"], summary["platelet_rescue_candidates"], summary["rescue_conflicts"])
     rescue_by_cell = {int(row["cell_index"]): row for row in rescue}
     assert set(rescue_by_cell) == set(review)
     counts = Counter(r["review_flag"] for r in review.values())
@@ -164,7 +173,7 @@ def compare_annotations(output, root, archive, barcodes, summary):
                  if LINEAGE[label] != target and pred == target)
         rescue_metrics[flag] = binary(tp, fp, positives, len(refs))
         report("PBMC3k-rescue-" + flag, **rescue_metrics[flag])
-        assert rescue_metrics[flag]["precision"] is not None and rescue_metrics[flag]["recall"] > 0
+        assert tp > fp and tp > 0
     result["rescue"] = rescue_metrics
     (output / "annotation-check.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result))

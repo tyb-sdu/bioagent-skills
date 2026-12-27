@@ -136,11 +136,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                 return {"compute_host": host, **summary}
         if workflow_id == differential.WORKFLOW_ID:
             summary = {field: record["summary"][field] for field in DE_SUMMARY_FIELDS}
+            if "independent_filtered" in record["summary"]:
+                summary["independent_filtered"] = record["summary"]["independent_filtered"]
             if any(type(value) is not int or not 0 <= value <= differential.MAX_DE_FEATURES for value in summary.values()):
                 return None
             if (summary["samples"] != 8 or summary["total_features"] != 96
                     or summary["up"] + summary["down"] > summary["tested"]
-                    or summary["tested"] + summary["filtered"] + summary["unavailable"] != summary["total_features"]):
+                    or (summary["tested"] + summary["filtered"] + summary["unavailable"]
+                        + summary.get("independent_filtered", 0)) != summary["total_features"]):
                 return None
             return {"compute_host": host, "comparison": "treatment", "reference": "control", "fdr_threshold": differential.ALPHA, **summary}
         if workflow_id == plots.WORKFLOW_ID:
@@ -185,18 +188,20 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and counts["up"] + counts["down"] <= counts["tested"]):
                 extra = {}
                 if "exclusions" in record:
-                    reasons = {key: record["exclusions"].get(key, 0) for key in proteomics_differential.EXCLUSIONS}
+                    reasons = {key: record["exclusions"][key] for key in proteomics_differential.EXCLUSIONS
+                               if key != "low_detection_fraction" or "min_detection_fraction" in record}
                     margin = record["contrast"]["min_abs_log2fc"]
                     if (type(margin) not in (int, float) or not 0 <= margin <= 10
                             or not all(type(v) is int and v >= 0 for v in reasons.values())
                             or reasons["zero_variance"] != counts["zero_variance"]
                             or sum(reasons.values()) + counts["tested"] != counts["proteins"]):
                         return None
-                    fraction = record.get("min_detection_fraction", proteomics_differential.MIN_DETECTION_FRACTION)
-                    if type(fraction) not in (int, float) or not .0 < fraction <= 1.0:
-                        return None
-                    extra = {"min_abs_log2fc": margin, "min_detection_fraction": fraction,
-                             "exclusions": reasons}
+                    extra = {"min_abs_log2fc": margin, "exclusions": reasons}
+                    if "min_detection_fraction" in record:
+                        fraction = record["min_detection_fraction"]
+                        if type(fraction) not in (int, float) or not 0 < fraction <= 1:
+                            return None
+                        extra["min_detection_fraction"] = fraction
                 if "review" in record:
                     count = record["review"]["count"]
                     if (type(count) is not int or count != counts["up"] + counts["down"]
@@ -473,6 +478,13 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                         or sum(flags.values()) > counts["retained"]):
                     return None
                 counts.update(flags)
+                review_fields = ("dc_rescue_candidates", "platelet_rescue_candidates", "rescue_conflicts")
+                if any(key in record["summary"] for key in review_fields):
+                    review = {key: record["summary"][key] for key in review_fields}
+                    if (not all(type(n) is int and n >= 0 for n in review.values())
+                            or sum(review.values()) > counts["retained"]):
+                        return None
+                    counts.update(review)
                 if "dc_preliminary" in record["summary"]:
                     mapped = {k: record["summary"][k] for k in ("dc_mapped_genes", "platelet_mapped_genes", "dc_preliminary")}
                     if (not all(type(n) is int and n >= 0 for n in mapped.values())
