@@ -13,12 +13,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
     from .figure_export import CATEGORIES, REPORT_STYLE, save_figure
-    from . import pbmc_review, singlecell
+    from . import pbmc_reference, pbmc_review, singlecell
     from .gene_annotation import SYMBOL
     from .public_source import write_record
     from .singlecell_input import SingleCellError, read_h5ad
 else:
     from figure_export import CATEGORIES, REPORT_STYLE, save_figure
+    import pbmc_reference
     import pbmc_review
     import singlecell
     from gene_annotation import SYMBOL
@@ -37,6 +38,7 @@ OUTPUTS = ("report.html", "plot.png", "cell-clusters.csv", "cluster-markers.csv"
 METHOD = "先进行质控、归一化及 PCA，再对 UMAP 使用的邻居图做 Leiden 聚类，逐群计算标记基因和候选细胞类型。"
 LIMITS = "面板标签属于探索性注释。无适用标记或证据冲突时保留未定状态。群标记用于描述表达差异。"
 SOURCES = {**singlecell.SOURCES, "Leiden 方法": "https://doi.org/10.1038/s41598-019-41695-z",
+           "Ding et al. · PBMC reference": "https://doi.org/10.1038/s41587-020-0465-8",
            "Azimuth · PBMC marker reference": "https://azimuth.hubmapconsortium.org/references/human_pbmc/",
            "Single-cell best practices · annotation": "https://www.sc-best-practices.org/cellular-structure/annotation/",
            "Seurat PBMC3k 标记": "https://satijalab.org/seurat/articles/pbmc3k_tutorial",
@@ -121,7 +123,9 @@ def prepare_plan(request, *, upload=None, options=None, markers=None):
     source = "内置合成数据" if demo else f"H5AD · {qc['counts_source']} · 样本列 {qc['sample_column']}"
     return {"id": WORKFLOW_ID, "title": TITLE, "request": request, "engine": "Leiden / UMAP",
             "input_mode": "demo" if demo else "h5ad", "input_summary": f"{source} · 分辨率 {resolution:g} · {PANEL_LABELS[panel]}",
-            "method": METHOD, "limitations": LIMITS, "compute": "计算主机 CPU", "outputs": list(OUTPUTS),
+            "method": METHOD + (" 另用固定的人类 PBMC 参考模型给出逐细胞候选，证据不足时留空。"
+                                if not demo and panel == "pbmc" else ""),
+            "limitations": LIMITS, "compute": "计算主机 CPU", "outputs": list(OUTPUTS),
             "settings": {"qc": qc, "resolution": resolution, "panel": panel}}
 
 
@@ -465,6 +469,20 @@ def _report(directory, record, clusters, type_ids, decisions):
                  '自身检出一个标记且至少两个阳性近邻合计占邻边权重的 25% 或以上。'
                  '血小板候选需至少两个标记合计占原始计数的 1% 或以上。'
                  '原群标签不变。逐细胞依据见 rare-cell-rescue.csv，high 表示同时通过保守复核，不能解读为概率。</p>')
+    reference_html = ""
+    ref = record.get("pbmc_reference")
+    if ref:
+        reference_html = (f'<h2>逐细胞参考注释</h2><p>人类 PBMC · Ding 等。匹配 {ref["matched"]} / {ref["genes"]} 个参考基因。')
+        if ref["status"] == "computed":
+            image = base64.b64encode((directory / "pbmc-reference.png").read_bytes()).decode("ascii")
+            reference_html += (f'给出候选 {counts["reference_assigned"]} 个，留空 {counts["reference_unassigned"]} 个。'
+                               f'两种方法都有标签但不一致的细胞有 {counts["reference_disagreements"]} 个。</p>'
+                               f'<img alt="PBMC reference candidates" src="data:image/png;base64,{image}">'
+                               '<p>六类候选单独列在压缩包的 pbmc-reference.csv，不改变聚类或群标签。血小板类含巨核细胞。'
+                               '至少检出 2 个支持基因、最高分 ≥ 0.60 且领先 ≥ 0.20 才报告。分值未经概率校准。'
+                               '模型无法可靠识别参考集以外的细胞类型，需结合标记表达复核。</p>')
+        else:
+            reference_html += '基因覆盖不足，跳过参考注释。须匹配至少 70% 的参考基因，且各类均匹配至少 10 个支持基因。</p>'
     links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
     note = {"too_few_cells": "质控保留细胞不足 12 个。", "too_few_variable_genes": "有效变化的非线粒体基因不足。",
             "nonfinite_embedding": "UMAP 坐标不可用。", "computed": ""}[record["embedding"]["status"]]
@@ -480,7 +498,7 @@ img{{width:100%;height:auto}}th,td{{text-align:left;padding:.4rem .55rem;border-
 <tbody>{plot_rows}</tbody></table>
 <p>标记按群内与群外平均 log1p 表达差排序，并报告两边的检出比例。可用逐群样本构成检查样本偏倚。
 类型注释要求多个标记同时支持。分差为前两类的平均检出率差之差，不代表分类概率。一个群的标签统一用于该群细胞。</p><p>{rule}</p>
-{panel}<h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
+{reference_html}{panel}<h2>方法参考</h2><ul>{links}</ul></html>''', encoding="utf-8")
 
 
 def run_analysis(directory, mode, progress, *, settings):
@@ -534,10 +552,14 @@ def run_analysis(directory, mode, progress, *, settings):
            ((label, marker) for label, entries in panel.items() for marker in entries))
     progress(87, "正在打包聚类坐标、标记基因和注释依据。")
     type_ids = _plot(directory, coords, clusters, summaries, panel)
-    flags, settings_review = {}, None
+    flags, settings_review, reference = {}, None, None
     if panel is PBMC and summaries:
         _pbmc_markers(directory, normalized, symbols, clusters, summaries)
         flags, settings_review = _review_pbmc(directory, counts, symbols, graph, retained, samples, coords, clusters, labels)
+        if mode == "h5ad":
+            reference, metrics = pbmc_reference.export(directory, normalized, _symbol_index(symbols)[0],
+                                                       retained, samples, coords, clusters, labels, writer)
+            flags.update(metrics)
     record = {"workflow": WORKFLOW_ID, "input_mode": mode, "compute_host": socket.gethostname(), "settings": settings,
               "source_sha256": hashes, "embedding": embed,
               "summary": {"cells": int(counts.shape[0]), "genes": int(counts.shape[1]), "samples": len(groups),
@@ -546,7 +568,7 @@ def run_analysis(directory, mode, progress, *, settings):
                           "annotated_cells": sum(row[1] for row in summaries if row[4]),
                           "ambiguous_cells": sum(row[1] for row in summaries if row[5] == "ambiguous"),
                           "tie_resolved_cells": sum(row[5] for row in decisions if row[6] == "pbmc_cd3d_cd8b"), **flags},
-              "pbmc_review": settings_review,
+              "pbmc_review": settings_review, "pbmc_reference": reference,
               "annotation": {"min_cells": MIN_TYPE_CELLS, "min_supporting_markers": MIN_SUPPORTING_MARKERS,
                              "min_detection": MIN_DETECTION, "min_detection_delta": MIN_DETECTION_DELTA,
                              "min_score": MIN_SCORE, "min_margin": MIN_MARGIN},
@@ -566,4 +588,7 @@ def run_analysis(directory, mode, progress, *, settings):
             archive.write(directory / name, name)
         if panel is PBMC and summaries:
             archive.write(directory / "rare-cell-rescue.csv", "rare-cell-rescue.csv")
+        if reference and reference["status"] == "computed":
+            for name in pbmc_reference.FILES:
+                archive.write(directory / name, name)
     return list(OUTPUTS)

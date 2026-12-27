@@ -494,6 +494,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                         or sum(flags.values()) > counts["retained"]):
                     return None
                 counts.update(flags)
+                if (record.get("pbmc_reference") or {}).get("status") == "computed":
+                    mapped = {k: record["summary"][k] for k in
+                              ("reference_assigned", "reference_unassigned", "reference_disagreements")}
+                    if (not all(type(n) is int and n >= 0 for n in mapped.values())
+                            or mapped["reference_assigned"] + mapped["reference_unassigned"] != counts["retained"]
+                            or mapped["reference_disagreements"] > mapped["reference_assigned"]):
+                        return None
+                    counts.update(mapped)
                 review_fields = ("dc_rescue_candidates", "platelet_rescue_candidates", "rescue_conflicts")
                 if any(key in record["summary"] for key in review_fields):
                     review = {key: record["summary"][key] for key in review_fields}
@@ -1087,7 +1095,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_singlecell_clustering(source_job_id: str | None = None, resolution: float = singlecell_cluster.DEFAULT_RESOLUTION,
                                       panel: Literal["none", "pbmc", "custom"] | None = None,
                                       marker_table: str | None = None) -> dict[str, Any]:
-        """Prepare a Leiden demo or reuse completed H5AD QC. PBMC adds separate DC and platelet marker flags for review, never final cell assignments. Custom TSV fields are cell_type and gene_symbol. Approve real jobs on the web."""
+        """Prepare Leiden clustering from H5AD QC or a demo. For human PBMC uploads, panel=pbmc adds separate six-lineage reference candidates if gene coverage permits, plus DC/platelet marker review. Cluster labels are unchanged. Custom TSV fields are cell_type and gene_symbol. Approve real jobs on the web."""
         if source_job_id is not None and allow_teaching_submit:
             raise ToolError("此连接器只接收教学任务。真实数据可在网页提交，或使用默认审阅连接。")
         if marker_table is not None and len(marker_table) > singlecell_cluster.MAX_MARKER_BYTES:

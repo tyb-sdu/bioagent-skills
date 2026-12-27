@@ -100,6 +100,12 @@ def compare_annotations(output, root, archive, barcodes, summary):
     review = {int(r["cell_index"]): r for r in csv.DictReader(archive.read("pbmc-review.csv").decode().splitlines())}
     assert len(review) == summary["retained"]
     assert "pbmc-review.svg" in archive.namelist()
+    atlas_rows = {int(r["cell_index"]): r for r in csv.DictReader(archive.read("pbmc-reference.csv").decode().splitlines())}
+    assert set(atlas_rows) == set(review)
+    assert archive.read("pbmc-reference.png").startswith(b"\x89PNG") and "pbmc-reference.svg" in archive.namelist()
+    assert sum(bool(r["reference_candidate"]) for r in atlas_rows.values()) == summary["reference_assigned"]
+    assert sum(r["comparison"] == "disagree" for r in atlas_rows.values()) == summary["reference_disagreements"]
+    atlas_predictions = []
     rescue = list(csv.DictReader(archive.read("rare-cell-rescue.csv").decode().splitlines()))
     assert len(rescue) == summary["retained"]
     rescue_counts = Counter(row["rare_type_suggestion"] for row in rescue)
@@ -127,6 +133,9 @@ def compare_annotations(output, root, archive, barcodes, summary):
         prediction = cell["cell_type_candidate"] or "Unassigned"
         refs.append(LINEAGE[ref])
         predictions.append(cell["cell_type_candidate"])
+        mapped = atlas_rows[int(cell["cell_index"])]
+        assert mapped["cluster_candidate"] == cell["cell_type_candidate"] and mapped["cluster"] == cell["cluster"]
+        atlas_predictions.append(mapped["reference_candidate"])
         clusters.append(cell["cluster"])
         decision = decisions[cell["cluster"]]
         # Replay the original abstention rule on exactly the same clustering.
@@ -159,6 +168,10 @@ def compare_annotations(output, root, archive, barcodes, summary):
     print("PBMC3k review", result["dc"], result["platelet"])
     result["broad_agreement"] = labels(refs, predictions, clusters)
     report("PBMC3k", **result["broad_agreement"])
+    result["reference_agreement"] = atlas = labels(refs, atlas_predictions, clusters)
+    report("PBMC3k-reference", **atlas)
+    assert atlas["overall_agreement"] > .75
+    assert all(atlas["per_class"][key]["tp"] > 0 for key in ("Dendritic cell", "Platelet"))
     for flag in ("dc", "platelet"):
         f = result[flag]
         report("PBMC3k-" + flag, **binary(f["matched"], f["other"], f["reference_cells"], len(refs)))

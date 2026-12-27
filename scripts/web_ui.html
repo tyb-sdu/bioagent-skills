@@ -296,11 +296,11 @@
               <label for="singlecell-panel">细胞类型注释来源
                 <select class="workflow" id="singlecell-panel">
                   <option value="none">仅聚类和标记基因</option>
-                  <option value="pbmc">人类外周血 PBMC 标记</option>
+                  <option value="pbmc">人类外周血 PBMC 标记与逐细胞参考注释</option>
                   <option value="custom">上传自定义标记面板</option>
                 </select>
               </label>
-              <p class="help">PBMC 面板会核对 T 与 NK 候选冲突，另标出需复核的树突状细胞和血小板相关信号。保留原群标签，未定群留空。</p>
+              <p class="help">仅适用于人类外周血。PBMC 面板保留群标签，另列树突状细胞和血小板复核信号。上传数据的基因覆盖足够时，压缩包还提供六类逐细胞参考候选及图表，证据不足的细胞留空。</p>
               <div id="singlecell-panel-file" hidden>
                 <label for="singlecell-markers">标记面板 TSV（最多 64 KiB）
                   <input id="singlecell-markers" type="file" accept=".tsv">

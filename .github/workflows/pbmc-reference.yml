@@ -24,8 +24,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 --max-time 420 --max-filesize 1200000000 -o pbmcsca.tar.gz https://seurat.nygenome.org/src/contrib/pbmcsca.SeuratData_3.0.0.tar.gz
-          echo '6eb6dad07367ea8861027200196b096c  pbmcsca.tar.gz' | md5sum -c -
-          sha256sum pbmcsca.tar.gz
+          echo '5161e0e81ed72bb8d6f96b5cc776e04cce738600a3b439b1658fe648c2faf6cb  pbmcsca.tar.gz' | sha256sum -c -
           tar -tzf pbmcsca.tar.gz | head -n 40
           tar -xOzf pbmcsca.tar.gz pbmcsca.SeuratData/DESCRIPTION | grep -E '^(Version|Title|License)'
       - name: Read public counts without installing third-party package code

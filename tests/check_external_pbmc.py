@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from scipy.io import mmread
 
-from bioagent_skills import pbmc_review, singlecell, singlecell_cluster as cluster
+from bioagent_skills import pbmc_reference, pbmc_review, singlecell, singlecell_cluster as cluster
 
 
 def evaluate(root, prefix):
@@ -35,6 +35,22 @@ def evaluate(root, prefix):
     report(prefix, **detail, omitted=sorted(set(labels) - broad.keys()), excluded=len(labels)-len(ix))
     result = {"cells": len(labels), "source_sha256": hashlib.sha256((root / "ifnb.tar.gz").read_bytes()).hexdigest()}
     index, _ = cluster._symbol_index(symbols)
+    insufficient, empty = pbmc_reference.project(norm[:1], {})
+    assert insufficient["status"] == "insufficient_coverage" and not empty
+    info, mapped = pbmc_reference.project(norm, index)
+    assert info["status"] == "computed" and len(mapped) == len(labels)
+    candidates = np.asarray([r[0] for r in mapped])
+    atlas = score_labels([broad[labels[i]] for i in ix], [mapped[i][0] for i in ix],
+                         [clusters[i] for i in ix])
+    report(prefix + "-reference", **atlas, matched_genes=info["matched"], excluded=len(labels)-len(ix))
+    result["reference"] = {"model": info, "agreement": atlas}
+    for target, flag in (("DC", "dc"), ("Mk", "platelet")):
+        expected, chosen = labels == target, candidates == broad[target]
+        full = binary(int((expected & chosen).sum()), int((~expected & chosen).sum()),
+                      int(expected.sum()), len(labels))
+        report(prefix + "-reference-" + flag, **full)
+        assert full["tp"] > 0
+    assert atlas["overall_agreement"] > .75
     signals = pbmc_review.examine(matrix, graph, index, np.repeat(prefix, len(labels)))
     result["dc_background"] = signals["background"]
     result["broad_agreement"] = detail

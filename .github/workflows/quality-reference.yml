@@ -11,6 +11,8 @@ on:
       - 'tests/score_accuracy.py'
       - 'scripts/singlecell_cluster.py'
       - 'scripts/pbmc_review.py'
+      - 'scripts/pbmc_reference.py'
+      - 'scripts/pbmc-reference.json'
       - 'scripts/singlecell.py'
       - 'scripts/proteomics_differential.py'
       - 'scripts/intensity_statistics.py'
