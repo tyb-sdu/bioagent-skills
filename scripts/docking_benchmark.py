@@ -40,7 +40,10 @@ LIMITS = ("This is a pose-reproduction pilot on the listed holo structures. It d
           "experimental affinity, rank unseen ligands, or validate cross-docking.")
 RMSD_THRESHOLD = 2.0
 BOX_WIDTH = 20.0
-EXHAUSTIVENESS = 16
+# The public pilot keeps nine poses but uses a fixed moderate search budget so
+# four structures finish within a normal interactive job window. This setting
+# is recorded in run.json and is separate from the single-case 2XHT workflow.
+EXHAUSTIVENESS = 4
 POSE_LIMIT = 9
 SEED = 20261222
 MAX_PDB_BYTES = 8 * 1024 * 1024
