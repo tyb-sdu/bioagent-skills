@@ -31,7 +31,8 @@ HINT = ("Run only the requested demo. Poll get_job with the same job_id until it
         "plots and ZIPs in the final answer. Never ask for SSH, a password, or a web tunnel. "
         "If delivery fails retry get_job, never resubmit to download.")
 LABELS = {"report.html": "分析报告", "figures.zip": "可编辑图包", "plot.png": "结果图",
-          "hsp90-case.zip": "完整结果包", "run.json": "运行记录"}
+          "hsp90-case.zip": "完整结果包", "run.json": "运行记录",
+          "docking-benchmark.zip": "重对接完整结果包", "benchmark.csv": "四结构对照表"}
 
 
 class DeliveryError(Exception):

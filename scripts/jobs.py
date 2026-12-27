@@ -84,10 +84,7 @@ ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.O
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
 HEARTBEAT_SECONDS = 5
-# A compiled docking or alignment call can hold the Python GIL for several
-# minutes, so the in-process heartbeat thread cannot refresh SQLite during
-# that call. Keep stale recovery conservative while retaining the watchdog.
-STALE_AFTER_SECONDS = 600
+STALE_AFTER_SECONDS = 120
 logger = logging.getLogger(__name__)
 
 
@@ -627,8 +624,6 @@ class JobStore:
                     uploads[spatial_regions.INPUT_NAME] = h5ad
                 if section_donors is not None:
                     uploads[spatial_regions.DONORS_NAME] = section_donors
-            elif workflow is docking_benchmark:
-                plan = workflow.prepare_plan(request, custom=bool(uploads))
             elif workflow is ligand_docking:
                 plan = workflow.prepare_plan(request, protein=docking_protein, ligand=docking_ligand,
                                              shared_frame=False if docking_shared_frame is None else docking_shared_frame)
@@ -1192,8 +1187,6 @@ class JobStore:
             elif workflow is spatial_regions:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"],
                                                   parent=plan.get("source_job_id"))
-            elif workflow is docking_benchmark:
-                artifacts = workflow.run_analysis(directory, mode, progress)
             elif workflow is ligand_docking:
                 artifacts = workflow.run_analysis(directory, mode, progress, shared_frame=plan["shared_frame"])
             else:

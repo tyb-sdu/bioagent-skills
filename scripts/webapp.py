@@ -94,6 +94,7 @@ ARTIFACT_TYPES = {
     "report.html": "text/html; charset=utf-8",
     hsp90_case.ARCHIVE: "application/zip",
     docking_benchmark.ARCHIVE: "application/zip",
+    docking_benchmark.TABLE: "text/csv; charset=utf-8",
     ligand_docking.ARCHIVE: "application/zip",
     ligand_docking.POSES: "chemical/x-mdl-sdfile",
     "metrics.csv": "text/csv; charset=utf-8",

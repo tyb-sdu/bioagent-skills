@@ -108,7 +108,8 @@ def browser_job(record: dict, port: int) -> dict:
 def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode: str) -> dict | None:
     try:
         limit = 32 * 1024 if workflow_id in (differential.WORKFLOW_ID, singlecell_cluster.WORKFLOW_ID, spatial_expression.WORKFLOW_ID,
-                                              spatial_regions.WORKFLOW_ID, atac_differential.WORKFLOW_ID) else SUMMARY_LIMIT
+                                              spatial_regions.WORKFLOW_ID, atac_differential.WORKFLOW_ID,
+                                              docking_benchmark.WORKFLOW_ID) else SUMMARY_LIMIT
         with store.artifact(job_id, "run.json").open("rb") as report:
             raw = report.read(limit + 1)
         if len(raw) > limit:
@@ -350,28 +351,32 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and -100 < stats["top_score_kcal_mol"] < 100):
                 return {"compute_host": host, "pdb": "2XHT", "ligand": "C0Y", **stats}
         if workflow_id == docking_benchmark.WORKFLOW_ID:
-            summary = record["summary"]
-            required = ("cases", "poses_per_case", "top1_success", "best_pose_success", "valid_top1", "threshold_angstrom")
-            if any(key not in summary for key in required):
+            cases = record["cases"]
+            if not isinstance(cases, list) or len(cases) != len(docking_benchmark.CASES):
                 return None
-            counts = {key: summary[key] for key in required if key != "threshold_angstrom"}
-            threshold = summary["threshold_angstrom"]
-            cases = record.get("cases", [])
-            if (all(type(value) is int and value >= 0 for value in counts.values())
-                    and 1 <= counts["cases"] <= len(docking_benchmark.CASES)
-                    and counts["poses_per_case"] == docking_benchmark.POSE_LIMIT
-                    and counts["top1_success"] <= counts["best_pose_success"] <= counts["cases"]
-                    and counts["valid_top1"] <= counts["top1_success"]
-                    and type(threshold) in (int, float) and threshold == docking_benchmark.RMSD_THRESHOLD
-                    and isinstance(cases, list) and len(cases) == counts["cases"]):
-                short_cases = []
-                for item in cases:
-                    if not isinstance(item, dict) or not all(key in item for key in ("case_id", "pdb", "ligand", "top_rmsd_angstrom", "best_rmsd_angstrom", "best_pose_success")):
-                        return None
-                    if type(item["top_rmsd_angstrom"]) not in (int, float) or (item["best_rmsd_angstrom"] is not None and type(item["best_rmsd_angstrom"]) not in (int, float)):
-                        return None
-                    short_cases.append({key: item[key] for key in ("case_id", "pdb", "ligand", "label", "top_rmsd_angstrom", "best_rmsd_angstrom", "best_pose_success") if key in item})
-                return {"compute_host": host, **counts, "threshold_angstrom": threshold, "cases": short_cases}
+            rows = []
+            for case, item in zip(docking_benchmark.CASES, cases, strict=True):
+                if (item["case_id"], item["pdb"], item["ligand"]) != (case.case_id, case.pdb, case.ligand):
+                    return None
+                rank, poses, valid = (item[k] for k in ("best_pose_rank", "poses", "valid_pose_count"))
+                top, best = item["top_rmsd_angstrom"], item["best_rmsd_angstrom"]
+                first_ok, first_hit, any_hit = (item[k] for k in ("top1_valid", "top1_success", "best_pose_success"))
+                threshold = docking_benchmark.RMSD_THRESHOLD
+                if not (all(type(v) is int for v in (rank, poses, valid)) and 1 <= rank <= poses <= docking_benchmark.POSE_LIMIT
+                        and all(type(v) is bool for v in (first_ok, first_hit, any_hit))
+                        and int(first_ok) <= valid <= poses - int(not first_ok)
+                        and all(type(v) in (int, float) for v in (top, best)) and 0 <= best <= top <= 100
+                        and (rank == 1) == (best == top) and first_hit == (first_ok and top <= threshold)
+                        and (not first_hit or any_hit) and (not any_hit or (valid and best <= threshold))
+                        and (valid != poses or any_hit == (best <= threshold))):
+                    return None
+                rows.append({"case_id": case.case_id, "pdb": case.pdb, "ligand": case.ligand,
+                             "poses": poses, "valid_pose_count": valid, "best_pose_rank": rank,
+                             "top_rmsd_angstrom": top, "best_rmsd_angstrom": best,
+                             "top1_valid": first_ok, "top1_success": first_hit, "best_pose_success": any_hit})
+            summary = docking_benchmark.summarize(rows)
+            if record["summary"] == summary:
+                return {"compute_host": host, **summary, "case_results": rows}
         if workflow_id == atac_differential.WORKFLOW_ID:
             summary = record["summary"]
             names = ("samples", "total_features", "tested", "up", "down", "filtered", "unavailable")
@@ -763,10 +768,10 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
             raise ToolError(str(error)) from error
 
     @server.tool(annotations=planning)
-    def prepare_docking_benchmark(request: str = docking_benchmark.DEFAULT_REQUEST) -> dict[str, Any]:
-        """Prepare the four-case public RCSB protein–ligand redocking benchmark. After browser confirmation, use get_job for top-1/best-of-9 RMSD, the English report, figure and ZIP archive."""
+    def prepare_docking_benchmark() -> dict[str, Any]:
+        """Prepare the fixed 2XHT, 3MXF, 1M17 and 1IEP redocking benchmark. Follow the connector approval mode. Use get_job for rank-1 and any-pose recovery, PoseBusters checks, per-case RMSD, report, CSV and ZIP. No uploads."""
         try:
-            return browser_job(store.create(request, workflow_id=docking_benchmark.WORKFLOW_ID), port)
+            return browser_job(store.create(docking_benchmark.DEFAULT_REQUEST, workflow_id=docking_benchmark.WORKFLOW_ID), port)
         except JobError as error:
             raise ToolError(str(error)) from error
 
@@ -1495,8 +1500,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
                 bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID,
                 rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID, atac_peaks.WORKFLOW_ID,
-                atac_consensus.WORKFLOW_ID, atac_differential.WORKFLOW_ID, docking_benchmark.WORKFLOW_ID,
-                ligand_docking.WORKFLOW_ID)):
+                atac_consensus.WORKFLOW_ID, atac_differential.WORKFLOW_ID, ligand_docking.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

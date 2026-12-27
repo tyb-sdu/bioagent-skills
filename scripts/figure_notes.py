@@ -52,7 +52,7 @@ NOTES = {
     "bulk-atac-consensus": "Each fraction refers to the fragments of one sample that overlap the shared consensus set.",
     "bulk-atac-differential": "Each point represents a tested consensus interval. Positive effects indicate higher accessibility in the comparison group. The ranked panel shows up to eight by adjusted P, breaking ties by absolute effect and identifier.",
     "hsp90-structure-case": "Each row represents one predicted pose. RMSD is measured against the 2XHT ligand in the crystal frame. The highest-ranked pose and the closest pose can differ.",
-    "protein-ligand-docking-benchmark": "Each point is one public holo-complex redocking result. Rank 1 and best-of-nine RMSD are measured directly in the crystal frame after symmetry-equivalent atom mapping. A pass is pose reproduction for that complex, not an affinity estimate.",
+    "protein-ligand-docking-benchmark": "Each row is one holo complex. Compare Vina rank 1 with the minimum heavy-atom RMSD among up to nine returned poses in the crystal frame. No ligand alignment was applied. The closest pose requires the crystal reference. See benchmark.csv for separate RMSD and PoseBusters results.",
     "human-hsp90-ligand-docking": "Rank and score refer to predicted poses of the same input ligand. The second panel shows up to ten residues by increasing minimum distance to the first pose. Proximity does not establish a bond. A docking score does not measure experimental affinity.",
 }
 

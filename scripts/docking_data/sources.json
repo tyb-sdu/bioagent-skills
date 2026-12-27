@@ -1,0 +1,50 @@
+{
+  "1iep.pdb": {
+    "sha256": "7291d0af5a76ad03d6467344cce8aaa7502e3d7f1703ad4b1437ff5903a52083",
+    "url": "https://files.rcsb.org/download/1IEP.pdb"
+  },
+  "1m17.pdb": {
+    "sha256": "53a86528568ad630a6a556fd474f1fd54e698c89e9fb8dfb8239881e20191d2f",
+    "url": "https://files.rcsb.org/download/1M17.pdb"
+  },
+  "2xht.pdb": {
+    "sha256": "d775b69aff7bb39375004961592a27a64a1e9caf15c2ea67e71f4ca67a7b8726",
+    "url": "https://files.rcsb.org/download/2XHT.pdb"
+  },
+  "3mxf.pdb": {
+    "sha256": "1caf403e97c0ef3449f869a5bf83b300cd3f73cec50c488dccd8aaa101ea7fe5",
+    "url": "https://files.rcsb.org/download/3MXF.pdb"
+  },
+  "crystal-aq4.sdf": {
+    "sha256": "8725b3322ea922845c064e18f6c3f94ba03701155d8c6759554db2ab12386c28",
+    "url": "https://models.rcsb.org/v1/1m17/ligand?auth_asym_id=A&auth_seq_id=999&auth_comp_id=AQ4&encoding=sdf"
+  },
+  "crystal-c0y.sdf": {
+    "sha256": "0bcf3a63cf5e63fd3e35cb3980ca9a470fd1d7efa87734d3f5e197b5a9b8eaf1",
+    "url": "https://models.rcsb.org/v1/2xht/ligand?label_asym_id=B&encoding=sdf"
+  },
+  "crystal-jq1.sdf": {
+    "sha256": "2dcebb52c281b151bbf049c3a4bec3615c4e2f082fa99ca192ff51a584bfc6c5",
+    "url": "https://models.rcsb.org/v1/3mxf/ligand?auth_asym_id=A&auth_seq_id=1&auth_comp_id=JQ1&encoding=sdf"
+  },
+  "crystal-sti.sdf": {
+    "sha256": "d9014216b718e245e865a1bbbd697af3f1feddc347ad6fa2f31a019f5cf31713",
+    "url": "https://models.rcsb.org/v1/1iep/ligand?auth_asym_id=A&auth_seq_id=201&auth_comp_id=STI&encoding=sdf"
+  },
+  "ideal-aq4.sdf": {
+    "sha256": "ca37d8bf0aaab94e2e0d6fdbe1c74b9399038e29fbf37a34ed773c12fa0a77b9",
+    "url": "https://files.rcsb.org/ligands/download/AQ4_ideal.sdf"
+  },
+  "ideal-c0y.sdf": {
+    "sha256": "691b38ff4534cf826c33e532451506aafa4de45e58add493b364646586ad4fa0",
+    "url": "https://files.rcsb.org/ligands/download/C0Y_ideal.sdf"
+  },
+  "ideal-jq1.sdf": {
+    "sha256": "d2951c86938c4aa8a33ddcf8d281201f75b791a5ce1bf7751e0b71d280475137",
+    "url": "https://files.rcsb.org/ligands/download/JQ1_ideal.sdf"
+  },
+  "ideal-sti.sdf": {
+    "sha256": "40632f45778eb6d01bfb78502d777559590559d4ae7feb452be911501b9958cd",
+    "url": "https://files.rcsb.org/ligands/download/STI_ideal.sdf"
+  }
+}

@@ -111,10 +111,12 @@ async def verify(check_only):
     server = StdioServerParameters(command="bioagent-mcp", env={"BIOAGENT_JOBS_DIR": os.environ["BIOAGENT_JOBS_DIR"]})
     async with Client(server) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}
-        require({"list_workflows", "prepare_hsp90_case", "prepare_hsp90_ligand_docking", "get_job"} <= tools,
+        require({"list_workflows", "prepare_hsp90_case", "prepare_hsp90_ligand_docking",
+                 "prepare_docking_benchmark", "get_job"} <= tools,
                 "缺少 Hsp90 工作流所需的 MCP 工具。")
         catalog = await call_tool(client, "list_workflows")
-        require({WORKFLOW_ID, UPLOAD_ID} <= {workflow["id"] for workflow in catalog["workflows"]},
+        require({WORKFLOW_ID, UPLOAD_ID, "protein-ligand-docking-benchmark"}
+                <= {workflow["id"] for workflow in catalog["workflows"]},
                 "MCP 未登记 Hsp90 公开案例或上传工作流。")
         upload = await call_tool(client, "prepare_hsp90_ligand_docking")
         upload_url = f"{ORIGIN}/#workflow={UPLOAD_ID}"

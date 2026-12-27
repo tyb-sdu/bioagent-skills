@@ -58,7 +58,7 @@ METHODS = {
     "bulk-atac-differential": Method("exploratory", "独立样本或配对样本", "核对共识峰的构建、批次及重复。差异可及性不等同于靶基因表达变化。"),
     "human-hsp90-ligand-docking": Method("exploratory", "同一受体口袋内的预测构象", "仅限支持的人源 Hsp90α 结构。预测得分不能作为实测亲和力或药效证据。"),
     "hsp90-structure-case": Method("benchmark", "单一公开共晶结构", "2XHT 只验证已知案例的构象复现。单例表现不能外推到新配体或其他靶点。"),
-    "protein-ligand-docking-benchmark": Method("benchmark", "四个公开蛋白-小分子共晶结构", "只评估 2XHT、1IEP、1HSG、1M17 的刚性受体重对接姿势复现。2 Å RMSD 是预先登记的姿势判据，不能外推到亲和力、未见配体或跨对接。"),
+    "protein-ligand-docking-benchmark": Method("benchmark", "四个公开共晶，各计一次", "在已知口袋重对接同一配体。按首位构象和最多九个候选分别核对 2 Å 阈值及 PoseBusters 检查。不能外推到亲和力、未见配体或跨对接。"),
 
     "trajectory-geometry": Method("descriptive", "同一轨迹的连续帧", "相邻帧可能相关。几何变化本身不能证明动力学收敛或结合稳定性。"),
     "expression-matrix-qc": Method("descriptive", "样本列", "检查文库规模、零值和相似性，不能根据相关图直接删除样本。"),
