@@ -44,9 +44,14 @@ def metadata(ids):
             raise ValueError(str(response["errors"])[:400])
         data.update({row["rcsb_id"]: row for row in response["data"]["entries"]})
         time.sleep(.5)
-    if set(data) != set(ids):
-        raise ValueError(f"Missing RCSB metadata: {sorted(set(ids)-set(data))}")
-    return data
+    obsolete = []
+    for code in sorted(set(ids)-set(data)):
+        status = json.loads(get(f"https://data.rcsb.org/rest/v1/holdings/status/{code}"))
+        if status["rcsb_repository_holdings_combined"]["status_code"] != "OBS":
+            raise ValueError(f"Missing RCSB metadata for active entry {code}")
+        obsolete.append(code)
+        print("SKIP obsolete PDB ID", code)
+    return data, obsolete
 
 
 def eligible(row, ccd):
@@ -72,12 +77,14 @@ if __name__ == "__main__":
     ids = sorted(get(IDS).decode().upper().split())
     assert len(ids) == len(set(ids)) == 308 and all(re.fullmatch(r"[0-9A-Z]{4}_[0-9A-Z]{3}", x) for x in ids)
     digest = sha256(("\n".join(ids) + "\n").encode()).hexdigest()
-    rows = metadata(sorted({x[:4] for x in ids}))
+    rows, obsolete = metadata(sorted({x[:4] for x in ids}))
     seen = set()
     with (out / "human.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["pdb", "ccd", "uniprot", "chains", "resolution", "target"])
         for entry in ids:
+            if entry[:4] in obsolete:
+                continue
             result = eligible(rows[entry[:4]], entry[5:])
             if result:
                 if result[2] not in seen:
@@ -87,4 +94,4 @@ if __name__ == "__main__":
     print("CENSUS", len(ids), digest, "human targets", len(seen))
     assert seen
     (out / "provenance.json").write_text(json.dumps(dict(source=IDS, sha256_sorted=digest, count=len(ids),
-                                                        targets=len(seen)), indent=2) + "\n")
+                                                        obsolete=obsolete, targets=len(seen)), indent=2) + "\n")
