@@ -1,0 +1,44 @@
+name: Build independent PBMC reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pbmc-reference.yml'
+      - 'tests/build_pbmc_reference.py'
+      - 'tests/read_pbmcsca.R'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the independent Ding et al. PBMC training set
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 420 --max-filesize 1200000000 -o pbmcsca.tar.gz https://seurat.nygenome.org/src/contrib/pbmcsca.SeuratData_3.0.0.tar.gz
+          echo '6eb6dad07367ea8861027200196b096c  pbmcsca.tar.gz' | md5sum -c -
+          sha256sum pbmcsca.tar.gz
+          tar -tzf pbmcsca.tar.gz | head -n 40
+          tar -xOzf pbmcsca.tar.gz pbmcsca.SeuratData/DESCRIPTION | grep -E '^(Version|Title|License)'
+      - name: Read public counts without installing third-party package code
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends r-base-core r-cran-matrix
+          Rscript --vanilla tests/read_pbmcsca.R
+      - name: Fit and serialize numerical coefficients only
+        run: |
+          python -m pip install --only-binary=:all: numpy==2.2.6 scipy==1.15.3 scikit-learn==1.6.1
+          python tests/build_pbmc_reference.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pbmc-reference
+          path: ${{ runner.temp }}/pbmc-reference.json
+          if-no-files-found: error
