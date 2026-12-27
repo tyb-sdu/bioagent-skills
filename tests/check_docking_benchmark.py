@@ -162,6 +162,35 @@ def check_archive(output):
         return record, diagnostics
 
 
+def compare_baseline(record, output):
+    """Only CI reads the historical answer. Production ranks solely by Vina."""
+    baseline = Path(__file__).resolve().parents[1] / "docs/docking-validation/benchmark.csv"
+    with baseline.open(encoding="utf-8", newline="") as stream:
+        old = list(csv.DictReader(stream))
+    assert [row["case_id"] for row in old] == CASES
+    changes = []
+    for previous, case in zip(old, record["cases"], strict=True):
+        assert previous["case_id"] == case["case_id"]
+        row = {"case_id": case["case_id"], "prior_hit": previous["top1_success"],
+               "current_hit": case["top1_success"]}
+        for field in ("top_rmsd_angstrom", "best_rmsd_angstrom"):
+            row["prior_" + field] = float(previous[field])
+            row["current_" + field] = case[field]
+        changes.append(row)
+    with (output / "comparison.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(changes[0]))
+        writer.writeheader()
+        writer.writerows(changes)
+    # A valid near-native pose in second place cannot replace a lost first-place result.
+    for row in changes:
+        assert row["current_hit"], row
+        if row["case_id"] != "3MXF_JQ1":
+            assert row["prior_hit"] == "True"
+            for field in ("top_rmsd_angstrom", "best_rmsd_angstrom"):
+                assert row["current_" + field] <= row["prior_" + field] + .0002, row
+    return changes
+
+
 def publish_summary(record):
     summary = record["summary"]
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
@@ -234,9 +263,9 @@ def main(output):
     asyncio.run(receive(output, plan["id"], result["summary"]["compute_host"]))
     subprocess.run([*COMPOSE, "up", "-d", "--force-recreate", "--wait", "--wait-timeout", "60"], check=True)
     assert asyncio.run(tool("get_job", {"job_id": plan["id"]}))["status"] == "completed"
-    # 2XHT is the established single-case control. Score all other cases, including misses.
-    assert record["cases"][0]["top_rmsd_angstrom"] <= 2., record["cases"][0]
+    changes = compare_baseline(record, output)
     (output / "validation.json").write_text(json.dumps({"browser": "passed", "container_stdio": "passed",
+         "comparison_to_0.75.0": changes,
          "workbuddy_receiver": "byte-identical", "independent_sdf_rmsd": diagnostics,
          "reversed_atoms_and_5A_translation": "passed", "four_case_archive": "passed", "volume_persistence": "passed", "summary": summary}, indent=2) + "\n",
          encoding="utf-8")

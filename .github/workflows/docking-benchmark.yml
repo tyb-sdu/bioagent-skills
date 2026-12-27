@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/docking-benchmark.yml'
+      - 'docs/docking-validation/benchmark.csv'
       - 'deploy/hsp90/**'
       - 'scripts/fonts/**'
       - 'scripts/figure_export.py'

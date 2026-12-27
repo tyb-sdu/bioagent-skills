@@ -1,0 +1,28 @@
+name: Relaxed ligand panel control
+on:
+  push:
+    paths:
+      - '.github/workflows/relaxed-panel.yml'
+      - 'scripts/docking_benchmark.py'
+      - 'tests/probe_relaxed_panel.py'
+      - 'scripts/docking_data/**'
+      - 'scripts/hsp90_case.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  relaxed-panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the same pinned docking tools as the workbench
+        run: |
+          python -m pip install --only-binary=:all: '.[hsp90]'
+      - name: Compare all four frozen structures
+        run: python tests/probe_relaxed_panel.py

@@ -65,6 +65,31 @@ class DockingBenchmarkError(ValueError):
     """A reference or a required result failed verification."""
 
 
+def _relaxed_ligand(mol):
+    """Return a deterministic low-energy ETKDGv3/MMFF94s starting conformer.
+
+    The crystal reference remains untouched. This is a ligand-preparation step,
+    not a retrospective fit to the protein or to the crystal pose.
+    """
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    heavy = Chem.RemoveHs(mol)
+    params = AllChem.ETKDGv3()
+    params.randomSeed = engine.SEED
+    params.numThreads = 1
+    ids = list(AllChem.EmbedMultipleConfs(heavy, numConfs=32, params=params))
+    results = AllChem.MMFFOptimizeMoleculeConfs(heavy, numThreads=1, maxIters=1000,
+                                                mmffVariant="MMFF94s")
+    choices = [(energy, cid) for cid, (code, energy) in zip(ids, results, strict=True)
+               if code == 0 and isfinite(energy)]
+    if not choices:
+        raise DockingBenchmarkError("配体没有得到有效的 ETKDGv3/MMFF94s 起始构象。")
+    _, cid = min(choices)
+    selected = Chem.Mol(heavy, confId=cid)
+    return Chem.AddHs(selected, addCoords=True)
+
+
 def describe_workflows():
     return [{"id": WORKFLOW_ID, "title": TITLE, "engine": ENGINE, "input_modes": ["demo"],
              "outputs": list(OUTPUTS), "description": METHOD}]
