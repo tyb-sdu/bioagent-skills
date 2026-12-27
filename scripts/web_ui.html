@@ -358,6 +358,13 @@
               <input class="workflow" id="protein-margin" type="number" min="0" max="10" step="any" value="0">
             </label>
             <p class="help">在看结果前确定阈值。0 表示检验有无变化，1 表示检验变化是否超过两倍或降至一半以下。保留全表，另按 95% 区间距零的距离排列通过 BH 筛查的候选。</p>
+            <label for="protein-treat">敏感性分析
+              <select class="workflow" id="protein-treat">
+                <option value="off">仅做主分析</option>
+                <option value="on">增加 limma TREAT 对照图和明细表</option>
+              </select>
+            </label>
+            <p class="help">TREAT 仅用于两组独立样本，变化阈值须大于 0，至少有 100 个可检验的完整蛋白。计算主机须安装 R、limma 和 statmod。主分析结果不变。</p>
           </div>
           <div class="files" id="metabolomics-files" hidden>
             <label for="peak-table">峰面积 TSV（最多 4 MiB）
@@ -1897,6 +1904,10 @@
               data.comparison = byId('protein-comparison').value.trim();
               data.reference = byId('protein-reference').value.trim();
               data.min_abs_log2fc = byId('protein-margin').valueAsNumber;
+              if (byId('protein-treat').value === 'on') {
+                if (!(data.min_abs_log2fc > 0)) throw new Error('使用 TREAT 前请指定大于 0 的最小变化阈值。');
+                data.limma_treat = true;
+              }
               if (!Number.isFinite(data.min_abs_log2fc) || data.min_abs_log2fc < 0 || data.min_abs_log2fc > 10) {
                 throw new Error('请输入 0 至 10 的最小绝对 log₂ 倍数变化。');
               }

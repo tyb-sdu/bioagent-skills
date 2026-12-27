@@ -191,6 +191,7 @@ class JobStore:
                spatial_parent: str | None = None, spatial_region_options: dict | None = None,
                section_donors: bytes | None = None, protein_qc_parent: str | None = None,
                protein_min_abs_log2fc: float | None = None,
+               protein_limma_treat: bool | None = None,
                vcf: bytes | None = None, vcf_options: dict | None = None, peaks: bytes | None = None,
                metabolomics_qc_parent: str | None = None, microbiome_permanova: bool | None = None,
                rna_table: bytes | None = None, protein_table: bytes | None = None,
@@ -245,7 +246,8 @@ class JobStore:
                 or workflow is not singlecell and singlecell_options is not None
                 or workflow is not spatial and spatial_options is not None
                 or workflow not in (proteomics, proteomics_differential) and abundance_scale is not None
-                or workflow is not proteomics_differential and (protein_qc_parent is not None or protein_min_abs_log2fc is not None)
+                or workflow is not proteomics_differential and any(value is not None for value in
+                    (protein_qc_parent, protein_min_abs_log2fc, protein_limma_treat))
                 or workflow is not metabolomics_differential and metabolomics_qc_parent is not None
                 or workflow is not microbiome and microbiome_permanova is not None
                 or workflow is not multiomics and any(value is not None for value in
@@ -344,7 +346,8 @@ class JobStore:
                     table, abundance_scale = self._protein_qc_input(protein_qc_parent)
                 plan = workflow.prepare_plan(request, matrix=table, groups=groups, scale=abundance_scale,
                                              comparison=comparison, reference=reference,
-                                             min_abs_log2fc=0.0 if protein_min_abs_log2fc is None else protein_min_abs_log2fc)
+                                             min_abs_log2fc=0.0 if protein_min_abs_log2fc is None else protein_min_abs_log2fc,
+                                             limma_treat=False if protein_limma_treat is None else protein_limma_treat)
                 if table is not None:
                     uploads = {workflow.INPUT_NAME: table, workflow.GROUP_NAME: groups}
                 if protein_qc_parent is not None:

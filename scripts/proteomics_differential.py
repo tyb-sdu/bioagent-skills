@@ -10,13 +10,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
     from .figure_export import REPORT_STYLE, BLUE, ORANGE, save_figure
-    from . import differential, intensity_statistics, proteomics
+    from . import differential, intensity_statistics, protein_treat, proteomics
     from .expression import ExpressionError
     from .public_source import write_record
 else:
     from figure_export import REPORT_STYLE, BLUE, ORANGE, save_figure
     import differential
     import intensity_statistics
+    import protein_treat
     import proteomics
     from expression import ExpressionError
     from public_source import write_record
@@ -114,7 +115,8 @@ def _margin(value):
     return float(value)
 
 
-def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=None, reference=None, min_abs_log2fc=0.0):
+def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=None, reference=None,
+                 min_abs_log2fc=0.0, limma_treat=False):
     demo = matrix is None
     if demo:
         if any(value is not None for value in (groups, scale, comparison, reference)):
@@ -127,14 +129,19 @@ def prepare_plan(request, *, matrix=None, groups=None, scale=None, comparison=No
     samples = proteomics._header(proteomics._table(matrix, proteomics.MAX_TABLE_BYTES))
     contrast, _, _ = _design(samples, groups, comparison, reference)
     contrast["min_abs_log2fc"] = _margin(min_abs_log2fc)
-    return {"id": WORKFLOW_ID, "title": TITLE, "engine": "SciPy", "request": request,
+    protein_treat.validate(limma_treat, contrast, demo)
+    if limma_treat:
+        contrast["limma_treat"] = True
+    return {"id": WORKFLOW_ID, "title": TITLE, "engine": "SciPy + limma TREAT" if limma_treat else "SciPy", "request": request,
             "input_mode": "demo" if demo else "abundance-tsv", "outputs": list(OUTPUTS), "scale": scale, "contrast": contrast,
             "input_summary": f"{'内置教学数据' if demo else '蛋白丰度与分组 TSV'} · {len(samples)} 个样本",
             "method": (f"{comparison} 相对 {reference}。{proteomics.SCALE[scale]}。"
                        f"{METHODS[contrast['model']]}，逐蛋白报告有效观测数、log₂ 倍数变化与 95% 置信区间，"
                        f"检验绝对 log₂ 倍数变化是否超过 {min_abs_log2fc:g}。每组至少保留 {MIN_DETECTION_FRACTION:.0%} 的观测，"
                        "仅在实际检验的蛋白中做 BH 校正。"
-                       "通过筛查的候选按 95% 区间距零的距离排序。"),
+                       "通过筛查的候选按 95% 区间距零的距离排序。" +
+                       (" 同时在至少 100 个无缺失的受检蛋白上分别复核 Welch 和 limma TREAT，独立校正，不合并结果。"
+                        if limma_treat else "")),
             "limitations": LIMITATIONS, "compute": "计算主机 CPU"}
 
 
@@ -215,7 +222,18 @@ def _report(directory, record):
                "结合效应区间和独立样本复核候选。技术重复不能代替独立生物学样本。</p>"
                if min(contrast["n_comparison"], contrast["n_reference"]) == MIN_REPLICATES else "")
     margin = contrast["min_abs_log2fc"]
-    links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in SOURCES.items())
+    sensitivity = ""
+    check = record.get("limma_treat")
+    if check:
+        image = base64.b64encode((directory / "protein-treat.png").read_bytes()).decode("ascii")
+        sensitivity = (f'<h2>完整观测蛋白的敏感性分析</h2><p>仅保留全部样本都有观测的 {check["tested"]} 个受检蛋白。'
+                       f'在相同的 |log₂ FC| &gt; {margin:g} 门槛下，两种检验均通过 {check["both"]} 个，'
+                       f'仅 Welch 通过 {check["welch_only"]} 个，仅 TREAT 通过 {check["treat_only"]} 个。</p>'
+                       f'<img alt="Complete-case Welch and limma TREAT" src="data:image/png;base64,{image}">'
+                       '<p>limma TREAT 使用随平均丰度变化的方差趋势和稳健经验贝叶斯估计。两组采用共同的残差方差模型。'
+                       '两种检验各自在此子集中重新做 BH 校正，结果可能与主表不同。仅供复核，不合并显著名单。'
+                       '若缺失与丰度相关，完整观测子集仍可能有选择偏倚。详见压缩包内的 protein-treat.csv。</p>')
+    links = "".join(f'<li><a href="{url}">{label}</a></li>' for label, url in record["citations"].items())
     observation = ("配对设计中，组均值、变化量和检验均使用该蛋白两侧都有观测的配对。"
                    if contrast["model"] == "paired" else "独立设计按蛋白使用每组的有效观测。")
     (directory / "report.html").write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
@@ -234,7 +252,7 @@ BH 校正后 FDR ≤ {ALPHA:.0%}，丰度较高 {summary["up"]} 个，丰度较�
 区间未对多重比较和筛选做调整，不能把前几名的假阳性比例视为已知。</p>
 <p>全表的 exploratory_rank 按同一规则为所有可检验蛋白排序，供设计独立复核时参考。
 {record["review"]["intervals_crossing_zero"]} 个受检蛋白的区间包含零。探索排名不改变显著性或方向判定。</p>
-<h2>检出覆盖和排除原因</h2><p>{reasons}。仅一组检出时不推断变化方向。图中左侧按两组检出样本数统计蛋白，右侧按互斥原因统计。</p>
+{sensitivity}<h2>检出覆盖和排除原因</h2><p>{reasons}。仅一组检出时不推断变化方向。图中左侧按两组检出样本数统计蛋白，右侧按互斥原因统计。</p>
 <img alt="两组检出样本数和蛋白检验资格" src="data:image/png;base64,{coverage}">
 <p>{proteomics.SCALE[record["scale"]]}。{observation}
 独立设计每组至少有 3 个且不少于半数的有效观测。配对设计至少有 3 个且不少于半数的完整配对。CSV 保留所有蛋白及检验状态。
@@ -253,8 +271,12 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
             groups = stream.read(proteomics.MAX_GROUP_BYTES + 1)
     samples, proteins, values = proteomics._read(raw, scale)
     margin = _margin(contrast.get("min_abs_log2fc", 0.0))
+    limma_treat = contrast.get("limma_treat", False)
     contrast, (a, b), metadata = _design(samples, groups, contrast["comparison"], contrast["reference"])
     contrast["min_abs_log2fc"] = margin
+    protein_treat.validate(limma_treat, contrast, mode == "demo")
+    if limma_treat:
+        contrast["limma_treat"] = True
     paired = contrast["model"] == "paired"
     progress(30, "正在按蛋白比较两组的观测丰度。")
     rows = [{"protein_id": protein, **intensity_statistics.compare_log2(
@@ -293,10 +315,17 @@ def run_analysis(directory, mode, progress, *, scale, contrast, parent=None):
               "source_sha256": {"protein": sha256(raw).hexdigest(), "groups": sha256(groups).hexdigest()},
               "source_job_id": parent, "versions": {name: version(name) for name in ("numpy", "scipy", "matplotlib")},
               "citations": SOURCES}
+    if limma_treat:
+        progress(85, "正在用 limma TREAT 复核完整观测的蛋白。")
+        record["limma_treat"] = protein_treat.export(directory, rows, values, a, b, margin)
+        record["citations"] = {**SOURCES, "limma · Bioconductor": "https://bioconductor.org/packages/limma/"}
     write_record(directory, record)
     _report(directory, record)
     with ZipFile(directory / OUTPUTS[3], "w", compression=ZIP_DEFLATED) as archive:
         for name in (*OUTPUTS[:3], "run.json", "figure.svg", "sample-design.csv", "coverage.png", "coverage.svg",
                      "protein-review.csv"):
             archive.write(directory / name, name)
+        if limma_treat:
+            for name in protein_treat.FILES:
+                archive.write(directory / name, name)
     return list(OUTPUTS)

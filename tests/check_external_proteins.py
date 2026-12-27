@@ -13,7 +13,7 @@ import numpy as np
 from scipy.stats import t, ttest_ind, false_discovery_control
 
 from bioagent_skills.public_source import download
-from bioagent_skills import intensity_statistics, proteomics_differential
+from bioagent_skills import intensity_statistics, protein_treat, proteomics_differential
 from check_proteomics_differential_benchmark import SOURCE, SAMPLES
 from score_accuracy import report, binary
 
@@ -46,6 +46,10 @@ def limma_reference(log, ups):
     tq = np.array([float(r["treat_q"]) for r in rows])
     assert np.allclose(tq, false_discovery_control(tp), rtol=1e-10, atol=1e-14)
     assert np.all(tp >= p - 1e-12)
+    observed_p, observed_q, env = protein_treat.fit(log, 3, np.log2(1.5))
+    assert env == versions
+    assert np.allclose(observed_p, tp, rtol=1e-10, atol=1e-14)
+    assert np.allclose(observed_q, tq, rtol=1e-10, atol=1e-14)
     test = ttest_ind(log[:, 3:], log[:, :3], axis=1, equal_var=False)
     se = np.sqrt(log[:, 3:].var(axis=1, ddof=1)/3 + log[:, :3].var(axis=1, ddof=1)/3)
     raw = np.minimum(1., 2*t.sf((np.abs(effect)-np.log2(1.5))/se, test.df))

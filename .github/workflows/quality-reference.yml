@@ -15,6 +15,8 @@ on:
       - 'scripts/pbmc-reference.json'
       - 'scripts/singlecell.py'
       - 'scripts/proteomics_differential.py'
+      - 'scripts/protein_treat.py'
+      - 'scripts/protein_treat.R'
       - 'scripts/intensity_statistics.py'
 permissions:
   contents: read

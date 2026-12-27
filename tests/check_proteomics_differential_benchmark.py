@@ -18,6 +18,7 @@ from scipy.stats import ttest_ind, t
 from bioagent_skills import proteomics
 from bioagent_skills import intensity_statistics
 from bioagent_skills.proteomics_differential import WORKFLOW_ID
+from bioagent_skills.mcp_server import read_job_summary
 from bioagent_skills.public_source import download
 
 from check_trajectory_workflow import SmokeJobStore, wait_for_completed
@@ -160,15 +161,38 @@ def main(output):
         output.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, output / path.name)
         margin = log2(1.5)
+        use_treat = os.environ.get("BIOAGENT_CHECK_TREAT") == "1"
         threshold = store.create("CPTAC 6D vs 6C, 1.5-fold margin", workflow_id=WORKFLOW_ID,
                                  table=matrix, groups=groups, abundance_scale="linear",
-                                 comparison="CD", reference="CC", protein_min_abs_log2fc=margin)
+                                 comparison="CD", reference="CC", protein_min_abs_log2fc=margin,
+                                 protein_limma_treat=use_treat)
         wait_for_completed(store, store.submit(threshold["id"]))
         with ZipFile(store.artifact(threshold["id"], path.name)) as archive:
             alt = {r["protein_id"]: r for r in csv.DictReader(archive.read("protein-differential.csv").decode().splitlines())}
             assert alt.keys() == result.keys()
             sensitivity = check_results(alt, log_values, spikes, margin)
             assert sensitivity["tested"] == baseline["tested"]
+            if use_treat:
+                check = json.loads(archive.read("run.json"))["limma_treat"]
+                assert check["versions"]["limma"] and check["tested"] == baseline["tested"]
+                assert not check["primary_changed"] and check["robust"] and check["trend"]
+                assert b"limma TREAT" in archive.read("report.html")
+                assert archive.read("protein-treat.png").startswith(b"\x89PNG") and "protein-treat.svg" in archive.namelist()
+                values = list(csv.DictReader(archive.read("protein-treat.csv").decode().splitlines()))
+                assert len(values) == check["tested"]
+                for row in values:
+                    normal = alt[row["protein_id"]]
+                    assert isclose(float(normal["log2_fold_change"]), float(row["log2_fold_change"]), abs_tol=1e-12)
+                    assert isclose(float(normal["fdr_bh"]), float(row["welch_bh_complete"]), abs_tol=1e-12)
+                via_mcp = read_job_summary(store, threshold["id"], WORKFLOW_ID, "abundance-tsv")
+                assert via_mcp["limma_treat"]["tested"] == len(values)
+                for key in ("both", "welch_only", "treat_only"):
+                    assert via_mcp["limma_treat"][key] == check[key] == sum(r["comparison"] == key for r in values)
+                for name in ("protein-treat.csv", "protein-treat.svg", "protein-treat.png"):
+                    (output / name).write_bytes(archive.read(name))
+                (output / "report-treat.html").write_bytes(archive.read("report.html"))
+            else:
+                assert "protein-treat.csv" not in archive.namelist()
             (output / "margin-1.5x.csv").write_bytes(archive.read("protein-differential.csv"))
     summary = {"source": SOURCE, "source_sha256": sha256(raw).hexdigest(), "publication": PUBLICATION,
                "reference": "6C (2.22 fmol/μL UPS1)", "comparison": "6D (6.67 fmol/μL UPS1)", "samples": SAMPLES,

@@ -722,6 +722,11 @@ def check_proteomics_differential_upload(store, request):
         request("POST", "/api/jobs", {**payload, "min_abs_log2fc": bad}, expected=(400,))
     prespecified = json.loads(request("POST", "/api/jobs", {**payload, "min_abs_log2fc": 1.0}))
     assert prespecified["plan"]["contrast"]["min_abs_log2fc"] == 1
+    for options in ({"limma_treat": True}, {"limma_treat": "true", "min_abs_log2fc": 1},
+                    {"limma_treat": True, "min_abs_log2fc": .5, "groups": encode(workflow.DEMO_GROUPS)}):
+        request("POST", "/api/jobs", {**payload, **options}, expected=(400,))
+    opt_in = json.loads(request("POST", "/api/jobs", {**payload, "limma_treat": True, "min_abs_log2fc": .5}))
+    assert opt_in["plan"]["contrast"]["limma_treat"] is True
     request("POST", "/api/jobs", {**payload, "groups": encode(b"sample_id\tgroup\nA1\tcontrol\n")}, expected=(400,))
     bad_pairs = workflow.DEMO_GROUPS.replace(b"B2\ttreatment\tD2", b"B2\ttreatment\tD1")
     request("POST", "/api/jobs", {**payload, "groups": encode(bad_pairs)}, expected=(400,))
@@ -754,6 +759,10 @@ def check_proteomics_differential_upload(store, request):
 
     args = {"source_job_id": qc["id"], "groups_tsv": workflow.DEMO_GROUPS.decode(), **design}
     asyncio.run(call("prepare_proteomics_differential", args, teaching=True, error=True))
+    asyncio.run(call("prepare_proteomics_differential", {**args, "limma_treat": True, "min_abs_log2fc": .5}, error=True))
+    optional = asyncio.run(call("prepare_proteomics_differential", {**args, "groups_tsv": groups,
+                               "limma_treat": True, "min_abs_log2fc": .5}))
+    assert optional["plan"]["contrast"]["limma_treat"] and optional["status"] == "pending"
     child = asyncio.run(call("prepare_proteomics_differential", {**args, "min_abs_log2fc": .5}))
     assert child["status"] == "pending" and child["plan"]["source_job_id"] == qc["id"]
     assert child["plan"]["scale"] == "log2" and child["plan"]["contrast"]["pairs"] == 4

@@ -545,6 +545,11 @@ class Handler(BaseHTTPRequestHandler):
                             if type(payload["min_abs_log2fc"]) not in (float, int):
                                 raise RequestError(400, "最小绝对 log₂ 倍数变化须为数值。")
                             job_args["protein_min_abs_log2fc"] = payload["min_abs_log2fc"]
+                        if "limma_treat" in payload:
+                            required.add("limma_treat")
+                            if type(payload["limma_treat"]) is not bool:
+                                raise RequestError(400, "请选择是否增加 limma TREAT 复核。")
+                            job_args["protein_limma_treat"] = payload["limma_treat"]
                         if set(payload) != required:
                             raise RequestError(400, "请上传蛋白丰度和分组 TSV，选择强度尺度并填写比较组和参考组。")
                         job_args.update(comparison=payload["comparison"], reference=payload["reference"])

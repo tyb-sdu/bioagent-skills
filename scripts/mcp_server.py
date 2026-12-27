@@ -225,6 +225,14 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                         return None
                     extra["review"] = {"count": count, "ranking": "ci95_distance_from_zero",
                                        "file_in_zip": "protein-review.csv"}
+                if record["contrast"].get("limma_treat") is True:
+                    check = {k: record["limma_treat"][k] for k in ("tested", "both", "welch_only", "treat_only")}
+                    if (model != "welch" or extra.get("min_abs_log2fc", 0) <= 0
+                            or not all(type(n) is int and n >= 0 for n in check.values())
+                            or not 100 <= check["tested"] <= counts["tested"]
+                            or check["both"] + check["welch_only"] + check["treat_only"] > check["tested"]):
+                        return None
+                    extra["limma_treat"] = {**check, "file_in_zip": "protein-treat.csv"}
                 return {"compute_host": host, "model": model, "fdr_threshold": proteomics_differential.ALPHA, **counts, **extra}
         if workflow_id == vcf_overview.WORKFLOW_ID:
             counts = {key: record["summary"][key] for key in vcf_overview.SUMMARY_FIELDS}
@@ -783,8 +791,10 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     @server.tool(annotations=planning)
     def prepare_proteomics_differential(source_job_id: str | None = None, groups_tsv: str | None = None,
                                         comparison: str | None = None, reference: str | None = None,
-                                        min_abs_log2fc: float = 0.0) -> dict[str, Any]:
-        """Prepare a paired demo or reuse an uploaded QC job with sample_id/group TSV and optional pair_id. Prespecify the |log2 FC| null margin (0–10, default 0). BH hits are ranked by nominal CI distance from zero for review. Approve real plans in the browser."""
+                                        min_abs_log2fc: float = 0.0, limma_treat: bool = False) -> dict[str, Any]:
+        """Prepare a paired demo or reuse protein QC with sample_id/group TSV and optional pair_id. Prespecify |log2 FC| margin (0–10). Optional limma_treat adds a separate complete-case sensitivity comparison for independent uploads with positive margin and at least 100 testable complete proteins. Requires R, limma and statmod. Approve real plans in the browser."""
+        if limma_treat and (source_job_id is None or min_abs_log2fc <= 0):
+            raise ToolError("TREAT 复核需要上传的独立样本和大于 0 的变化阈值。")
         if not 0 <= min_abs_log2fc <= 10:
             raise ToolError("最小绝对 log₂ 倍数变化须为 0 至 10。")
         if source_job_id is None:
@@ -800,7 +810,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         try:
             job = store.create(proteomics_differential.TITLE, workflow_id=proteomics_differential.WORKFLOW_ID,
                                groups=groups_tsv.encode("utf-8"), comparison=comparison, reference=reference,
-                               protein_qc_parent=source_job_id, protein_min_abs_log2fc=min_abs_log2fc)
+                               protein_qc_parent=source_job_id, protein_min_abs_log2fc=min_abs_log2fc,
+                               protein_limma_treat=limma_treat)
             return browser_job(job, port)
         except (JobError, UnicodeError) as error:
             raise ToolError(str(error)) from error
