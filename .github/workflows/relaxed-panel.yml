@@ -1,19 +1,52 @@
-name: Relaxed ligand panel control
+name: Docking preparation review
 on:
   push:
     paths:
       - '.github/workflows/relaxed-panel.yml'
-      - 'scripts/docking_benchmark.py'
-      - 'tests/probe_relaxed_panel.py'
-      - 'scripts/docking_data/**'
-      - 'scripts/hsp90_case.py'
+      - 'tests/plot_jq1_comparison.py'
+      - 'docs/docking-validation/jq1/*.sdf'
+      - 'docs/docking-validation/jq1/comparison.csv'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  compare-poses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the pinned open-source figure auditors
+        uses: actions/checkout@v4
+        with:
+          repository: Yuan1z0825/nature-skills
+          ref: f8896bc3cd762aedb1cd5297174574ea9e36da18
+          path: checks
+          sparse-checkout: skills/nature-figure/scripts
+          persist-credentials: false
+      - name: Verify the archived SDF poses and render a matched comparison
+        run: |
+          python -m pip install --only-binary=:all: rdkit==2025.9.3 matplotlib==3.10.8 "pymupdf>=1.25,<2"
+          export PYTHONPATH="$PWD:$PWD/checks/skills/nature-figure/scripts"
+          python tests/plot_jq1_comparison.py
+          cd "$RUNNER_TEMP/jq1-artwork"
+          python -m audit_pdf_text jq1.pdf --min-pt 5
+          python -m audit_figure_collisions jq1.pdf --json-out collisions.json --overlay-pdf collisions.pdf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jq1-pose-comparison
+          path: ${{ runner.temp }}/jq1-artwork
+          if-no-files-found: error
+
   relaxed-panel:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

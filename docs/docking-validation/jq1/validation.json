@@ -1,0 +1,78 @@
+{
+  "browser": "passed",
+  "container_stdio": "passed",
+  "comparison_to_0.75.0": [
+    {
+      "case_id": "2XHT_C0Y",
+      "prior_hit": true,
+      "current_hit": true,
+      "prior_top_rmsd_angstrom": 0.42626655110815487,
+      "current_top_rmsd_angstrom": 0.42626655110815487,
+      "prior_best_rmsd_angstrom": 0.42626655110815487,
+      "current_best_rmsd_angstrom": 0.42626655110815487
+    },
+    {
+      "case_id": "3MXF_JQ1",
+      "prior_hit": false,
+      "current_hit": true,
+      "prior_top_rmsd_angstrom": 5.009643728552818,
+      "current_top_rmsd_angstrom": 0.5740341324510786,
+      "prior_best_rmsd_angstrom": 5.009643728552818,
+      "current_best_rmsd_angstrom": 0.5740341324510786
+    },
+    {
+      "case_id": "1M17_AQ4",
+      "prior_hit": true,
+      "current_hit": true,
+      "prior_top_rmsd_angstrom": 1.7332802331736958,
+      "current_top_rmsd_angstrom": 1.7332802331736958,
+      "prior_best_rmsd_angstrom": 1.3928477571790696,
+      "current_best_rmsd_angstrom": 1.3928477571790696
+    },
+    {
+      "case_id": "1IEP_STI",
+      "prior_hit": true,
+      "current_hit": true,
+      "prior_top_rmsd_angstrom": 0.7752934917895775,
+      "current_top_rmsd_angstrom": 0.7752934917895775,
+      "prior_best_rmsd_angstrom": 0.7752934917895775,
+      "current_best_rmsd_angstrom": 0.7752934917895775
+    }
+  ],
+  "workbuddy_receiver": "byte-identical",
+  "independent_sdf_rmsd": [
+    {
+      "case": "2XHT_C0Y",
+      "max_abs_rmsd_error_A": 5.826769200467652e-08,
+      "poses": 9
+    },
+    {
+      "case": "3MXF_JQ1",
+      "max_abs_rmsd_error_A": 1.4986986585086015e-07,
+      "poses": 9
+    },
+    {
+      "case": "1M17_AQ4",
+      "max_abs_rmsd_error_A": 3.409509661267407e-07,
+      "poses": 9
+    },
+    {
+      "case": "1IEP_STI",
+      "max_abs_rmsd_error_A": 1.859184930452784e-07,
+      "poses": 4
+    }
+  ],
+  "reversed_atoms_and_5A_translation": "passed",
+  "four_case_archive": "passed",
+  "volume_persistence": "passed",
+  "summary": {
+    "cases": 4,
+    "pose_limit": 9,
+    "threshold_angstrom": 2.0,
+    "valid_top1": 4,
+    "top1_within_2a": 4,
+    "best_within_2a": 4,
+    "top1_success": 4,
+    "best_pose_success": 4
+  }
+}

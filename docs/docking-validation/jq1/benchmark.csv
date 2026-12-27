@@ -1,0 +1,5 @@
+case_id,pdb,ligand,label,chain,auth_seq_id,poses,top_rmsd_angstrom,best_rmsd_angstrom,best_pose_rank,top1_valid,valid_pose_count,top1_success,best_pose_success
+2XHT_C0Y,2XHT,C0Y,Human Hsp90α,A,1224,9,0.42626655110815487,0.42626655110815487,1,True,9,True,True
+3MXF_JQ1,3MXF,JQ1,Human BRD4,A,1,9,0.5740341324510786,0.5740341324510786,1,True,9,True,True
+1M17_AQ4,1M17,AQ4,Human EGFR,A,999,9,1.7332802331736958,1.3928477571790696,2,True,9,True,True
+1IEP_STI,1IEP,STI,Mouse c-Abl,A,201,4,0.7752934917895775,0.7752934917895775,1,True,4,True,True

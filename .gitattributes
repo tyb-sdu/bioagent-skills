@@ -7,4 +7,5 @@ scripts/hsp90_data/*.pdb text eol=lf
 scripts/hsp90_data/*.sdf text eol=lf
 scripts/docking_data/*.pdb text eol=lf
 scripts/docking_data/*.sdf text eol=lf
+docs/docking-validation/jq1/*.sdf text eol=lf
 deploy/hsp90/verify.sh text eol=lf
