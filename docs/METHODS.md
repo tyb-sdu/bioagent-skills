@@ -18,7 +18,7 @@
 
 单细胞聚类先给出 Leiden 群级候选类型。树突状细胞和血小板/巨核细胞数量少，不能因为没有独立群就判定缺失。PBMC 面板任务另输出 `rare-cell-rescue.csv`，用多标记模块的逐细胞检出数、log1p 模块分数和邻接图支持生成 `candidate` 或 `high` 级别的复核建议。`pbmc-review.csv` 中的背景置换和保守标记仍保留，原有群标签不会被 rescue 结果静默改写。`Conflict` 表示树突状和血小板模块同时出现，需要检查双细胞、环境 RNA 或血小板黏附。
 
-该二次复核只作为稀有群的候选筛查。应在独立样本、蛋白标签或实验验证中确认细胞身份。GitHub Actions 的 PBMC3k 和 IFNB 检查分别报告树突状细胞与血小板/巨核细胞的 precision、recall 和 F1，不能把模块候选当作全数据集的细胞类型准确率。
+该二次复核只作为稀有群的候选筛查，面板设计参考 [CellTypist](https://doi.org/10.1038/s41592-022-01436-6) 与 [sc-best-practices 的细胞类型注释建议](https://www.sc-best-practices.org/cellular_structure/annotation.html)。应在独立样本、蛋白标签或实验验证中确认细胞身份。GitHub Actions 的 PBMC3k 和 IFNB 检查分别报告树突状细胞与血小板/巨核细胞的 precision、recall 和 F1，不能把模块候选当作全数据集的细胞类型准确率。
 
 ## 怎样选择
 

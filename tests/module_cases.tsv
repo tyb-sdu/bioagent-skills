@@ -14,7 +14,7 @@ human-methylation-qc	甲基化质控	methylation-public	methylation_benchmark	�
 bulk-splicing-qc	剪接质控	splicing-public	splicing_benchmark	公开	rMATS 教学数据，核对支持度和首对样本的绝对 PSI 差中位数
 human-scatac-qc	单细胞 ATAC 质控	atac-public	atac_benchmark	公开	10x PBMC 条形码表，逐细胞片段数与 FRiP
 human-pathway-enrichment	通路富集	pathway-reference	pathway_benchmark	混合	公开 GO、Reactome、HGNC 与构造的基因列表，验证 ORA 概率和 GSEA 方向
-human-singlecell-clustering	单细胞聚类与注释	singlecell-cluster-public	singlecell_cluster_benchmark	公开	PBMC3k 按条形码核对 Scanpy 教学标签及稀有标记信号。另以 IFNB 两种条件核对信号，不能替代细胞身份鉴定
+human-singlecell-clustering	单细胞聚类与注释	singlecell-cluster-public	singlecell_cluster_benchmark	公开	PBMC3k 按条形码核对 Scanpy 教学标签及稀有细胞模块复核。另以 IFNB 两种条件核对信号，不能替代细胞身份鉴定
 human-singlecell-pseudobulk	单细胞伪批量	pseudobulk-public	pseudobulk_benchmark	公开	GSE96583 八对供体 B 细胞，验证配对和预期标记方向
 human-spatial-expression	空间表达	spatial-expression-public	spatial_expression_benchmark	公开	人淋巴结 Visium，PySAL 复算指定基因的 Moran’s I 和随机化 z 值，复核置换结果与随机对照
 human-spatial-region-comparison	组织区域比较	spatial-regions-public	spatial_regions_benchmark	公开	DLPFC 三供体配对，验证聚合和预期差异基因方向

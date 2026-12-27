@@ -77,10 +77,12 @@ def examine(counts, graph, index, samples):
     # high-quality marker can be rescued only when the local graph also has
     # support.  Platelet rescue uses two platelet markers and a lower count
     # fraction because platelet RNA is often sparse in droplet data.
-    dc_rescue = ((dc_count >= 2) | ((dc_count >= 1) & (dc_score >= MIN_RESCUE_DC_SCORE)
-                                   & (fraction >= MIN_RESCUE_DC_SUPPORT))) & ~mk_marked
-    platelet_rescue = (mk_count >= 2) & (share >= MIN_RESCUE_PLATELET_FRACTION) & ~dc_marked
-    rescue_conflict = dc_rescue & platelet_rescue
+    dc_candidate_raw = ((dc_count >= 2) | ((dc_count >= 1) & (dc_score >= MIN_RESCUE_DC_SCORE)
+                                           & (fraction >= MIN_RESCUE_DC_SUPPORT)))
+    platelet_candidate_raw = (mk_count >= 2) & (share >= MIN_RESCUE_PLATELET_FRACTION)
+    rescue_conflict = dc_candidate_raw & platelet_candidate_raw
+    dc_rescue = dc_candidate_raw & ~rescue_conflict
+    platelet_rescue = platelet_candidate_raw & ~rescue_conflict
     return {"dc": dc_marked & ~conflict & above_background, "platelet": mk_marked & ~conflict, "conflict": conflict,
             "dc_screen": dc_marked, "background": {"screened": raw, "shuffles": len(background),
             "seed": SEED, "upper_95": upper, "above_background": above_background},
