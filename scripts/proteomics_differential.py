@@ -266,7 +266,8 @@ def _report(directory, record):
     sensitivity = ""
     check = record.get("limma_treat")
     strict = record["holm"]
-    extra = (f'，TREAT 通过 {strict["treat_hits"]} 个' if check else "")
+    extra = (f'，严格命中 {strict["primary_hits"]} 个' if contrast.get("moderated_primary")
+             else f'，TREAT 通过 {strict["treat_hits"]} 个' if check else "")
     scope = ("主分析和 TREAT 的原始 P 值合在一起校正。完整观测子集中的 Welch 检验不重复计数。"
              if check else "只纳入本次主分析中实际检验的蛋白。")
     if check:

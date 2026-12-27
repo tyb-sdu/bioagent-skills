@@ -108,6 +108,8 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 ## 人类单细胞 RNA 聚类与细胞注释
 
+**稀有细胞复核**　选择人类 PBMC 面板后自动检查原先待查的血小板类候选。`pbmc-recovered.csv` 列出新找回者，`pre_recovery_candidate` 保留首轮结果。MCP 的 `reference_recovered` 已包含在 `reference_supported` 之中。没有找回者时文件仅有表头。其他类型、原始未定和冲突细胞维持原判。[标记与混杂检查](METHODS.md#找回血小板类候选)
+
 **复核顺序**　解压后先看 `pbmc-reference.csv` 的 `reviewed_candidate`，原始逐细胞候选保留在 `reference_candidate`。查看 `pbmc-needs-review.csv` 可找到暂时搁置的候选及其邻居支持数、权重占比和原因。原本就没有候选的细胞只保留在全表中。MCP 的 `get_job` 分别用 `reference_supported`、`reference_withheld`、`reference_unassigned` 返回通过、待查和初始未定数。这三项之和等于质控保留数。[复核规则及局限](METHODS.md#怎样看待查细胞)
 
 **人类 PBMC 参考注释。** 网页选择「人类外周血 PBMC 标记与逐细胞参考注释」。MCP 使用 `prepare_singlecell_clustering(source_job_id="已完成的质控任务编号", panel="pbmc")`。完成后在 `cell-clustering.zip` 里查看 `pbmc-reference.csv` 和同名图。用 `cell_index` 对齐原始行，`comparison` 标识两种候选是否一致。未给出候选时查看 `decision`。匹配基因不足会跳过参考注释并在报告中说明。原群标签、标记复核与逐细胞参考三个来源不能直接相加。[参考集与判定规则](METHODS.md#pbmc-逐细胞参考候选)
@@ -206,19 +208,23 @@ MCP 调用 `prepare_metabolomics_differential`。无参数可创建教学示例�
 
 ## 定量蛋白组差异丰度分析
 
+**关注弱变化时**　在上传页的「预先选定分析方法」中选择「limma 主分析」。MCP 调用 `prepare_proteomics_differential` 时指定 `moderated_primary=true`，同时给出蛋白组质控任务编号、分组表和比较方向。独立或配对均可。应在查看结果前选定一种方法，禁止与 `limma_treat=true` 同时使用。
+
+零门槛使用 eBayes，正门槛使用 TREAT。只检验全部样本都有有效观测、标准误非零的蛋白，至少需 100 个。缺失和零方差行仍保留。独立样本需组间残差方差相近。MCP 摘要的 `primary_test` 记录主检验，`holm.primary_hits` 给出严格命中数，`holm.alpha` 为 0.025。BH 0.05 仍供筛查。[方法假设](METHODS.md#预先选择-limma-主分析)
+
 **查看严格结果**　每次任务自动在 `proteomics-differential.zip` 里生成 `protein-holm.csv`，按方法列出通过 Holm 严格复核的检验。若只有表头，表示没有检验通过。主表新增 `p_holm` 和 `holm_direction`，未受检行留空。MCP `get_job` 的 `summary.holm` 给出校正检验数、主分析通过数和 TREAT 通过数。同一蛋白可在两种方法中出现，不能直接相加。BH 结果仍可用于探索性筛查。
 
-启用 TREAT 时，Holm 校正会同时考虑主分析和 TREAT。两种方法的校正值见 `protein-treat.csv` 最后两列，图中深色外圈为严格通过的点。启用此选项可能改变主分析的 Holm 值，原始 P 值与主表 BH 值保持不变。[检验范围及统计解释](METHODS.md#怎样使用-holm-严格复核)
+在 Welch 主分析上增加 TREAT 对照时，Holm 校正会同时考虑主分析和 TREAT。两种方法的校正值见 `protein-treat.csv` 最后两列，图中深色外圈为严格通过的点。启用此选项可能改变主分析的 Holm 值，原始 P 值与主表 BH 值保持不变。[检验范围及统计解释](METHODS.md#怎样使用-holm-严格复核)
 
-**可选的独立组复核。** 网页在「敏感性分析」里选择「增加 limma TREAT 对照图和明细表」。MCP 在 `prepare_proteomics_differential` 中指定 `limma_treat=true` 和事先定义的正数 `min_abs_log2fc`。例如 1.5 倍对应约 0.58496。仅供上传数据的两组独立样本使用，至少需要 100 个无缺失且可检验的蛋白。主分析保持原样，另在完整子集上分别校正 Welch 与 TREAT。结果包中包含 `protein-treat.csv` 和同名双图，`get_job` 返回两者共同命中和各自单独命中的数量。[解释与限制](METHODS.md#蛋白组完整数据复核)
+**可选的独立组复核。** 网页在「预先选定分析方法」里选择「增加 limma TREAT 对照图和明细表」。MCP 在 `prepare_proteomics_differential` 中指定 `limma_treat=true` 和事先定义的正数 `min_abs_log2fc`。例如 1.5 倍对应约 0.58496。仅供上传数据的两组独立样本使用，至少需要 100 个无缺失且可检验的蛋白。主分析保持原样，另在完整子集上分别校正 Welch 与 TREAT。结果包中包含 `protein-treat.csv` 和同名双图，`get_job` 返回两者共同命中和各自单独命中的数量。[解释与限制](METHODS.md#蛋白组完整数据复核)
 
-管理员须在实际计算环境中安装 R、Bioconductor limma 与 statmod。例如 Debian 或 Ubuntu 可安装 `r-base-core r-bioc-limma r-cran-statmod`。缺失依赖、样本配对、零阈值或完整数据不足时，所请求的复核不会静默改用其他方法。未启用时无需 R。
+管理员须在实际计算环境中安装 R、Bioconductor limma 与 statmod。例如 Debian 或 Ubuntu 可安装 `r-base-core r-bioc-limma r-cran-statmod`。两种 limma 选项都需要这些依赖。计算环境或完整观测数不足时，任务会明确报错。默认 t 检验无需 R。
 
 在工作台选择「定量蛋白组差异丰度分析」。上传与蛋白组质控同格式的蛋白丰度 TSV，选择线性强度或 log₂ 强度。请使用已完成质控、适合样本间比较的蛋白级强度。丰度表最多 4 MiB、32 个样本、20,000 个蛋白和 500,000 个强度值。分组 TSV 最大 16 KiB，含 `sample_id` 和 `group`，样本须与丰度表一一对应。填写比较组和参考组。两组各需至少 3 个生物学样本。
 
-独立组设计用 Welch 双侧 t 检验。供体前后或组织配对比较时，分组表增加 `pair_id`。每个配对恰含两个样本，各组一个。配对检验按蛋白使用两侧均有观测的配对。独立组要求每组至少 3 个有效观测且覆盖该组至少一半样本。配对组要求至少 3 个完整配对且覆盖至少一半配对。该覆盖门槛是项目预设的筛查规则，缺失值保留。结果报告比较组相对参考组的 log₂ 倍数变化、95% 置信区间和观测数。BH 校正只纳入可检验蛋白。当前支持无额外批次因素的两组设计，丰度相关缺失可能使观测值分析有偏。 [独立组检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html) · [配对检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html) · [蛋白组缺失值方法评估](https://doi.org/10.1038/s41598-017-03650-8)
+默认独立组设计用 Welch 双侧 t 检验。供体前后或组织配对比较时，分组表增加 `pair_id`。每个配对恰含两个样本，各组一个。配对检验按蛋白使用两侧均有观测的配对。独立组要求每组至少 3 个有效观测且覆盖该组至少一半样本。配对组要求至少 3 个完整配对且覆盖至少一半配对。该覆盖门槛是项目预设的筛查规则，缺失值保留。结果报告比较组相对参考组的 log₂ 倍数变化、95% 置信区间和观测数。BH 校正只纳入可检验蛋白。当前支持无额外批次因素的两组设计，丰度相关缺失可能使观测值分析有偏。 [独立组检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html) · [配对检验](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html) · [蛋白组缺失值方法评估](https://doi.org/10.1038/s41598-017-03650-8)
 
-网页的最小绝对 log₂ 倍数变化和 MCP 的 `min_abs_log2fc` 接受 0 到 10。建议依据研究问题事先指定。默认 0 复现原分析。设置为 1 时要求丰度比超出 0.5 至 2 的范围。检验零假设为 |真实 log₂ FC| ≤ δ，以双侧 t 区间反演计算保守 p 值，即 min(1, 2 × t 上尾概率((|估计值| − δ) / 标准误))，再统一做 BH 校正。置信区间描述原始效应。独立组使用 Welch 近似自由度。区间零假设参考 [McCarthy 与 Smyth](https://doi.org/10.1093/bioinformatics/btp053)，本实现没有使用 limma 的经验贝叶斯方差估计。
+网页的最小绝对 log₂ 倍数变化和 MCP 的 `min_abs_log2fc` 接受 0 到 10。建议依据研究问题事先指定。默认 0 检验有无变化。设置为 1 时要求丰度比超出 0.5 至 2 的范围。检验零假设为 |真实 log₂ FC| ≤ δ。默认方法以双侧 t 区间反演计算保守 p 值，即 min(1, 2 × t 上尾概率((|估计值| − δ) / 标准误))，再统一做 BH 校正。置信区间描述原始效应。独立组使用 Welch 近似自由度。区间零假设参考 [McCarthy 与 Smyth](https://doi.org/10.1093/bioinformatics/btp053)，上述 t 区间公式仅适用于默认方法。
 
 下载 `proteomics-differential.zip` 获取全量逐蛋白结果、样本设计、HTML 报告、火山图、检出覆盖图、输入校验值和版本记录。`detection_pattern` 与两组检出比例按各组全部样本计算。`exclusion_reason` 按互斥原因区分双侧缺失、单侧检出、样本不足、完整配对不足、检出比例不足（`low_detection_fraction`）和零标准误。仅一组检出时不填补丰度，也不赋予变化方向。计算主机使用 `.[expression,study]`。GitHub Actions 使用 CPTAC Study 6 的 6C、6D 技术重复复核全表及加标组与背景组的命中情况。该数据用于测量方法检查，无法估计生物学重复间的变异。 [CPTAC 加标数据方法](https://pmc.ncbi.nlm.nih.gov/articles/PMC4739679/)
 
