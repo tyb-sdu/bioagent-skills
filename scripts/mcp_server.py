@@ -537,6 +537,17 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                                 or sum(decisions.values()) != counts["reference_assigned"]):
                             return None
                         counts.update(decisions)
+                        review = record["pbmc_reference"]["review"]
+                        if "recovery" in review:
+                            restored = record["summary"]["reference_recovered"]
+                            parts = review["recovery"]["counts"]
+                            if (type(restored) is not int or not 0 <= restored <= decisions["reference_supported"]
+                                    or not isinstance(parts, dict) or set(parts) - {"Platelet"}
+                                    or not all(type(n) is int and n >= 0 for n in parts.values())
+                                    or sum(parts.values()) != restored
+                                    or review["reasons"].get("marker_recovery", 0) != restored):
+                                return None
+                            counts["reference_recovered"] = restored
                 review_fields = ("dc_rescue_candidates", "platelet_rescue_candidates", "rescue_conflicts")
                 if any(key in record["summary"] for key in review_fields):
                     review = {key: record["summary"][key] for key in review_fields}
@@ -1136,7 +1147,7 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
     def prepare_singlecell_clustering(source_job_id: str | None = None, resolution: float = singlecell_cluster.DEFAULT_RESOLUTION,
                                       panel: Literal["none", "pbmc", "custom"] | None = None,
                                       marker_table: str | None = None) -> dict[str, Any]:
-        """Prepare Leiden clustering from H5AD QC or a demo. For human PBMC uploads, panel=pbmc adds six-lineage reference candidates if coverage permits. Use reviewed_candidate in pbmc-reference.csv and inspect pbmc-needs-review.csv separately. No relabeling. Custom TSV fields are cell_type and gene_symbol. Approve real jobs on the web."""
+        """Prepare Leiden clustering from H5AD QC or a demo. For human PBMC uploads, panel=pbmc adds six-lineage reference candidates if coverage permits. Use reviewed_candidate in pbmc-reference.csv. Audit recovered candidates in pbmc-recovered.csv and withheld cells in pbmc-needs-review.csv. No relabeling. Custom TSV fields are cell_type and gene_symbol. Approve real jobs on the web."""
         if source_job_id is not None and allow_teaching_submit:
             raise ToolError("此连接器只接收教学任务。真实数据可在网页提交，或使用默认审阅连接。")
         if marker_table is not None and len(marker_table) > singlecell_cluster.MAX_MARKER_BYTES:

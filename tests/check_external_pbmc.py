@@ -63,6 +63,8 @@ def evaluate(root, prefix):
     assert np.all((updated == passed) | ((check["reason"] == "weak_neighborhood") & (updated == candidates)))
     rescued = score_labels([broad[labels[i]] for i in ix], [str(updated[i]) for i in ix], [clusters[i] for i in ix])
     result["recovered"] = {"agreement": rescued, "matched": restored["genes"]}
+    assert restored["countermarkers_covered"]
+    assert np.all(updated[restored["recovered"]] == "Platelet")
     report(prefix + "-recovered", **rescued, excluded=len(labels)-len(ix))
     for target, flag in (("DC", "dc"), ("Mk", "platelet")):
         expected, chosen = labels == target, updated == broad[target]
@@ -79,6 +81,9 @@ def evaluate(root, prefix):
                       int(expected.sum()), len(labels))
         report(prefix + "-reviewed-" + flag, **full)
         result["reviewed"][flag] = full
+        assert result["recovered"][flag]["tp"] >= full["tp"]
+        assert result["recovered"][flag]["fp"] == full["fp"], result["recovered"][flag]
+    assert result["recovered"]["platelet"]["tp"] > result["reviewed"]["platelet"]["tp"]
     result["dc_background"] = signals["background"]
     result["broad_agreement"] = detail
     assert not np.any(signals["dc_rescue"] & signals["platelet_rescue"])
@@ -136,10 +141,38 @@ def review_edges():
     assert np.array_equal(reordered["label"], review["label"][permutation])
 
 
+def rare_edges():
+    from scipy.sparse import csr_matrix
+    names = ["PPBP", "SDPR", "FCER1A", "ENHO", "NRGN", "PTPRC", "CD3D", "CD3E", "HBA1", "HBB"]
+    index = {name: i for i, name in enumerate(names)}
+    # Absent core, weak mass, opposing lineage, low score, conflict, unassigned and already supported.
+    x = [[40, 20, 0, 0, 0], [0, 30, 0, 0, 40], [3, 2, 0, 0, 0], [40, 20, 1, 0, 0]]
+    x += [[40, 20, 0, 0, 0]]*5 + [[0, 0, 10, 30, 0]]*2
+    x = [row + [0]*5 for row in x] + [[40, 20, 0, 0, 0] + tail for tail in
+                                      ([1, 0, 0, 0, 0], [0, 1, 1, 0, 0], [0, 0, 0, 1, 1])]
+    labels = ["Platelet"]*6 + ["", "Platelet", "B cell"] + ["Dendritic cell"]*2 + ["Platelet"]*3
+    flags = {k: np.zeros(len(x), dtype=bool) for k in ("dc_rescue", "platelet_rescue", "rescue_conflict")}
+    flags["rescue_conflict"][5] = True
+    flags["platelet_rescue"][7] = True
+    mapped = [(label, "candidate", .89 if i == 4 else .95) for i, label in enumerate(labels)]
+    review = pbmc_consistency.assess(csr_matrix((len(x), len(x))), labels, flags)
+    updated = pbmc_consistency.recover(csr_matrix(np.log1p(x)), index, mapped, review, flags)
+    assert np.flatnonzero(updated["recovered"]).tolist() == [0]
+    assert updated["mixed"][-3:].all()
+    assert updated["reason"][7] == "rare_markers" and updated["reason"][5] == "marker_conflict"
+    assert "SDPR" in updated["genes"]["platelet"]
+    empty = pbmc_consistency.recover(csr_matrix(np.log1p(x)), {}, mapped, review, flags)
+    assert not empty["recovered"].any() and np.array_equal(empty["label"], review["label"])
+    # The modern symbol takes precedence. An alias cannot count as an additional hit.
+    updated = pbmc_consistency.recover(csr_matrix(np.log1p(x)), {**index, "CAVIN2": 4}, mapped, review, flags)
+    assert not updated["recovered"][0] and "SDPR" not in updated["genes"]["platelet"]
+
+
 if __name__ == "__main__":
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Run this benchmark on GitHub Actions.")
     review_edges()
+    rare_edges()
     root = Path(os.environ["RUNNER_TEMP"])
     results = {"CTRL": evaluate(root, "ifnb"), "STIM": evaluate(root, "second")}
     (root / "ifnb-check.json").write_text(json.dumps(results, indent=2))

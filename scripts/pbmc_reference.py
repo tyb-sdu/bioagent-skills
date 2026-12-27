@@ -20,7 +20,8 @@ MIN_SUPPORT = 2
 MIN_SCORE = .60
 MIN_GAP = .20
 CLASSES = ("B cell", "Dendritic cell", "Monocyte", "NK cell", "Platelet", "T cell")
-FILES = ("pbmc-reference.csv", "pbmc-reference.png", "pbmc-reference.svg", "pbmc-needs-review.csv")
+FILES = ("pbmc-reference.csv", "pbmc-reference.png", "pbmc-reference.svg", "pbmc-needs-review.csv",
+         "pbmc-recovered.csv")
 
 
 def model():
@@ -87,27 +88,40 @@ def export(directory, matrix, index, retained, samples, coords, clusters, labels
     group = [labels[c][0] for c in clusters]
     raw = np.asarray([r[0] for r in rows])
     review = pbmc_consistency.assess(graph, raw, signals)
-    passed = review["label"]
+    verified = pbmc_consistency.recover(matrix, index, rows, review, signals)
+    recovered = verified["recovered"]
+    passed = verified["label"]
     withheld = (raw != "") & (passed == "")
     info["review"] = {"min_neighbors": pbmc_consistency.MIN_NEIGHBORS,
                       "min_weight_fraction": pbmc_consistency.MIN_FRACTION,
                       "self_included": False, "unassigned_in_denominator": True, "relabel": False,
-                      "reasons": dict(Counter(review["reason"].tolist())),
+                      "reasons": dict(Counter(verified["reason"].tolist())),
+                      "recovery": {"min_score": verified["min_score"], "matched_genes": verified["genes"],
+                                   "min_platelet_share": pbmc_consistency.MIN_PLATELET_SHARE,
+                                   "min_core": 1, "min_detected": 2, "max_leukocyte": 1, "max_erythroid": 1,
+                                   "countermarkers_covered": verified["countermarkers_covered"],
+                                   "counts": dict(Counter(passed[recovered].tolist()))},
                       "supported": dict(Counter(passed[passed != ""].tolist())),
                       "withheld": dict(Counter(raw[withheld].tolist()))}
     comparison = ["no_reference_call" if not r[0] else "no_cluster_call" if not g else
                   "agree" if r[0] == g else "disagree" for r, g in zip(rows, group)]
     columns = ("cell_index", "sample_id", "cluster", "cluster_candidate", "reference_candidate", "decision",
                "class_score", "score_gap", "detected_support_genes", "comparison", "reviewed_candidate",
-               "review_reason", "agreeing_neighbors", "agreeing_weight_fraction")
+               "review_reason", "agreeing_neighbors", "agreeing_weight_fraction", "pre_recovery_candidate",
+               "recovered", "platelet_core", "platelet_hits", "platelet_share", "dc_core", "ptprc_detected",
+               "leukocyte_hits", "erythroid_hits", "platelet_counter_signal")
 
     def record(i):
         j = original[i]
         return (int(j)+1, samples[j], clusters[i], group[i], *rows[i], comparison[i], passed[i],
-                review["reason"][i], int(review["count"][i]), float(review["share"][i]))
+                verified["reason"][i], int(review["count"][i]), float(review["share"][i]), review["label"][i],
+                int(recovered[i]), int(verified["platelet_core"][i]), int(verified["platelet_hits"][i]),
+                float(verified["platelet_share"][i]), int(verified["dc_core"][i]), int(verified["cd45"][i]),
+                int(verified["leukocyte"][i]), int(verified["erythroid"][i]), int(verified["mixed"][i]))
 
     writer(directory / FILES[0], columns, (record(i) for i in range(len(rows))))
     writer(directory / FILES[3], columns, (record(i) for i in np.flatnonzero(withheld)))
+    writer(directory / FILES[4], columns, (record(i) for i in np.flatnonzero(recovered)))
     # The two grey groups have different meanings. Keep the original graph coordinates.
     figure = Figure(figsize=(7.2, 3.6), layout="constrained")
     FigureCanvasAgg(figure)
@@ -123,6 +137,10 @@ def export(directory, matrix, index, retained, samples, coords, clusters, labels
             if sizes[i]:
                 scatter.scatter(*coords[mask].T, s=5, alpha=.78, color=colors[i], linewidths=0,
                                 rasterized=len(rows) > 3000)
+        if recovered.any():
+            scatter.scatter(*coords[recovered].T, s=26, facecolors="none", edgecolors="#132943",
+                            linewidths=.75, zorder=5)
+            scatter.set_title(f"Reviewed candidates · {int(recovered.sum())} recovered")
         scatter.set_aspect("equal", adjustable="datalim")
     else:
         scatter.text(.5, .5, "UMAP unavailable", transform=scatter.transAxes, ha="center")
@@ -135,4 +153,5 @@ def export(directory, matrix, index, retained, samples, coords, clusters, labels
     save_figure(figure, directory / FILES[1], directory / FILES[2])
     return info, {"reference_assigned": len(rows)-sizes[-1], "reference_unassigned": sizes[-1],
                   "reference_supported": sum(sizes[:-2]), "reference_withheld": sizes[-2],
+                  "reference_recovered": int(recovered.sum()),
                   "reference_disagreements": comparison.count("disagree")}

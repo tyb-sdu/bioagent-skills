@@ -107,6 +107,14 @@ def compare_annotations(output, root, archive, barcodes, summary):
     assert sum(r["comparison"] == "disagree" for r in atlas_rows.values()) == summary["reference_disagreements"]
     flagged = list(csv.DictReader(archive.read("pbmc-needs-review.csv").decode().splitlines()))
     assert len(flagged) == summary["reference_withheld"]
+    recovered = list(csv.DictReader(archive.read("pbmc-recovered.csv").decode().splitlines()))
+    assert len(recovered) == summary["reference_recovered"]
+    assert recovered == [r for r in atlas_rows.values() if r["recovered"] == "1"]
+    assert all(r["review_reason"] == "marker_recovery" and not r["pre_recovery_candidate"]
+               and r["reviewed_candidate"] == "Platelet" and r["platelet_counter_signal"] == "0"
+               and float(r["class_score"]) >= .9 for r in recovered)
+    assert all(r["reviewed_candidate"] == r["pre_recovery_candidate"]
+               for r in atlas_rows.values() if r["recovered"] == "0")
     assert flagged == [r for r in atlas_rows.values() if r["reference_candidate"] and not r["reviewed_candidate"]]
     assert sum(bool(r["reviewed_candidate"]) for r in atlas_rows.values()) == summary["reference_supported"]
     assert summary["reference_supported"] + len(flagged) == summary["reference_assigned"]
@@ -116,7 +124,7 @@ def compare_annotations(output, root, archive, barcodes, summary):
         if row["review_reason"] == "neighbors":
             assert int(row["agreeing_neighbors"]) >= 2 and float(row["agreeing_weight_fraction"]) >= .25
     assert b"pbmc-needs-review.csv" in archive.read("report.html")
-    atlas_predictions, reviewed_predictions = [], []
+    atlas_predictions, reviewed_predictions, final_predictions = [], [], []
     rescue = list(csv.DictReader(archive.read("rare-cell-rescue.csv").decode().splitlines()))
     assert len(rescue) == summary["retained"]
     rescue_counts = Counter(row["rare_type_suggestion"] for row in rescue)
@@ -147,7 +155,8 @@ def compare_annotations(output, root, archive, barcodes, summary):
         mapped = atlas_rows[int(cell["cell_index"])]
         assert mapped["cluster_candidate"] == cell["cell_type_candidate"] and mapped["cluster"] == cell["cluster"]
         atlas_predictions.append(mapped["reference_candidate"])
-        reviewed_predictions.append(mapped["reviewed_candidate"])
+        reviewed_predictions.append(mapped["pre_recovery_candidate"])
+        final_predictions.append(mapped["reviewed_candidate"])
         clusters.append(cell["cluster"])
         decision = decisions[cell["cluster"]]
         # Replay the original abstention rule on exactly the same clustering.
@@ -184,6 +193,11 @@ def compare_annotations(output, root, archive, barcodes, summary):
     report("PBMC3k-reference", **atlas)
     result["reviewed_agreement"] = reviewed = labels(refs, reviewed_predictions, clusters)
     report("PBMC3k-reviewed", **reviewed)
+    result["recovered_agreement"] = final = labels(refs, final_predictions, clusters)
+    report("PBMC3k-recovered", **final)
+    for key in ("Dendritic cell", "Platelet"):
+        assert final["per_class"][key]["tp"] >= reviewed["per_class"][key]["tp"]
+        assert final["per_class"][key]["fp"] == reviewed["per_class"][key]["fp"]
     assert reviewed["assigned"] - reviewed["correct"] < atlas["assigned"] - atlas["correct"]
     assert reviewed["correct"] >= .95 * atlas["correct"]
     assert atlas["overall_agreement"] > .90 and atlas["macro_recall"] > result["broad_agreement"]["macro_recall"]
@@ -308,7 +322,7 @@ def main(output):
                                         {"panel": "pbmc", "resolution": .6}, "cell-clustering.zip",
                                         "单细胞聚类与注释结果包", "pbmc-reference")
             for key in ("retained", "reference_assigned", "reference_unassigned", "reference_disagreements",
-                        "reference_supported", "reference_withheld"):
+                        "reference_supported", "reference_withheld", "reference_recovered"):
                 assert delivered[key] == summary[key]
     (output / "source.json").write_text(json.dumps({"dataset": DATASET, "source_archive": SOURCE,
         "license": "https://creativecommons.org/licenses/by/4.0/", "credit": "10x Genomics",
