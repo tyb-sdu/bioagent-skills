@@ -4,7 +4,7 @@ Installation commands are grounded in current maintainer documentation. Scientif
 
 | Topic | Primary source | Why it matters here |
 | --- | --- | --- |
-| Public docking benchmark | [PoseBusters-Benchmark](https://github.com/degrado-lab/PoseBusters-Benchmark), [RCSB Model Server API](https://rcsbapi.readthedocs.io/en/latest/model_api/quickstart.html), [AutoDock Vina basic docking](https://autodock-vina.readthedocs.io/en/stable/docking_basic.html) | Use public holo-complex coordinates and explicit pose-reproduction criteria. The BioAgent pilot reports rank-1 and best-of-nine RMSD and does not claim affinity or cross-docking validity. |
+| Public docking benchmark | [Bundled RCSB structures and provenance](../scripts/docking_data/NOTICE.md), [PoseBusters paper](https://doi.org/10.1039/D3SC04185A), [PoseBusters redocking API](https://posebusters.readthedocs.io/en/latest/api_notebook.html), [RDKit CalcRMS](https://www.rdkit.org/docs/source/rdkit.Chem.rdMolAlign.html#rdkit.Chem.rdMolAlign.CalcRMS) | Compare the first and closest poses in the receptor frame. The four selected complexes form a project-specific panel. Chemical and geometric checks accompany the RMSD readout. |
 | Agent Skill structure | [Agent Skills specification](https://agentskills.io/specification) | `SKILL.md` metadata, scripts, references, discovery |
 | conda isolation and channels | [Conda channel guidance](https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-channels.html) | Per-command channels and dependency resolution |
 | Bioconda platform limits | [Bioconda usage](https://bioconda.github.io/) | Linux/macOS support; Windows users need a suitable Linux environment for Bioconda packages |

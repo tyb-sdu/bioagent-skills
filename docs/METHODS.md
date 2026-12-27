@@ -76,9 +76,29 @@ GitHub Actions 使用 CPTAC Study 6 的 6D 对 6C、6E 对 6D 和 Staes 的三�
 
 ### 公开蛋白-小分子多结构重对接基准
 
-`protein-ligand-docking-benchmark` 是一个固定的四结构姿势复现基准，使用 RCSB 的人源 Hsp90α 2XHT/C0Y、c-Abl 1IEP/STI、HIV-1 protease 1HSG/MK1 和 EGFR 1M17/AQ4。每个任务在共晶受体的刚性口袋中生成 9 个 Vina 姿势，使用公开共晶配体坐标计算直接重原子 RMSD，并同时报告排名 1 与 best-of-9。预先登记的姿势判据是有效姿势 RMSD ≤2 Å。结构、CCD 配体和参数的 URL 与 SHA-256 都写入 `run.json`。
+本项目用四个已知共晶复核同一套构象生成和排序程序。选择条件为单条蛋白链可保留所需口袋、有确定的配体实例、有独立 CCD 理想构象。基准覆盖三类蛋白，其中两个是激酶。每个复合物只计一次。入选清单由项目选定，四例不构成随机样本，也未复现整套 PoseBusters Benchmark。
 
-该基准参考 [PoseBusters-Benchmark](https://github.com/degrado-lab/PoseBusters-Benchmark) 的公开复现思路和 [RCSB Model Server](https://rcsbapi.readthedocs.io/en/latest/model_api/quickstart.html) 的配体坐标接口。它只回答“在这四个已知 holo 结构中，当前准备与对接流程能否复现已知姿势”，不能回答新配体亲和力、虚拟筛选排序、柔性受体或跨对接表现。失败结构保留在结果表中，不能通过只展示通过项来掩盖失败。
+| 共晶和配体 | 蛋白 | 作者链与配体残基编号 | 受体处理 |
+| --- | --- | --- | --- |
+| [2XHT / C0Y](https://www.rcsb.org/structure/2XHT) | 人 Hsp90α | A 1224 | 省去不完整的 Lys224 |
+| [3MXF / JQ1](https://www.rcsb.org/structure/3MXF) | 人 BRD4 第一溴结构域 | A 1 | 省去不完整的 Lys141 |
+| [1M17 / AQ4](https://www.rcsb.org/structure/1M17) | 人 EGFR | A 999 | 保留所选链 |
+| [1IEP / STI](https://www.rcsb.org/structure/1IEP) | 小鼠 c-Abl | A 201 | 固定选 A 链上的实例 |
+
+**怎么看结果**
+
+- 主要看 `top1_success`。Vina 排名第一的构象须同时满足重原子 RMSD ≤ 2.0 Å 和 PoseBusters redock 除 RMSD 外的全部检查。后者包含分子身份、立体化学、内部几何和蛋白碰撞等项目。每个构象的具体标记保存在 `pose-checks.csv`。
+- `best_pose_success` 记录有无**同一个候选**满足上述两项要求。若只有这一项通过，说明候选中出现了接近共晶且通过检查的构象，排序未把它排在第一位。选择最接近共晶的构象需知道实验答案。
+- `top1_within_2a` 与 `best_within_2a` 只按距离计数。第一名及最小 RMSD 保留未通过其他检查的姿势，图中空心点标出异常。按完整数值判定，表格显示两位小数。
+- 计算中断、缺少结构、校验失败或缺少逐姿势检查均使整个任务失败。超出 2 Å 或出现碰撞会保留完整计算结果，并在报告中标明未命中。
+
+**复现条件**
+
+安装包固定收录[坐标和校验清单](../scripts/docking_data/NOTICE.md)。每次运行核对 SHA-256、PDB 中的配体实例及其三维坐标和分子连接。蛋白保留 A 链重原子和空白或 A 备选构象，去掉水、其他 HETATM 和表中列出的不完整残基。使用 Meeko 准备刚性受体。配体起点取自 CCD 理想构象，已知共晶配体的重原子中心用于定位搜索框。共用[单例引擎](../scripts/hsp90_case.py)，立方框边长 20 Å，随机种子 20261222，搜索强度 16，单 CPU 线程，最多返回 9 个姿势。以 [RDKit CalcRMS](https://www.rdkit.org/docs/source/rdkit.Chem.rdMolAlign.html#rdkit.Chem.rdMolAlign.CalcRMS) 在原始蛋白坐标系内考虑配体对称性，不对配体重新叠合。参见 [AutoDock Vina](https://doi.org/10.1002/jcc.21334) 和 [PoseBusters](https://doi.org/10.1039/D3SC04185A)。
+
+[远程验收](../tests/check_docking_benchmark.py)从下载的 SDF 独立枚举重原子对应、重算距离，复核逐姿势表与汇总的判定，并比较浏览器与 WorkBuddy 接收器拿到的文件。[正负对照](../tests/check_docking_controls.py)检查重新排列原子的共晶构象能否通过、平移 5 Å 后能否正确判为未命中、文件被修改后是否拒绝运行。已有单例 2XHT 的首位 RMSD 需保持在 2 Å 以内。该基准仅衡量已知刚性口袋内的构象复现。它不评价未知口袋、新配体的筛选命中率、实验亲和力或跨对接能力。
+
+### 其他模块的对照
 
 参阅 [0.73.0 单细胞与蛋白组误判复测](PRECISION_VALIDATION.md)。记录同时列出撤回的误判、损失的正确命中、技术加标对照和已知真值的模拟结果。
 

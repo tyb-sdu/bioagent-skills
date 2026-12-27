@@ -56,6 +56,20 @@ class BrowserBoundaryTests(unittest.TestCase):
         self.assertEqual(status, 401)
         store.artifact.assert_not_called()
 
+    def test_redocking_panel_does_not_accept_files_or_overrides(self):
+        server, store = self.start(compute_host=True)
+        headers = self.write_headers(server)
+        payload = {"workflow": "protein-ligand-docking-benchmark", "request": "公开共晶复核"}
+        for field in ("protein_pdb", "ligand_sdf", "seed", "cases", "pdb_url", "threshold_angstrom"):
+            status, _, _ = self.request(server, "POST", "/api/jobs", payload={**payload, field: "extra"},
+                                        headers=headers)
+            self.assertEqual(status, 400, field)
+        store.create.assert_not_called()
+        status, _, _ = self.request(server, "POST", "/api/jobs", payload=payload, headers=headers)
+        self.assertEqual(status, 201)
+        store.create.assert_called_once_with(payload["request"], workflow_id=payload["workflow"])
+        store.submit.assert_not_called()
+
     def test_loopback_binding_and_page_headers(self):
         server, _ = self.start()
         self.assertEqual(server.server_address[0], "127.0.0.1")

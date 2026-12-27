@@ -16,6 +16,8 @@
 
 自托管的 **Hsp90 结构分析与对接**已接入网页和 MCP。可运行公开 2XHT 重对接案例，也可上传人源 Hsp90α N 端 PDB 和自己的 3D 小分子 SDF，下载报告及预测构象。 [Linux Docker Compose 一键部署与验收](deploy/hsp90/README.md)
 
+**多结构重对接验证**使用 2XHT、3MXF、1M17 和 1IEP 四个内置共晶。网页选择「公开蛋白-小分子多结构重对接基准」，或让 WorkBuddy 调用 `prepare_docking_benchmark`。报告同时展示首位构象和全部候选的重原子 RMSD、PoseBusters 检查及联合命中数。[使用与下载](docs/REMOTE_ANALYSIS.md#公开蛋白-小分子多结构重对接基准) · [入选结构与判据](docs/METHODS.md#公开蛋白-小分子多结构重对接基准)
+
 腾讯 WorkBuddy 可将 BioAgent 加为自定义 MCP 连接器。可在对话中查阅转录组软件安装指引。在计算主机开放教学任务后，可直接提交示例并查询摘要。 [生信能力清单](docs/BIOINFORMATICS.md) · [配置示例](examples/workbuddy/mcp.example.json) · [分析 Skill](examples/workbuddy/bioagent-trajectory/SKILL.md) · [科研绘图 Skill](.agents/skills/bioagent-scientific-plot/SKILL.md)
 
 ## 当前范围

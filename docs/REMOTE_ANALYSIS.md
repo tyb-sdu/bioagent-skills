@@ -4,9 +4,22 @@ BioAgent 可以在指定计算主机上完成轨迹分析、表达计数质控�
 
 ## 公开蛋白-小分子多结构重对接基准
 
-在网页选择「公开蛋白-小分子多结构重对接基准」。这是固定的公开演示任务，不接收用户文件。它从 RCSB 获取 2XHT/C0Y、1IEP/STI、1HSG/MK1 和 1M17/AQ4 四个 holo 复合物，在每个共晶受体中用 Meeko 和 AutoDock Vina 生成 9 个姿势。结果同时给出 Vina 排名 1 与 best-of-9 的直接重原子 RMSD，2 Å 是预先登记的姿势复现判据。报告、PNG、可编辑 SVG/PDF、每个结构的构象和接触表、全量 `run.json` 以及 `docking-benchmark.zip` 都可下载。
+**网页**　在装有 `.[hsp90,mcp]` 的计算主机上使用[自托管工作台](../deploy/hsp90/README.md)。选择「公开蛋白-小分子多结构重对接基准」，生成方案并确认。任务按 2XHT、3MXF、1M17、1IEP 顺序运行。参考结构随包提供，无需上传或联网取数。
 
-MCP 先调用 `prepare_docking_benchmark`，在返回的 `review_url` 中确认后运行，再调用 `get_job` 获取 `summary.cases`、通过数和下载链接。此任务是已知 holo 配体重对接基准，不是亲和力预测、虚拟筛选或跨对接。RCSB 下载失败或某个结构准备失败时，任务会失败并保留错误信息，不会把缺失的结构当成通过。
+**WorkBuddy MCP**　先用 `list_workflows` 确认能看到 `protein-ligand-docking-benchmark`。发送下面这段话即可准备任务。
+
+> 调用 BioAgent 的 prepare_docking_benchmark。按连接器的确认方式提交，用同一个任务编号调用 get_job 查看进度。完成后列出每个结构首位和最低 RMSD、通过检查的构象数，给我英文报告、图和完整结果包。
+
+默认连接器会返回 `review_url`，在网页确认后运行。管理员已启用教学任务提交时，可用 `submit_teaching_analysis(job_id=…)`。启用 [WorkBuddy 文件接收器](../examples/workbuddy/receive.py) 后，完成时的 `get_job` 会接收任务文件。重复下载只需查询原任务编号。
+
+`summary.cases` 是结构总数，`summary.case_results` 是逐结构结果。先看首位联合命中数 `top1_success`，再看所有返回姿势中至少有一个命中的结构数 `best_pose_success`。每个命中都要求同一个构象通过 2 Å 和 PoseBusters 检查。具体判定与局限见[方法说明](METHODS.md#公开蛋白-小分子多结构重对接基准)。
+
+| 结果 | 内容 |
+| --- | --- |
+| `report.html`、`plot.png` | 可离线打开的英文报告与逐姿势图 |
+| `benchmark.csv`、`run.json` | 四个结构的对照表、输入校验值、参数及软件版本 |
+| `figures.zip` | PNG、PDF、可编辑 SVG 和英文读图说明 |
+| `docking-benchmark.zip` | 报告、图、汇总表和每个结构的原始输入、预测 SDF、接触表、逐姿势评分与检查结果 |
 
 ## 启动计算主机
 

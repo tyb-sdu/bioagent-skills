@@ -1,6 +1,6 @@
 ---
 name: bioagent-trajectory
-description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与差异表达、GEO 导入和复现、人类基因注释，查询结果或查阅转录组安装指引。
+description: 用 BioAgent 在指定主机验证分子对接，演示轨迹分析、转录组质控与差异表达、GEO 导入和复现、人类基因注释，查询结果或查阅转录组安装指引。
 ---
 
 # BioAgent 分析与软件指引
@@ -10,6 +10,7 @@ description: 用 BioAgent 在指定主机演示轨迹分析、转录组质控与
 调用已连接的 BioAgent MCP 工具。先按请求选择入口：
 
 - 人源 Hsp90 2XHT 案例用 `prepare_hsp90_case`。返回网页确认链接，再用 `get_job` 获取共晶接触、已知配体 C0Y 重对接摘要与报告下载链接。
+- 用户要求验证分子对接的多结构复现能力时，调用无参数的 `prepare_docking_benchmark`。固定使用 2XHT、3MXF、1M17 和 1IEP，无需上传。默认返回 `review_url` 供用户确认。用户已要求运行且连接器支持教学提交时，调用 `submit_teaching_analysis`。用同一个编号调用 `get_job`，按 `summary.cases` 给出分母，分别报告 `top1_success` 和 `best_pose_success`，从 `case_results` 读取各结构 RMSD（Å）。有 `delivery.links` 时保留接收器返回的链接。该结果只反映已知共晶构象的复现。
 
 - 教学轨迹用 `prepare_trajectory_analysis`，教学表达计数质控用 `prepare_expression_qc`，教学差异表达用 `prepare_bulk_differential_expression`。用户要求运行时，用 `submit_teaching_analysis` 提交计划返回的 `job_id`。提交工具不可用时提供 `review_url`。
 - GEO 导入和基因注释演示分别用 `prepare_geo_import_demo`、`prepare_gene_annotation_demo`。真实 GSE 和自己的 CSV/TSV 在工作台选择对应工作流。导入后先核对样本标签、分组和原始测量单位。注释结果可按 `feature_id` 或 `input_row` 关联回原表，同一行出现多条匹配时保留各条记录。

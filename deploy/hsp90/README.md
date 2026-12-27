@@ -38,6 +38,7 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 bioagent-la
 - 上传仅包含一个三维小分子的 ASCII SDF，最多 128 KiB，含 5–50 个重原子。若 SDF 已放置在与受体相同的坐标系，勾选选项统计输入构象接触。单独生成的自由构象可直接对接，报告会展示最高排名姿势的接触。
 - 生成计划并确认。任务完成后可直接下载 HTML 报告、预测构象 SDF 和 ZIP。用分子查看器同时打开 ZIP 内的受体 PDB 和预测 SDF，即可查看预测位置。
 - 使用公开数据可选择「Hsp90 2XHT 相互作用与重对接」。固定案例额外报告与共晶 C0Y 的重原子 RMSD。
+- 验证多结构复现时，选择「公开蛋白-小分子多结构重对接基准」。2XHT、3MXF、1M17、1IEP 随包提供，无需上传。程序在服务器上顺序运行，耗时长于单例验收。工作台使用同一个任务编号显示进度。单击「四结构对照表」下载 CSV，或打开英文报告查看首位与全部候选的 RMSD 和 PoseBusters 核查结果。[方法和适用范围](../../docs/METHODS.md#公开蛋白-小分子多结构重对接基准)
 
 ## 接入 WorkBuddy
 
@@ -46,6 +47,10 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 bioagent-la
 对话示例
 
 > 用 BioAgent 的 prepare_hsp90_ligand_docking 给我一个 Hsp90 对接上传入口。我会在网页上传并确认，完成后用 get_job 查结果。
+
+验证对接模块时可发送另一条请求。
+
+> 调用 prepare_docking_benchmark 创建四结构重对接基准。确认后请用 get_job 查看同一个任务，分开报告排名第一和候选中至少一个通过的结构数。请附报告、图、benchmark.csv 和完整结果包。
 
 无参数调用会返回直达上传表单的链接。确认后，可把地址栏 `#job=` 后的任务编号交给 WorkBuddy 查阅。若希望通过 MCP 直接提交，`protein_pdb` 和 `ligand_sdf` 参数需携带两个文件的完整 ASCII 文本，保留换行和 SDF 的 `$$$$` 终止行。直接提交的文本经 WorkBuddy 客户端及其工具调用链处理。大文件或需留在本组的资料适合使用网页入口。公开案例调用 `prepare_hsp90_case`。
 
