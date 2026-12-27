@@ -13,7 +13,7 @@ import numpy as np
 from scipy.stats import t, ttest_ind, false_discovery_control
 
 from bioagent_skills.public_source import download
-from bioagent_skills import intensity_statistics, protein_treat, proteomics_differential
+from bioagent_skills import intensity_statistics, protein_multiplicity, protein_treat, proteomics_differential
 from check_proteomics_differential_benchmark import SOURCE, SAMPLES
 from score_accuracy import report, binary
 
@@ -53,6 +53,10 @@ def limma_reference(log, ups):
     test = ttest_ind(log[:, 3:], log[:, :3], axis=1, equal_var=False)
     se = np.sqrt(log[:, 3:].var(axis=1, ddof=1)/3 + log[:, :3].var(axis=1, ddof=1)/3)
     raw = np.minimum(1., 2*t.sf((np.abs(effect)-np.log2(1.5))/se, test.df))
+    wh, th = protein_multiplicity.holm(raw, observed_p)
+    for actual, column in ((wh, "welch_holm"), (th, "treat_holm")):
+        assert np.allclose(actual, [float(r[column]) for r in rows], rtol=1e-9, atol=1e-12)
+    assert np.all(th + 1e-12 >= tq) and np.all(wh + 1e-12 >= false_discovery_control(raw))
     def bounded_metrics(qvals):
         hits = qvals <= .05
         return dict(**binary(int(sum(hits & ups)), int(sum(hits & ~ups)), int(sum(ups)), len(log)),
@@ -60,6 +64,7 @@ def limma_reference(log, ups):
     order = np.argsort(p, kind="stable")
     return {"versions": versions, "raw_log2_sha256": digest,
             "treat": bounded_metrics(tq), "welch_margin": bounded_metrics(false_discovery_control(raw)),
+            "treat_holm": bounded_metrics(th), "welch_margin_holm": bounded_metrics(wh),
             "bh": {"ups_higher": int(np.sum(called & ups & (effect > 0))),
                    "ups_lower": int(np.sum(called & ups & (effect < 0))),
                    "non_ups": int(np.sum(called & ~ups))},
@@ -83,8 +88,7 @@ def score(rows, columns, key):
         order = np.argsort(test.pvalue)
         lo, hi = test.confidence_interval()
         minimum = np.maximum(0, np.maximum(lo, -hi))
-        holm = np.empty(len(order))
-        holm[order] = np.minimum(1, np.maximum.accumulate(test.pvalue[order] * np.arange(len(order), 0, -1)))
+        holm, _ = protein_multiplicity.holm(test.pvalue)
         stats = {}
         for name, adj in (("bh", false_discovery_control(test.pvalue)), ("holm", holm)):
             called = adj <= .05
@@ -128,9 +132,12 @@ def main():
                                "eligibility": "positive finite intensity in all 6 samples, no imputation",
                                "methods": ["Welch", "limma lmFit + eBayes(trend=TRUE, robust=TRUE)",
                                            "Welch interval and robust trend TREAT at log2(1.5)"],
-                               "adjustment": "BH within method and contrast, threshold 0.05",
+                               "adjustment": "BH per method, Holm across both methods at the 1.5-fold margin, 0.05 per contrast",
                                "scope": "Technical spike-ins. Detection counts both directions, lower counts wrong signs. "
                                         "Background calls are a diagnostic. No pooled estimate or method selection."}}
+    # Additional concentration contrast, separate from the four prior comparisons.
+    extra = [f"LFQ intensity 6{level}_{rep}" for level in "DE" for rep in (1, 2, 3)]
+    outcomes["CPTAC_E_vs_D"] = score(cptac, extra, spike)
     raw = download(STAES, 8 * 1024 * 1024)
     groups = parse(raw)
     assert len(groups) == 3694 and sum("UPS" in r["Protein.Group"] for r in groups) == 31
@@ -139,10 +146,13 @@ def main():
         columns = [k for level in (first, second) for k in groups[0] if "ratio"+level in k and k.endswith(".raw")]
         outcomes[f"Staes_{second}_vs_{first}"] = score(groups, columns, lambda r: "UPS" in r["Protein.Group"])
     assert outcomes["CPTAC"]["reported"]["by_confidence_bound"]["top5_ups"] >= 3
-    for source in ("CPTAC", "Staes_08_vs_02", "Staes_04_vs_02", "Staes_08_vs_04"):
+    for source in ("CPTAC", "Staes_08_vs_02", "Staes_04_vs_02", "Staes_08_vs_04", "CPTAC_E_vs_D"):
         item = outcomes[source]
-        for method in ("treat", "welch_margin"):
+        for method in ("treat", "welch_margin", "treat_holm", "welch_margin_holm"):
             report(source + "-" + method, **item["limma_trend_robust"][method])
+        stats = item["reported"]["holm"]
+        report(source + "-welch_zero_holm", **binary(stats["ups_higher"] + stats["ups_lower"],
+               stats["non_ups"], item["ups"], item["tested"]), lower=stats["ups_lower"])
         for method, case in (("reported", source), ("limma_trend_robust", source + "-limma")):
             fit = item[method]
             data = fit["bh"]

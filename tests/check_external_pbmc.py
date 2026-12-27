@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from scipy.io import mmread
 
-from bioagent_skills import pbmc_reference, pbmc_review, singlecell, singlecell_cluster as cluster
+from bioagent_skills import pbmc_consistency, pbmc_reference, pbmc_review, singlecell, singlecell_cluster as cluster
 
 
 def evaluate(root, prefix):
@@ -52,6 +52,19 @@ def evaluate(root, prefix):
         assert full["tp"] > full["fp"]
     assert atlas["overall_agreement"] > .85 and atlas["macro_recall"] > detail["macro_recall"]
     signals = pbmc_review.examine(matrix, graph, index, np.repeat(prefix, len(labels)))
+    check = pbmc_consistency.assess(graph, candidates, signals)
+    passed = check["label"]
+    assert np.all((passed == "") | (passed == candidates))
+    verified = score_labels([broad[labels[i]] for i in ix], [str(passed[i]) for i in ix],
+                            [clusters[i] for i in ix])
+    result["reviewed"] = {"agreement": verified}
+    report(prefix + "-reviewed", **verified, excluded=len(labels)-len(ix))
+    for target, flag in (("DC", "dc"), ("Mk", "platelet")):
+        expected, chosen = labels == target, passed == broad[target]
+        full = binary(int((expected & chosen).sum()), int((~expected & chosen).sum()),
+                      int(expected.sum()), len(labels))
+        report(prefix + "-reviewed-" + flag, **full)
+        result["reviewed"][flag] = full
     result["dc_background"] = signals["background"]
     result["broad_agreement"] = detail
     assert not np.any(signals["dc_rescue"] & signals["platelet_rescue"])
