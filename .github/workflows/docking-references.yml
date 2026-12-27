@@ -1,0 +1,31 @@
+name: Review public redocking inputs
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/docking-references.yml'
+      - 'tests/refresh_docking_references.py'
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stage fixed RCSB snapshots for review
+        run: python tests/refresh_docking_references.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rcsb-redocking-inputs
+          path: ${{ runner.temp }}/rcsb
+          if-no-files-found: error
+      - name: Check receptor preparation and ligand identities before adopting snapshots
+        run: |
+          python -m pip install --only-binary=:all: '.[hsp90]' 'posebusters==0.6.5'
+          python tests/refresh_docking_references.py --check
