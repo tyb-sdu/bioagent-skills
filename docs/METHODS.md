@@ -76,9 +76,9 @@ GitHub Actions 使用 CPTAC Study 6 的 6D 对 6C、6E 对 6D 和 Staes 的三�
 
 ### 公开蛋白-小分子多结构重对接基准
 
-[查看 0.75.0 实测结果、逐构象图和未命中案例](DOCKING_VALIDATION.md)
+[查看四结构复测、3MXF 对照实验与原图](DOCKING_VALIDATION.md)
 
-本项目用四个已知共晶复核同一套构象生成和排序程序。选择条件为单条蛋白链可保留所需口袋、有确定的配体实例、有独立 CCD 理想构象。基准覆盖三类蛋白，其中两个是激酶。每个复合物只计一次。入选清单由项目选定，四例不构成随机样本，也未复现整套 PoseBusters Benchmark。
+本项目用四个已知共晶复核相同的 Vina 搜索和排序流程。选择条件为单条蛋白链可保留所需口袋、有确定的配体实例、有独立 CCD 理想构象。基准覆盖三类蛋白，其中两个是激酶。每个复合物只计一次。入选清单由项目选定，四例不构成随机样本，也未复现整套 PoseBusters Benchmark。3MXF 参与了起始构象方法的开发，不能用它来估计新结构上的表现。
 
 | 共晶和配体 | 蛋白 | 作者链与配体残基编号 | 受体处理 |
 | --- | --- | --- | --- |
@@ -96,9 +96,13 @@ GitHub Actions 使用 CPTAC Study 6 的 6D 对 6C、6E 对 6D 和 Staes 的三�
 
 **复现条件**
 
-安装包固定收录[坐标和校验清单](../scripts/docking_data/NOTICE.md)。每次运行核对 SHA-256、PDB 中的配体实例及其三维坐标和分子连接。蛋白保留 A 链重原子和空白或 A 备选构象，去掉水、其他 HETATM 和表中列出的不完整残基。使用 Meeko 准备刚性受体。默认配体起点取自 CCD 理想构象。3MXF/JQ1 的 CCD 起始构象先独立用 ETKDGv3 生成 32 个构象，再用 MMFF94s 优化，固定随机种子后选最低能量构象。这个步骤只使用配体本身，不使用受体或共晶答案。已知共晶配体的重原子中心用于定位搜索框。共用[单例引擎](../scripts/hsp90_case.py)，立方框边长 20 Å，随机种子 20261222，搜索强度 16，单 CPU 线程，最多返回 9 个姿势。以 [RDKit CalcRMS](https://www.rdkit.org/docs/source/rdkit.Chem.rdMolAlign.html#rdkit.Chem.rdMolAlign.CalcRMS) 在原始蛋白坐标系内考虑配体对称性，不对配体重新叠合。参见 [AutoDock Vina](https://doi.org/10.1002/jcc.21334) 和 [PoseBusters](https://doi.org/10.1039/D3SC04185A)。
+安装包固定收录[坐标和校验清单](../scripts/docking_data/NOTICE.md)。每次运行核对 SHA-256、PDB 中的配体实例及其三维坐标和分子连接。蛋白保留 A 链重原子和空白或 A 备选构象，去掉水、其他 HETATM 和表中列出的不完整残基。使用 Meeko 准备刚性受体。
 
-[远程验收](../tests/check_docking_benchmark.py)从下载的 SDF 独立枚举重原子对应、重算距离，复核逐姿势表与汇总的判定，并比较浏览器与 WorkBuddy 接收器拿到的文件。[正负对照](../tests/check_docking_controls.py)检查重新排列原子的共晶构象能否通过、平移 5 Å 后能否正确判为未命中、文件被修改后是否拒绝运行。已有单例 2XHT 的首位 RMSD 需保持在 2 Å 以内。该基准仅衡量已知刚性口袋内的构象复现。它不评价未知口袋、新配体的筛选命中率、实验亲和力或跨对接能力。
+**配体起点**　2XHT、1M17 和 1IEP 沿用 CCD 理想构象。3MXF 的 JQ1 保留 [CCD 的 +1 电荷](https://www.rcsb.org/ligand/JQ1)及原有立体化学，显式加氢后清空坐标。用 [ETKDGv3](https://doi.org/10.1021/acs.jcim.0c00025) 生成最多 32 个构象，固定种子 20261222。每个构象以 MMFF94s 优化最多 1000 步，选择已收敛且能量有限的最低能构象。无合格构象则报错。该步骤只用配体本身，候选的选择不读取受体或共晶坐标。原始 CCD 和起始配体分别保存在 `ideal-ligand.sdf` 和 `starting-ligand.sdf`。各例的 `run.json` 记录方法、形式电荷和文件摘要。JQ1 另记录实际生成数、收敛数、选中编号和力场能量。
+
+**对接与核对**　已知共晶配体的重原子中心用于定位搜索框。共用[单例引擎](../scripts/hsp90_case.py)，立方框边长 20 Å，随机种子 20261222，搜索强度 16，单 CPU 线程，最多返回 9 个姿势。以 [RDKit CalcRMS](https://www.rdkit.org/docs/source/rdkit.Chem.rdMolAlign.html#rdkit.Chem.rdMolAlign.CalcRMS) 在原始蛋白坐标系内考虑配体对称性，不对配体重新叠合。参见 [AutoDock Vina](https://doi.org/10.1002/jcc.21334) 和 [PoseBusters](https://doi.org/10.1039/D3SC04185A)。
+
+[远程验收](../tests/check_docking_benchmark.py)从下载的 SDF 独立枚举重原子对应、重算距离，复核逐姿势表与汇总的判定，并比较浏览器与 WorkBuddy 接收器拿到的文件。[正负对照](../tests/check_docking_controls.py)检查从无坐标分子图复现 JQ1 起点、原子重新排列、整体平移 5 Å 和输入文件被改动的处理。CI 要求四个结构的第一名都满足联合命中条件。2XHT、1M17 和 1IEP 的首位及最低 RMSD 均不得高于 [0.75.0 基线](docking-validation/benchmark.csv) 加 0.0002 Å 的数值容差。历史结果只供验收使用。该基准仅衡量已知刚性口袋内的构象复现，无法评价未知口袋、新配体的筛选命中率、实验亲和力或跨对接能力。
 
 ### 其他模块的对照
 

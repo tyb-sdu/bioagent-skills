@@ -19,7 +19,9 @@ BioAgent 可以在指定计算主机上完成轨迹分析、表达计数质控�
 | `report.html`、`plot.png` | 可离线打开的英文报告与逐姿势图 |
 | `benchmark.csv`、`run.json` | 四个结构的对照表、输入校验值、参数及软件版本 |
 | `figures.zip` | PNG、PDF、可编辑 SVG 和英文读图说明 |
-| `docking-benchmark.zip` | 报告、图、汇总表和每个结构的原始输入、预测 SDF、接触表、逐姿势评分与检查结果 |
+| `docking-benchmark.zip` | 报告、图、汇总表和每个结构的原始输入、起始配体、预测 SDF、接触表、逐姿势评分与检查结果 |
+
+0.76.0 只调整 3MXF/JQ1 的起始构象。解压后，在 `cases/3MXF_JQ1/` 内对照 `ideal-ligand.sdf`（CCD 原始理想构象）、`starting-ligand.sdf`（实际起点）、`poses.sdf`（Vina 返回的构象）和 `crystal-ligand.sdf`（实验参考）。`run.json` 的 `starting_ligand` 记录了选取依据。详见[复测记录](DOCKING_VALIDATION.md)。
 
 ## 启动计算主机
 
