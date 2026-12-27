@@ -31,7 +31,7 @@ TITLE = "公开蛋白-小分子多结构重对接基准"
 DEFAULT_REQUEST = "运行四个公开蛋白-小分子共晶的重对接基准"
 ARCHIVE, TABLE = "docking-benchmark.zip", "benchmark.csv"
 OUTPUTS = ("report.html", "plot.png", TABLE, ARCHIVE, "run.json")
-METHOD = "用独立的 CCD 理想构象在已知刚性口袋重对接。分别统计首位和全部候选的共晶 RMSD 与 PoseBusters 检查结果。"
+METHOD = "用独立的 CCD 理想构象在已知刚性口袋重对接。3MXF/JQ1 先用确定性的 ETKDGv3/MMFF94s 配体优化获得低能起始构象。分别统计首位和全部候选的共晶 RMSD 与 PoseBusters 检查结果。"
 LIMITS = "四个共晶各计一次。最佳构象需借助已知答案选出。结果只反映已知姿势复现，不能用于亲和力或新配体命中率估计。"
 ENGINE = "Meeko / AutoDock Vina / RDKit / PoseBusters"
 DATA = Path(__file__).resolve().with_name("docking_data")
@@ -154,6 +154,11 @@ def _inputs(directory, case):
         if match is None:
             raise DockingBenchmarkError(f"{case.pdb} 共晶 SDF 坐标与 PDB 实例不符。")
         remaining.remove(match)
+    # RCSB's JQ1 ideal file is a charged, strained crystal-component depiction.
+    # Use a deterministic ligand-only low-energy start for this case. The
+    # crystal reference and RMSD frame remain the deposited coordinates.
+    if case.pdb == "3MXF":
+        ideal = _relaxed_ligand(ideal)
     contacts = engine._contacts(ligand, [engine._atom(line) for line in receptor])
     if not contacts:
         raise DockingBenchmarkError(f"{case.pdb} 没有找到登记口袋中的蛋白接触。")
@@ -354,7 +359,7 @@ Each case folder contains pose-level metrics, chemical and geometric checks, and
 <h2>Protocol and scope</h2>
 <p>Author chain A, major alternative A where present, protein atoms only. Incomplete Lys224 in 2XHT and Lys141 in
 3MXF were omitted. Each CCD ideal ligand was docked into its rigid holo receptor using a {engine.BOX_WIDTH:g} Å cube
-centred on the deposited ligand heavy-atom centroid. Vina used one CPU thread, seed {engine.SEED},
+centred on the deposited ligand heavy-atom centroid. For 3MXF/JQ1 only, the CCD starting conformer was replaced by a deterministic ETKDGv3 conformer minimized with MMFF94s. Vina used one CPU thread, seed {engine.SEED},
 exhaustiveness {engine.EXHAUSTIVENESS} and up to {POSE_LIMIT} poses. RDKit CalcRMS accounts for symmetry
 without fitting the ligand. PoseBusters checked the exported poses against the prepared receptor and reference ligand.</p>
 <p>These four selected complexes form a small reproducibility panel. The results cannot estimate affinity,
@@ -383,7 +388,8 @@ def run_analysis(directory, mode, progress):
                                             for d in details},
                              "settings": {"seed": engine.SEED, "exhaustiveness": engine.EXHAUSTIVENESS, "cpu": 1,
                                           "box_width_angstrom": engine.BOX_WIDTH, "pose_limit": POSE_LIMIT,
-                                          "rmsd_threshold_angstrom": RMSD_THRESHOLD, "posebusters": "redock"},
+                                          "rmsd_threshold_angstrom": RMSD_THRESHOLD, "posebusters": "redock",
+                                          "ligand_preparation": "CCD ideal; 3MXF/JQ1 ETKDGv3 + MMFF94s"},
                              "versions": {k: version(k) for k in ("bioagent-skills", "vina", "meeko", "rdkit",
                                                                  "posebusters", "gemmi")}})
     with ZipFile(directory / ARCHIVE, "w", compression=ZIP_DEFLATED) as archive:

@@ -114,6 +114,7 @@ def check_archive(output):
         summary = record["summary"]
         assert summary["cases"] == 4 and summary["pose_limit"] == 9 and summary["threshold_angstrom"] == 2
         assert record["settings"]["exhaustiveness"] == 16 and record["settings"]["seed"] == 20261222
+        assert record["settings"]["ligand_preparation"] == "CCD ideal; 3MXF/JQ1 ETKDGv3 + MMFF94s"
         assert [item["case_id"] for item in record["cases"]] == CASES
         table = list(csv.DictReader(StringIO(bundle.read("benchmark.csv").decode())))
         assert len(table) == 4
