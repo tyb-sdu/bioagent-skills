@@ -20,7 +20,7 @@ from uuid import uuid4
 if __package__:
     from . import methods
     from . import trajectory as analysis
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, docking_benchmark, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
     from .figure_notes import BUNDLE, seal
 else:
@@ -31,6 +31,7 @@ else:
     import atac_differential
     import atac_peaks
     import bam_coverage
+    import docking_benchmark
     import hsp90_case
     import ligand_docking
     import chip_peaks
@@ -78,7 +79,7 @@ WORKFLOWS = {module.WORKFLOW_ID: module for module in
              (analysis, expression, differential, plots, geo_import, gene_annotation, geo_study,
               singlecell, spatial, proteomics, metabolomics, methylation, splicing, atac, pathways, singlecell_cluster,
               pseudobulk, spatial_expression, spatial_regions, proteomics_differential, vcf_overview, peak_annotation,
-              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential, sequencing_batch, hsp90_case, ligand_docking)}
+              metabolomics_differential, microbiome, multiomics, survival, interval_overlap, gwas, cnv, coexpression, fastq_qc, fastq_clean, read_alignment, bam_coverage, small_variants, rna_counts, rna_count_matrix, chip_peaks, atac_peaks, atac_consensus, atac_differential, sequencing_batch, docking_benchmark, hsp90_case, ligand_docking)}
 ARTIFACTS = frozenset(name for module in WORKFLOWS.values() for name in module.OUTPUTS)
 MAX_TOPOLOGY_BYTES = analysis.MAX_TOPOLOGY_BYTES
 MAX_TRAJECTORY_BYTES = analysis.MAX_TRAJECTORY_BYTES
@@ -623,6 +624,8 @@ class JobStore:
                     uploads[spatial_regions.INPUT_NAME] = h5ad
                 if section_donors is not None:
                     uploads[spatial_regions.DONORS_NAME] = section_donors
+            elif workflow is docking_benchmark:
+                plan = workflow.prepare_plan(request, custom=bool(uploads))
             elif workflow is ligand_docking:
                 plan = workflow.prepare_plan(request, protein=docking_protein, ligand=docking_ligand,
                                              shared_frame=False if docking_shared_frame is None else docking_shared_frame)
@@ -1186,6 +1189,8 @@ class JobStore:
             elif workflow is spatial_regions:
                 artifacts = workflow.run_analysis(directory, mode, progress, settings=plan["settings"],
                                                   parent=plan.get("source_job_id"))
+            elif workflow is docking_benchmark:
+                artifacts = workflow.run_analysis(directory, mode, progress)
             elif workflow is ligand_docking:
                 artifacts = workflow.run_analysis(directory, mode, progress, shared_frame=plan["shared_frame"])
             else:
@@ -1206,7 +1211,8 @@ class JobStore:
                 read_alignment.AlignmentError, bam_coverage.CoverageError, small_variants.VariantError,
                 rna_counts.RnaCountsError, rna_count_matrix.MatrixError, chip_peaks.ChipPeakError,
                 atac_peaks.AtacPeakError, atac_consensus.ConsensusError,
-                atac_differential.AccessibilityError, sequencing_batch.BatchError, hsp90_case.StructureCaseError,
+                atac_differential.AccessibilityError, sequencing_batch.BatchError, docking_benchmark.DockingBenchmarkError,
+                hsp90_case.StructureCaseError,
                 ligand_docking.DockingInputError, SourceError, JobError) as error:
             self._finish(job_id, "failed", str(error))
         except Exception:

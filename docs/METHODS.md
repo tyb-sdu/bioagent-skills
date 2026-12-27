@@ -74,6 +74,12 @@ GitHub Actions 使用 CPTAC Study 6 的 6D 对 6C、6E 对 6D 和 Staes 的三�
 
 ## 怎样验证
 
+### 公开蛋白-小分子多结构重对接基准
+
+`protein-ligand-docking-benchmark` 是一个固定的四结构姿势复现基准，使用 RCSB 的人源 Hsp90α 2XHT/C0Y、c-Abl 1IEP/STI、HIV-1 protease 1HSG/MK1 和 EGFR 1M17/AQ4。每个任务在共晶受体的刚性口袋中生成 9 个 Vina 姿势，使用公开共晶配体坐标计算直接重原子 RMSD，并同时报告排名 1 与 best-of-9。预先登记的姿势判据是有效姿势 RMSD ≤2 Å。结构、CCD 配体和参数的 URL 与 SHA-256 都写入 `run.json`。
+
+该基准参考 [PoseBusters-Benchmark](https://github.com/degrado-lab/PoseBusters-Benchmark) 的公开复现思路和 [RCSB Model Server](https://rcsbapi.readthedocs.io/en/latest/model_api/quickstart.html) 的配体坐标接口。它只回答“在这四个已知 holo 结构中，当前准备与对接流程能否复现已知姿势”，不能回答新配体亲和力、虚拟筛选排序、柔性受体或跨对接表现。失败结构保留在结果表中，不能通过只展示通过项来掩盖失败。
+
 参阅 [0.73.0 单细胞与蛋白组误判复测](PRECISION_VALIDATION.md)。记录同时列出撤回的误判、损失的正确命中、技术加标对照和已知真值的模拟结果。
 
 - [R DESeq2 对照](../tests/check_deseq2_reference.py)使用固定随机种子的合成数据，覆盖独立、配对、批次和配对加批次四种设计。每种 16 个样本、480 个特征，包含 5 个应被剔除的低计数特征。R 独立构建设计，按样本名对齐，使用相同对比、正计数大小因子、R 关闭独立过滤，双方均不替换异常值。Python 走生产默认流程，固定全表 BH 和生产筛选后的 BH 均另由 R 复算。保留各实现的默认离散度拟合差异。

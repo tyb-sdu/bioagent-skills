@@ -28,7 +28,7 @@ if __package__:
     from .geo_study import TITLE as STUDY_TITLE, WORKFLOW_ID as STUDY_ID
     from .singlecell import MAX_UPLOAD_BYTES as MAX_H5AD_BYTES, WORKFLOW_ID as SINGLECELL_ID
     from .spatial import MAX_SPATIAL_UPLOAD_BYTES, WORKFLOW_ID as SPATIAL_ID
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, docking_benchmark, hsp90_case, ligand_docking, chip_peaks, cnv, coexpression, fastq_clean, fastq_qc, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell_cluster, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, vcf_overview
     from .public_source import SourceError
     from .trajectory import WORKFLOW_ID as TRAJECTORY_ID
 else:
@@ -56,6 +56,7 @@ else:
     import atac_differential
     import atac_peaks
     import bam_coverage
+    import docking_benchmark
     import hsp90_case
     import ligand_docking
     import chip_peaks
@@ -92,6 +93,7 @@ ARTIFACT_TYPES = {
     "figures.zip": "application/zip",
     "report.html": "text/html; charset=utf-8",
     hsp90_case.ARCHIVE: "application/zip",
+    docking_benchmark.ARCHIVE: "application/zip",
     ligand_docking.ARCHIVE: "application/zip",
     ligand_docking.POSES: "chemical/x-mdl-sdfile",
     "metrics.csv": "text/csv; charset=utf-8",
@@ -363,6 +365,10 @@ class Handler(BaseHTTPRequestHandler):
             if workflow == hsp90_case.WORKFLOW_ID:
                 if set(payload) != {"request"}:
                     raise RequestError(400, "只支持公开 2XHT/C0Y 固定案例。")
+                job_args["workflow_id"] = workflow
+            elif workflow == docking_benchmark.WORKFLOW_ID:
+                if set(payload) != {"request"}:
+                    raise RequestError(400, "公开对接基准固定使用四个 RCSB 共晶结构。")
                 job_args["workflow_id"] = workflow
             elif workflow == ligand_docking.WORKFLOW_ID:
                 required = {"request", "protein_pdb", "ligand_sdf"}

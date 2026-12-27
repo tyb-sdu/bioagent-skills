@@ -42,4 +42,5 @@ bulk-atac-consensus	ATAC 共识峰	chip-peak-reference	atac_consensus_benchmark	
 bulk-atac-differential	ATAC 差异可及性	rna-counts-reference	atac_differential_benchmark	合成	97 个峰，核对坐标、低计数排除及反向比较
 sequencing-manifest-batch	测序批处理	chip-peak-reference	sequencing_batch_benchmark	合成	RNA-seq 失败样本单独重跑，原成功结果保留，检查 ATAC 衔接
 hsp90-structure-case	Hsp90 固定案例	package	hsp90_package	公开	2XHT 已知共晶，核对接触距离、排名和重对接 RMSD
+protein-ligand-docking-benchmark	多结构重对接基准	benchmark	docking_benchmark	公开	四个公开 RCSB 共晶，核对排名 1 与 best-of-9 的 2 Å RMSD 判据
 human-hsp90-ligand-docking	Hsp90 上传	package	ligand_docking_package	混合	2XHT 派生输入，核对坐标变换、接触和构象下载，仅验证此案例

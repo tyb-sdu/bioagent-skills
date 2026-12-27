@@ -16,7 +16,7 @@ import sys
 from typing import Any, Literal
 
 if __package__:
-    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, hsp90_case, ligand_docking, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
+    from . import atac, atac_consensus, atac_differential, atac_peaks, bam_coverage, docking_benchmark, hsp90_case, ligand_docking, chip_peaks, bioinstall, cnv, coexpression, differential, expression, fastq_clean, fastq_qc, gene_annotation, geo_import, geo_study, gwas, interval_overlap, metabolomics, metabolomics_differential, methylation, microbiome, multiomics, pathways, peak_annotation, plots, proteomics, proteomics_differential, pseudobulk, read_alignment, rna_count_matrix, rna_counts, singlecell, singlecell_cluster, spatial, spatial_expression, spatial_regions, splicing, small_variants, sequencing_batch, survival, trajectory, vcf_overview
     from .jobs import ARTIFACTS, WORKFLOWS, JobError, JobStore, methods
 else:
     import atac
@@ -24,6 +24,7 @@ else:
     import atac_differential
     import atac_peaks
     import bam_coverage
+    import docking_benchmark
     import hsp90_case
     import ligand_docking
     import chip_peaks
@@ -348,6 +349,29 @@ def read_job_summary(store: JobStore, job_id: str, workflow_id: str, input_mode:
                     and 0 <= stats["best_rmsd_angstrom"] <= stats["top_rmsd_angstrom"] <= 100
                     and -100 < stats["top_score_kcal_mol"] < 100):
                 return {"compute_host": host, "pdb": "2XHT", "ligand": "C0Y", **stats}
+        if workflow_id == docking_benchmark.WORKFLOW_ID:
+            summary = record["summary"]
+            required = ("cases", "poses_per_case", "top1_success", "best_pose_success", "valid_top1", "threshold_angstrom")
+            if any(key not in summary for key in required):
+                return None
+            counts = {key: summary[key] for key in required if key != "threshold_angstrom"}
+            threshold = summary["threshold_angstrom"]
+            cases = record.get("cases", [])
+            if (all(type(value) is int and value >= 0 for value in counts.values())
+                    and 1 <= counts["cases"] <= len(docking_benchmark.CASES)
+                    and counts["poses_per_case"] == docking_benchmark.POSE_LIMIT
+                    and counts["top1_success"] <= counts["best_pose_success"] <= counts["cases"]
+                    and counts["valid_top1"] <= counts["top1_success"]
+                    and type(threshold) in (int, float) and threshold == docking_benchmark.RMSD_THRESHOLD
+                    and isinstance(cases, list) and len(cases) == counts["cases"]):
+                short_cases = []
+                for item in cases:
+                    if not isinstance(item, dict) or not all(key in item for key in ("case_id", "pdb", "ligand", "top_rmsd_angstrom", "best_rmsd_angstrom", "best_pose_success")):
+                        return None
+                    if type(item["top_rmsd_angstrom"]) not in (int, float) or (item["best_rmsd_angstrom"] is not None and type(item["best_rmsd_angstrom"]) not in (int, float)):
+                        return None
+                    short_cases.append({key: item[key] for key in ("case_id", "pdb", "ligand", "label", "top_rmsd_angstrom", "best_rmsd_angstrom", "best_pose_success") if key in item})
+                return {"compute_host": host, **counts, "threshold_angstrom": threshold, "cases": short_cases}
         if workflow_id == atac_differential.WORKFLOW_ID:
             summary = record["summary"]
             names = ("samples", "total_features", "tested", "up", "down", "filtered", "unavailable")
@@ -735,6 +759,14 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
         """Prepare the fixed public human Hsp90 2XHT structure-contact analysis and redock known ligand C0Y. Confirm in the web workbench, then use get_job for the report, ZIP and pose RMSD summary."""
         try:
             return browser_job(store.create(hsp90_case.DEFAULT_REQUEST, workflow_id=hsp90_case.WORKFLOW_ID), port)
+        except JobError as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool(annotations=planning)
+    def prepare_docking_benchmark(request: str = docking_benchmark.DEFAULT_REQUEST) -> dict[str, Any]:
+        """Prepare the four-case public RCSB protein–ligand redocking benchmark. After browser confirmation, use get_job for top-1/best-of-9 RMSD, the English report, figure and ZIP archive."""
+        try:
+            return browser_job(store.create(request, workflow_id=docking_benchmark.WORKFLOW_ID), port)
         except JobError as error:
             raise ToolError(str(error)) from error
 
@@ -1463,7 +1495,8 @@ def build_server(store: JobStore | None = None, port: int = DEFAULT_WEB_PORT, *,
                 coexpression.WORKFLOW_ID, fastq_qc.WORKFLOW_ID, fastq_clean.WORKFLOW_ID, read_alignment.WORKFLOW_ID,
                 bam_coverage.WORKFLOW_ID, small_variants.WORKFLOW_ID, rna_counts.WORKFLOW_ID,
                 rna_count_matrix.WORKFLOW_ID, chip_peaks.WORKFLOW_ID, atac_peaks.WORKFLOW_ID,
-                atac_consensus.WORKFLOW_ID, atac_differential.WORKFLOW_ID, ligand_docking.WORKFLOW_ID)):
+                atac_consensus.WORKFLOW_ID, atac_differential.WORKFLOW_ID, docking_benchmark.WORKFLOW_ID,
+                ligand_docking.WORKFLOW_ID)):
             summary = read_job_summary(store, job_id, workflow, mode)
             if summary is not None:
                 result["summary"] = summary

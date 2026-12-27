@@ -25,6 +25,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(all(entry["primary_input_modes"] == [] for entry in shortlist["workflows"]))
                 modes = {item["id"]: item["connector_input_modes"] for item in catalog}
                 self.assertEqual(modes["hsp90-structure-case"], ["demo"])
+                self.assertEqual(modes["protein-ligand-docking-benchmark"], ["demo"])
                 self.assertEqual(modes["human-hsp90-ligand-docking"], [])
                 denied = await client.call_tool("submit_teaching_analysis", {"job_id": custom["id"]})
                 self.assertTrue(denied.is_error)
@@ -74,7 +75,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
         async with connection as client:
             listing = await client.list_tools()
             self.assertEqual({tool.name for tool in listing.tools}, {
-                "list_workflows", "prepare_trajectory_analysis", "prepare_hsp90_case", "prepare_hsp90_ligand_docking", "prepare_expression_qc",
+                "list_workflows", "prepare_trajectory_analysis", "prepare_hsp90_case", "prepare_docking_benchmark", "prepare_hsp90_ligand_docking", "prepare_expression_qc",
                 "prepare_bulk_differential_expression", "prepare_table_plot", "find_transcriptomics_tools", "list_jobs", "get_job",
                 "prepare_geo_import_demo", "prepare_gene_annotation_demo", "prepare_geo_reproduction_demo",
                 "prepare_singlecell_qc_demo", "prepare_spatial_qc_demo", "prepare_proteomics_qc_demo", "prepare_metabolomics_qc_demo",
@@ -103,7 +104,7 @@ class MCPAdapterTests(unittest.IsolatedAsyncioTestCase):
                               "metabolomics-peak-differential", "microbiome-community-overview",
                               "transcriptome-proteome-overview", "survival-overview", "genomic-interval-overlap",
                               "human-gwas-overview", "human-cnv-overview", "target-gene-coexpression", "fastq-read-qc", "fastq-read-cleaning",
-                              "short-read-alignment", "bam-coverage-qc", "germline-small-variants", "bulk-rnaseq-gene-counts", "bulk-rnaseq-count-matrix", "chipseq-narrow-peaks", "bulk-atac-narrow-peaks", "bulk-atac-consensus", "bulk-atac-differential", "sequencing-manifest-batch", "hsp90-structure-case", "human-hsp90-ligand-docking"])
+                              "short-read-alignment", "bam-coverage-qc", "germline-small-variants", "bulk-rnaseq-gene-counts", "bulk-rnaseq-count-matrix", "chipseq-narrow-peaks", "bulk-atac-narrow-peaks", "bulk-atac-consensus", "bulk-atac-differential", "sequencing-manifest-batch", "protein-ligand-docking-benchmark", "hsp90-structure-case", "human-hsp90-ligand-docking"])
             guidance = await client.call_tool("find_transcriptomics_tools", {"software_id": "DESeq2"})
             self.assertFalse(guidance.structured_content["software"][0]["recipe"]["automatic"])
             self.assertTrue((await client.call_tool("find_transcriptomics_tools", {"software_id": "not-a-reviewed-entry"})).is_error)

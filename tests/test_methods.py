@@ -21,7 +21,7 @@ class MethodSelectionTests(unittest.TestCase):
             filename = f"check_{case['check']}.py"
             self.assertTrue((directory / filename).is_file(), filename)
             job = case["job"]
-            workflow = {"package": "hsp90-package", "deseq2": "method-reference"}.get(job, "trajectory-smoke")
+            workflow = {"package": "hsp90-package", "benchmark": "docking-benchmark", "deseq2": "method-reference"}.get(job, "trajectory-smoke")
             source = (workflows / f"{workflow}.yml").read_text(encoding="utf-8")
             section = re.split(r"\n  [a-z][a-z-]+:\n", source.split(f"\n  {job}:\n", 1)[1])[0]
             self.assertIn("python tests/" + filename, section)
