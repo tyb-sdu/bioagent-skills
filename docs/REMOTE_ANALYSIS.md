@@ -108,6 +108,8 @@ GEO 导入完成后，在任务详情打开「生成复现报告」。根据样�
 
 ## 人类单细胞 RNA 聚类与细胞注释
 
+**复核顺序**　解压后先看 `pbmc-reference.csv` 的 `reviewed_candidate`，原始逐细胞候选保留在 `reference_candidate`。查看 `pbmc-needs-review.csv` 可找到暂时搁置的候选及其邻居支持数、权重占比和原因。原本就没有候选的细胞只保留在全表中。MCP 的 `get_job` 分别用 `reference_supported`、`reference_withheld`、`reference_unassigned` 返回通过、待查和初始未定数。这三项之和等于质控保留数。[复核规则及局限](METHODS.md#怎样看待查细胞)
+
 **人类 PBMC 参考注释。** 网页选择「人类外周血 PBMC 标记与逐细胞参考注释」。MCP 使用 `prepare_singlecell_clustering(source_job_id="已完成的质控任务编号", panel="pbmc")`。完成后在 `cell-clustering.zip` 里查看 `pbmc-reference.csv` 和同名图。用 `cell_index` 对齐原始行，`comparison` 标识两种候选是否一致。未给出候选时查看 `decision`。匹配基因不足会跳过参考注释并在报告中说明。原群标签、标记复核与逐细胞参考三个来源不能直接相加。[参考集与判定规则](METHODS.md#pbmc-逐细胞参考候选)
 
 在工作台选择「人类单细胞 RNA 聚类与细胞注释」。上传去标识的原始计数 H5AD，确认计数、样本标签和基因符号的位置，设置与原质控入口相同。每次最多 16 MiB、10,000 个细胞、40,000 个基因和 20 个样本。若 `var` 索引使用 Ensembl 编号，请为注释选择实际保存基因符号的 `var` 列。允许个别基因符号缺失，样本标签和基因编号须完整。可在界面调整 Leiden 分辨率（0.1–2，默认 0.6）。 [AnnData 文件规范](https://anndata.scverse.org/en/stable/fileformat-prose.html) · [单细胞分析最佳实践](https://doi.org/10.1038/s41576-023-00586-w) · [Leiden 方法论文](https://doi.org/10.1038/s41598-019-41695-z)
@@ -203,6 +205,10 @@ MCP 调用 `prepare_metabolomics_differential`。无参数可创建教学示例�
 选择「线性强度」时，正值转换为 log₂，零作缺失。选择「已取 log₂」时保留零值和负值。两种尺度均以空白或 `NA` 表示缺失。Pearson 相关以各样本对共同观测的蛋白计算，至少需要 3 个共同观测。PCA 采用在所有样本都观测到且非恒定的蛋白，按蛋白中心化，不填补缺失。结果包提供 HTML、可编辑 SVG、样本和蛋白质控 CSV、相关矩阵、成对共同观测数，以及条件满足时的 PCA 坐标和纳入蛋白编号。MCP 教学入口为 `prepare_proteomics_qc_demo`。 [Bioconductor DEP](https://bioconductor.org/packages/release/bioc/html/DEP.html)
 
 ## 定量蛋白组差异丰度分析
+
+**查看严格结果**　每次任务自动在 `proteomics-differential.zip` 里生成 `protein-holm.csv`，按方法列出通过 Holm 严格复核的检验。若只有表头，表示没有检验通过。主表新增 `p_holm` 和 `holm_direction`，未受检行留空。MCP `get_job` 的 `summary.holm` 给出校正检验数、主分析通过数和 TREAT 通过数。同一蛋白可在两种方法中出现，不能直接相加。BH 结果仍可用于探索性筛查。
+
+启用 TREAT 时，Holm 校正会同时考虑主分析和 TREAT。两种方法的校正值见 `protein-treat.csv` 最后两列，图中深色外圈为严格通过的点。启用此选项可能改变主分析的 Holm 值，原始 P 值与主表 BH 值保持不变。[检验范围及统计解释](METHODS.md#怎样使用-holm-严格复核)
 
 **可选的独立组复核。** 网页在「敏感性分析」里选择「增加 limma TREAT 对照图和明细表」。MCP 在 `prepare_proteomics_differential` 中指定 `limma_treat=true` 和事先定义的正数 `min_abs_log2fc`。例如 1.5 倍对应约 0.58496。仅供上传数据的两组独立样本使用，至少需要 100 个无缺失且可检验的蛋白。主分析保持原样，另在完整子集上分别校正 Welch 与 TREAT。结果包中包含 `protein-treat.csv` 和同名双图，`get_job` 返回两者共同命中和各自单独命中的数量。[解释与限制](METHODS.md#蛋白组完整数据复核)
 
