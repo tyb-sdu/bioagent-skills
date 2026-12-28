@@ -10,11 +10,16 @@ import json
 import os
 from pathlib import Path
 import sys
+import importlib.util
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "holdout"))
 import cohort
-import stage as common
+_spec = importlib.util.spec_from_file_location(
+    "bioagent_holdout_stage", Path(__file__).resolve().parents[1] / "holdout" / "stage.py")
+common = importlib.util.module_from_spec(_spec)
+assert _spec.loader is not None
+_spec.loader.exec_module(common)
 
 CAP = 16
 SOURCE = "https://pubs.rsc.org/en/content/articlepdf/2024/sc/d3sc04185a#page=17"
