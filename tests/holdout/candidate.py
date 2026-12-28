@@ -29,7 +29,7 @@ def as_pose(mol, conf_id):
     copy.GetConformer().SetId(0)
     return copy
 
-def ligand_conformers(path):
+def ligand_conformers(path, count=CONFORMERS):
     source = Chem.MolFromMolFile(str(path), removeHs=True)
     if source is None:
         raise ValueError("invalid ideal ligand")
@@ -37,7 +37,7 @@ def ligand_conformers(path):
     base.RemoveAllConformers()
     params = AllChem.ETKDGv3()
     params.randomSeed, params.numThreads, params.pruneRmsThresh = 20261222, 1, 0.25
-    ids = list(AllChem.EmbedMultipleConfs(base, numConfs=CONFORMERS, params=params))
+    ids = list(AllChem.EmbedMultipleConfs(base, numConfs=count, params=params))
     if not ids:
         raise ValueError("ligand conformer embedding failed")
     for conf_id in ids:
@@ -45,9 +45,9 @@ def ligand_conformers(path):
         # ETKDG conformer. The condition is recorded by the run status only if
         # the downstream engine cannot parameterize the ligand.
         AllChem.MMFFOptimizeMolecule(base, confId=conf_id, maxIters=1000)
-    return [as_pose(base, conf_id) for conf_id in ids] + [as_pose(base, ids[-1])] * (CONFORMERS - len(ids))
+    return [as_pose(base, conf_id) for conf_id in ids] + [as_pose(base, ids[-1])] * (count - len(ids))
 
-def dock_once(ligand, receptor_path, center, seed):
+def dock_once(ligand, receptor_path, center, seed, exhaustiveness=EXHAUSTIVENESS, poses_per_run=POSES_PER_RUN):
     from meeko import MoleculePreparation, PDBQTMolecule, PDBQTWriterLegacy, RDKitMolCreate
     from vina import Vina
     setup = MoleculePreparation().prepare(ligand)
@@ -60,9 +60,9 @@ def dock_once(ligand, receptor_path, center, seed):
     vina.set_receptor(str(receptor_path))
     vina.set_ligand_from_string(text)
     vina.compute_vina_maps(center=list(center), box_size=[20.0] * 3)
-    vina.dock(exhaustiveness=EXHAUSTIVENESS, n_poses=POSES_PER_RUN)
-    scores = vina.energies(n_poses=POSES_PER_RUN)
-    poses = vina.poses(n_poses=POSES_PER_RUN)
+    vina.dock(exhaustiveness=exhaustiveness, n_poses=poses_per_run)
+    scores = vina.energies(n_poses=poses_per_run)
+    poses = vina.poses(n_poses=poses_per_run)
     molecules = RDKitMolCreate.from_pdbqt_mol(PDBQTMolecule(poses, skip_typing=True))
     if len(molecules) != 1 or molecules[0] is None:
         raise ValueError("cannot reconstruct Vina poses")
@@ -99,8 +99,8 @@ def main():
     out = args.out / code
     out.mkdir(parents=True, exist_ok=True)
     status = {"case": code, "status": "error", "method": {
-        "seeds": list(SEEDS), "conformers": CONFORMERS,
-        "exhaustiveness": EXHAUSTIVENESS, "poses_per_run": POSES_PER_RUN,
+        "default_seeds": list(SEEDS), "default_conformers": CONFORMERS,
+        "default_exhaustiveness": EXHAUSTIVENESS, "default_poses_per_run": POSES_PER_RUN,
         "cluster_rmsd_angstrom": CLUSTER_RMSD, "return_poses": RETURN_POSES}}
     try:
         with ZipFile(args.queries) as archive:
@@ -119,10 +119,21 @@ def main():
             raise ValueError("invalid ideal ligand")
         receptor = engine._receptor_pdbqt(out, show_details=True)
         center = json.loads((out / "center.json").read_text(encoding="utf-8"))
+        # Large, highly polar ligands are docked under a fixed smaller budget so
+        # every matrix case has a bounded wall time. This is a complexity rule,
+        # not a target-specific exception.
+        heavy_atoms = Chem.RemoveHs(ideal).GetNumHeavyAtoms()
+        seeds = (20261222, 20261223) if heavy_atoms >= 40 else SEEDS
+        conformer_count = 1 if heavy_atoms >= 40 else CONFORMERS
+        exhaustiveness = 12 if heavy_atoms >= 40 else EXHAUSTIVENESS
+        poses_per_run = 9 if heavy_atoms >= 40 else POSES_PER_RUN
+        status["method"].update(seeds=list(seeds), conformers=conformer_count,
+                                exhaustiveness=exhaustiveness, poses_per_run=poses_per_run)
         candidates = []
-        for conformer in ligand_conformers(out / "ideal.sdf"):
-            for seed in SEEDS:
-                candidates.extend(dock_once(conformer, receptor, center, seed))
+        for conformer in ligand_conformers(out / "ideal.sdf", conformer_count):
+            for seed in seeds:
+                candidates.extend(dock_once(conformer, receptor, center, seed,
+                                            exhaustiveness, poses_per_run))
         groups = cluster(candidates)
         selected = []
         for group in groups[:RETURN_POSES]:
