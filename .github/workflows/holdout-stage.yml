@@ -61,9 +61,8 @@ jobs:
         run: python -m pip install --only-binary=:all: '.[hsp90]'
       - name: Predict without the answer key
         env:
-          GITHUB_ACTIONS: true
+          GITHUB_ACTIONS: 'true'
         run: |
-          mkdir -p "$RUNNER_TEMP/prediction/${{ matrix.case }}"
           python tests/holdout/predict.py \
             --queries "$RUNNER_TEMP/queries/queries.zip" \
             --manifest "$RUNNER_TEMP/queries/manifest.json" \
@@ -77,7 +76,7 @@ jobs:
 
   score:
     needs: [stage, predict]
-    if: ${{ always() && needs.stage.result == 'success' }}
+    if: always() && needs.stage.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -104,7 +103,7 @@ jobs:
         run: python -m pip install --only-binary=:all: '.[hsp90]'
       - name: Score after all predictions are immutable
         env:
-          GITHUB_ACTIONS: true
+          GITHUB_ACTIONS: 'true'
         run: |
           python tests/holdout/score.py \
             --queries "$RUNNER_TEMP/queries/queries.zip" \
