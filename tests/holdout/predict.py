@@ -21,9 +21,16 @@ from bioagent_skills import hsp90_case as engine
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--queries", type=Path, required=True)
-    ap.add_argument("--case", required=True)
+    ap.add_argument("--manifest", type=Path, required=True)
+    ap.add_argument("--index", type=int, required=True)
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
+    manifest = json.loads(args.manifest.read_text())
+    try:
+        args.case = manifest["cases"][args.index]["id"]
+    except (IndexError, KeyError, TypeError) as error:
+        raise ValueError("prediction index is outside the frozen case list") from error
+    args.out = args.out / args.case
     args.out.mkdir(parents=True, exist_ok=True)
     status = {"case": args.case, "status": "error", "engine": engine.__name__}
     try:
