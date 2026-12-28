@@ -14,7 +14,12 @@ import importlib.util
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "holdout"))
-import cohort
+_cohort_spec = importlib.util.spec_from_file_location(
+    "bioagent_holdout_cohort", Path(__file__).resolve().parents[1] / "holdout" / "cohort.py")
+cohort = importlib.util.module_from_spec(_cohort_spec)
+assert _cohort_spec.loader is not None
+_cohort_spec.loader.exec_module(cohort)
+sys.modules["cohort"] = cohort
 _spec = importlib.util.spec_from_file_location(
     "bioagent_holdout_stage", Path(__file__).resolve().parents[1] / "holdout" / "stage.py")
 common = importlib.util.module_from_spec(_spec)
