@@ -31,8 +31,8 @@ def order(row):
     return sha256(("bioagent-holdout-v1:" + key(row)).encode()).hexdigest()
 
 
-def structure(url):
-    lines = [s.rstrip() for s in get(url).decode("ascii").splitlines()]
+def structure(url, limit=2_000_000):
+    lines = [s.rstrip() for s in get(url, limit).decode("ascii").splitlines()]
     return lines, sha256(("\n".join(lines) + "\n").encode()).hexdigest()
 
 
@@ -58,7 +58,7 @@ def stage(row):
     if not all(len(c) == 1 and c.isalnum() for c in chains):
         raise Ineligible("unsupported PDB chain identifiers")
     pdb = f"https://files.rcsb.org/download/{entry}.pdb"
-    lines, digest = structure(pdb)
+    lines, digest = structure(pdb, 20_000_000)
     if not lines[0].startswith("HEADER") or not lines[0].endswith(entry):
         raise ValueError(f"Unexpected RCSB response for {entry}")
     atoms = [s for s in lines if s.startswith(("ATOM  ", "HETATM")) and s[16] in " A"
