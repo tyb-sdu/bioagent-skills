@@ -20,12 +20,12 @@ FIELDS = """rcsb_id rcsb_entry_info {resolution_combined}
   }"""
 
 
-def get(url):
+def get(url, limit=2_000_000):
     for attempt in range(4):
         try:
             with urlopen(Request(url, headers={"User-Agent": "BioAgent public metadata review"}), timeout=25) as r:
-                data = r.read(2_000_001)
-            if len(data) > 2_000_000:
+                data = r.read(limit + 1)
+            if len(data) > limit:
                 raise ValueError("Metadata size limit exceeded")
             return data
         except OSError:
