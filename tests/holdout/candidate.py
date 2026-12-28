@@ -33,7 +33,16 @@ def ligand_conformers(path, count=CONFORMERS):
     source = Chem.MolFromMolFile(str(path), removeHs=True)
     if source is None:
         raise ValueError("invalid ideal ligand")
-    base = Chem.AddHs(source, addCoords=False)
+    if source.GetNumConformers() != 1 or not source.GetConformer().Is3D():
+        raise ValueError("ideal ligand has no usable 3D conformer")
+    # Preserve the deposited ideal conformer as the first ensemble member.
+    # Re-embedding every ligand discards the reference stereochemical geometry
+    # and can move rigid, polar ligands into a different torsional basin before
+    # Vina ever sees them. Additional ETKDG members are still useful for flexible
+    # ligands, but the reference geometry is part of the fixed protocol.
+    deposited = Chem.AddHs(source, addCoords=True)
+    deposited_pose = as_pose(deposited, deposited.GetConformer().GetId())
+    base = Chem.AddHs(source, addCoords=True)
     base.RemoveAllConformers()
     params = AllChem.ETKDGv3()
     params.randomSeed, params.numThreads, params.pruneRmsThresh = 20261222, 1, 0.25
@@ -45,7 +54,8 @@ def ligand_conformers(path, count=CONFORMERS):
         # ETKDG conformer. The condition is recorded by the run status only if
         # the downstream engine cannot parameterize the ligand.
         AllChem.MMFFOptimizeMolecule(base, confId=conf_id, maxIters=1000)
-    return [as_pose(base, conf_id) for conf_id in ids] + [as_pose(base, ids[-1])] * (count - len(ids))
+    generated = [as_pose(base, conf_id) for conf_id in ids]
+    return [deposited_pose] + generated[:max(0, count - 1)]
 
 def dock_once(ligand, receptor_path, center, seed, exhaustiveness=EXHAUSTIVENESS, poses_per_run=POSES_PER_RUN):
     from meeko import MoleculePreparation, PDBQTMolecule, PDBQTWriterLegacy, RDKitMolCreate
