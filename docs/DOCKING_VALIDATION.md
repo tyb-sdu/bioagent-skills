@@ -2,6 +2,22 @@
 
 [网页与 MCP 使用方法](REMOTE_ANALYSIS.md#公开蛋白-小分子多结构重对接基准) · [方法和判据](METHODS.md#公开蛋白-小分子多结构重对接基准) · [原始结构与配体](../scripts/docking_data/NOTICE.md)
 
+## 独立人源盲测
+
+[预注册协议](../tests/holdout/PROTOCOL.md)从 PoseBusters 论文作者公布的 308 个结构标识符中，仅用人源、UniProt 和结构兼容性元数据冻结 16 个新案例。预测作业只接收受体、CCD 理想配体和共晶配体重原子质心，答案文件在全部预测完成后才交给评分作业。选择记录和校验文件保存在 [GitHub Actions 查询工件](https://github.com/tyb-sdu/bioagent-skills/actions/runs/52235512608/artifacts/18026566051) 中。
+
+在 [GitHub Actions 盲测运行](https://github.com/tyb-sdu/bioagent-skills/actions/runs/52235512608) 中，16 个案例全部完成预测。排名第一的构象有 13 个同时满足重原子 RMSD ≤ 2.0 Å 和全部非 RMSD PoseBusters redock 检查，命中率为 81.25%，Wilson 95% 区间为 56.99%–93.41%。允许查看答案后在返回构象中挑选最近构象时，15 个案例有至少一个命中。这个后者只作诊断，不能替代排名第一的主要终点。
+
+| 结构 / 配体 | 目标 | 第一名 RMSD (Å) | 最佳构象名次 | 第一名命中 |
+| --- | --- | ---: | ---: | --- |
+| 5SIS / JSM | PDE10A | 8.614 | 3 | 否 |
+| 7XFA / D9J | Galectin-3 | 6.462 | 4 | 否 |
+| 7USH / 82V | BRD2 | 7.475 | 6 | 否 |
+
+其余 13 个案例排名第一即命中。7XFA 和 7USH 在返回构象中分别于第 4 和第 6 名恢复，5SIS 的 9 个构象均未达到阈值。完整英文 HTML、CSV、逐构象结果和 JSON 摘要可从 [盲测结果工件](https://github.com/tyb-sdu/bioagent-skills/actions/runs/52235512608/artifacts/18026631529) 下载。
+
+这组结果只衡量已知口袋中的姿势复现，不能外推到亲和力、活性、盲口袋发现或未见靶点。16 个案例来自预先固定的兼容子集，失败和不可评分案例按主要终点计入分母。该结果用于发现短板和建立回归控制，不能作为经过该数据集调参后的无偏性能估计。
+
 **3MXF 的第一名重原子 RMSD 从 5.010 Å 降到 0.574 Å。** 另外三个结构的第一名和最小 RMSD 与 0.75.0 逐项一致。四例均在 Vina 排名第一时同时达到重原子 RMSD ≤ 2.0 Å 和 PoseBusters 其余检查全部通过的要求。判定使用未取整数值。[四结构验收](https://github.com/tyb-sdu/bioagent-skills/actions/runs/52124552496) · [逐项比较 CSV](docking-validation/jq1/comparison.csv)
 
 | 共晶 / 配体 | 蛋白 | 原第一名 (Å) | 新第一名 (Å) | 新最低值 (Å) | 最接近共晶的名次 |
