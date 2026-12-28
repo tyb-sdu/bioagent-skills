@@ -1,0 +1,37 @@
+name: Stage independent Astex human redocking references
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/external-stage.yml'
+      - 'tests/external_panel/**'
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Freeze compatible human complexes without docking
+        run: |
+          python -m pip install --only-binary=:all: '.[hsp90]'
+          python tests/external_panel/stage.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: external-astex-queries
+          path: |
+            \${{ runner.temp }}/external-stage/queries.zip
+            \${{ runner.temp }}/external-stage/manifest.json
+            \${{ runner.temp }}/external-stage/selection.csv
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: external-astex-answers
+          path: \${{ runner.temp }}/external-stage/answers.zip
+          if-no-files-found: error
