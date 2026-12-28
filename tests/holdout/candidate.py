@@ -17,9 +17,9 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolAlign
 from bioagent_skills import hsp90_case as engine
 
-SEEDS = (20261222, 20261223, 20261224)
-CONFORMERS, EXHAUSTIVENESS, POSES_PER_RUN = 4, 32, 12
-CLUSTER_RMSD, RETURN_POSES = 2.0, 12
+SEEDS = (20261222, 20261223)
+CONFORMERS, EXHAUSTIVENESS, POSES_PER_RUN = 2, 24, 9
+CLUSTER_RMSD, RETURN_POSES = 2.0, 9
 
 def as_pose(mol, conf_id):
     copy = Chem.Mol(mol)
