@@ -27,7 +27,7 @@ assert _spec.loader is not None
 _spec.loader.exec_module(common)
 
 CAP = 16
-SOURCE = "https://pubs.rsc.org/en/content/articlepdf/2024/sc/d3sc04185a#page=17"
+SOURCE = "https://doi.org/10.1021/jm061277y"
 OLD_PDB = {"2XHT", "3MXF", "1M17", "1IEP"}
 OLD_CCD = {"C0Y", "JQ1", "AQ4", "STI"}
 OLD_UNIPROT = {"P07900", "P08238", "O60885", "P00533", "P00519", "P00520",

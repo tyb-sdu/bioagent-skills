@@ -28,6 +28,7 @@ jobs:
           github-token: ${{ github.token }}
           artifact-ids: 18026566051
           path: ${{ runner.temp }}/queries
+          merge-multiple: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -64,12 +65,14 @@ jobs:
           github-token: ${{ github.token }}
           artifact-ids: 18026566051
           path: ${{ runner.temp }}/queries
+          merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           run-id: 52235512608
           github-token: ${{ github.token }}
           artifact-ids: 18026027678
           path: ${{ runner.temp }}/answers
+          merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           run-id: 52235512608

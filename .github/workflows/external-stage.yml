@@ -26,12 +26,12 @@ jobs:
         with:
           name: external-astex-queries
           path: |
-            \${{ runner.temp }}/external-stage/queries.zip
-            \${{ runner.temp }}/external-stage/manifest.json
-            \${{ runner.temp }}/external-stage/selection.csv
+            ${{ runner.temp }}/external-stage/queries.zip
+            ${{ runner.temp }}/external-stage/manifest.json
+            ${{ runner.temp }}/external-stage/selection.csv
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: external-astex-answers
-          path: \${{ runner.temp }}/external-stage/answers.zip
+          path: ${{ runner.temp }}/external-stage/answers.zip
           if-no-files-found: error
