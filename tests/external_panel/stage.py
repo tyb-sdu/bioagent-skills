@@ -48,7 +48,7 @@ def freeze_rows():
         if candidate["pdb"] in obsolete:
             decisions.append(dict(id=code, decision="obsolete RCSB entry"))
             continue
-        row = common.eligible(metadata[candidate["pdb"]], candidate["ccd"])
+        row = cohort.eligible(metadata[candidate["pdb"]], candidate["ccd"])
         if not row:
             decisions.append(dict(id=code, decision="not single-chain human protein or excluded"))
             continue
