@@ -51,7 +51,8 @@ def post_json(url, payload):
 def search_entries():
     payload = {"query": {"type": "group", "logical_operator": "and", "nodes": [
         {"type": "terminal", "service": "text", "parameters": {"attribute": "exptl.method", "operator": "exact_match", "value": "X-RAY DIFFRACTION"}},
-        {"type": "terminal", "service": "numeric", "parameters": {"attribute": "rcsb_entry_info.resolution_combined", "operator": "less_or_equal", "value": 2.0}},
+        {"type": "terminal", "service": "text", "parameters": {"attribute": "rcsb_entry_info.resolution_combined", "operator": "less_or_equal", "value": 2.0}},
+        {"type": "terminal", "service": "text", "parameters": {"attribute": "rcsb_accession_info.deposit_date", "operator": "range", "value": {"from": DATE_FROM, "to": DATE_TO, "include_lower": True, "include_upper": True}}},
     ]}, "return_type": "entry", "request_options": {"paginate": {"start": 0, "rows": 500}, "sort": [{"sort_by": "rcsb_accession_info.deposit_date", "direction": "desc"}], "results_content_type": ["experimental"]}}
     response = post_json("https://search.rcsb.org/rcsbsearch/v2/query", payload)
     if response.get("status") not in (None, "success"):
