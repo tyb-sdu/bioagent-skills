@@ -58,7 +58,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install the locked docking engine
-        run: python -m pip install --only-binary=:all: '.[hsp90]'
+        run: |
+          python -m pip install --only-binary=:all: '.[hsp90]'
       - name: Predict without the answer key
         env:
           GITHUB_ACTIONS: 'true'
@@ -100,7 +101,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install the locked scoring dependencies
-        run: python -m pip install --only-binary=:all: '.[hsp90]'
+        run: |
+          python -m pip install --only-binary=:all: '.[hsp90]'
       - name: Score after all predictions are immutable
         env:
           GITHUB_ACTIONS: 'true'
