@@ -1,0 +1,158 @@
+"""Candidate ensemble docking runner. Execution is restricted to GitHub Actions."""
+from __future__ import annotations
+import argparse
+import csv
+import json
+import shutil
+from hashlib import sha256
+from pathlib import Path
+import os
+import sys
+from zipfile import ZipFile
+
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    raise SystemExit("GitHub Actions only")
+
+from rdkit import Chem
+from rdkit.Chem import AllChem, rdMolAlign
+from bioagent_skills import hsp90_case as engine
+
+SEEDS = (20261222, 20261223, 20261224)
+CONFORMERS, EXHAUSTIVENESS, POSES_PER_RUN = 4, 32, 12
+CLUSTER_RMSD, RETURN_POSES = 2.0, 12
+
+def as_pose(mol, conf_id):
+    copy = Chem.Mol(mol)
+    for conformer in list(copy.GetConformers()):
+        if conformer.GetId() != conf_id:
+            copy.RemoveConformer(conformer.GetId())
+    copy.GetConformer().SetId(0)
+    return copy
+
+def ligand_conformers(path):
+    source = Chem.MolFromMolFile(str(path), removeHs=True)
+    if source is None:
+        raise ValueError("invalid ideal ligand")
+    base = Chem.AddHs(source, addCoords=False)
+    base.RemoveAllConformers()
+    params = AllChem.ETKDGv3()
+    params.randomSeed, params.numThreads, params.pruneRmsThresh = 20261222, 1, 0.25
+    ids = list(AllChem.EmbedMultipleConfs(base, numConfs=CONFORMERS, params=params))
+    if not ids:
+        raise ValueError("ligand conformer embedding failed")
+    for conf_id in ids:
+        # A ligand without a complete MMFF parameterization still gets a valid
+        # ETKDG conformer. The condition is recorded by the run status only if
+        # the downstream engine cannot parameterize the ligand.
+        AllChem.MMFFOptimizeMolecule(base, confId=conf_id, maxIters=1000)
+    return [as_pose(base, conf_id) for conf_id in ids] + [as_pose(base, ids[-1])] * (CONFORMERS - len(ids))
+
+def dock_once(ligand, receptor_path, center, seed):
+    from meeko import MoleculePreparation, PDBQTMolecule, PDBQTWriterLegacy, RDKitMolCreate
+    from vina import Vina
+    setup = MoleculePreparation().prepare(ligand)
+    if len(setup) != 1:
+        raise ValueError("Meeko did not produce one ligand setup")
+    text, succeeded, _ = PDBQTWriterLegacy.write_string(setup[0])
+    if not succeeded:
+        raise ValueError("Meeko ligand preparation failed")
+    vina = Vina(sf_name="vina", cpu=1, seed=seed, verbosity=0)
+    vina.set_receptor(str(receptor_path))
+    vina.set_ligand_from_string(text)
+    vina.compute_vina_maps(center=list(center), box_size=[20.0] * 3)
+    vina.dock(exhaustiveness=EXHAUSTIVENESS, n_poses=POSES_PER_RUN)
+    scores = vina.energies(n_poses=POSES_PER_RUN)
+    poses = vina.poses(n_poses=POSES_PER_RUN)
+    molecules = RDKitMolCreate.from_pdbqt_mol(PDBQTMolecule(poses, skip_typing=True))
+    if len(molecules) != 1 or molecules[0] is None:
+        raise ValueError("cannot reconstruct Vina poses")
+    heavy = Chem.RemoveHs(molecules[0])
+    values = [float(row[0]) for row in scores]
+    if len(values) != heavy.GetNumConformers() or not values:
+        raise ValueError("Vina score and pose counts differ")
+    return [(as_pose(heavy, conf.GetId()), value, seed)
+            for conf, value in zip(heavy.GetConformers(), values, strict=True)]
+
+def cluster(candidates):
+    groups = []
+    for item in sorted(candidates, key=lambda x: x[1]):
+        group = next((g for g in groups
+                      if rdMolAlign.CalcRMS(item[0], g[0]) <= CLUSTER_RMSD), None)
+        if group is None:
+            groups.append([item[0], [item], {item[2]}])
+        else:
+            group[1].append(item)
+            group[2].add(item[2])
+    groups.sort(key=lambda g: (-len(g[2]), min(x[1] for x in g[1])))
+    return groups
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--queries", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--index", type=int, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    case = manifest["cases"][args.index]
+    code = case["id"]
+    out = args.out / code
+    out.mkdir(parents=True, exist_ok=True)
+    status = {"case": code, "status": "error", "method": {
+        "seeds": list(SEEDS), "conformers": CONFORMERS,
+        "exhaustiveness": EXHAUSTIVENESS, "poses_per_run": POSES_PER_RUN,
+        "cluster_rmsd_angstrom": CLUSTER_RMSD, "return_poses": RETURN_POSES}}
+    try:
+        with ZipFile(args.queries) as archive:
+            names = {f"{code}/{name}" for name in ("receptor.pdb", "ideal.sdf", "center.json")}
+            if not names <= set(archive.namelist()):
+                raise ValueError("query archive is missing a required input")
+            work = out / "work"
+            work.mkdir()
+            for name in names:
+                archive.extract(name, work)
+        source = work / code
+        for name in ("receptor.pdb", "ideal.sdf", "center.json"):
+            shutil.copy2(source / name, out / name)
+        ideal = Chem.MolFromMolFile(str(out / "ideal.sdf"), removeHs=True)
+        if ideal is None or ideal.GetNumConformers() != 1 or not ideal.GetConformer().Is3D():
+            raise ValueError("invalid ideal ligand")
+        receptor = engine._receptor_pdbqt(out, show_details=True)
+        center = json.loads((out / "center.json").read_text(encoding="utf-8"))
+        candidates = []
+        for conformer in ligand_conformers(out / "ideal.sdf"):
+            for seed in SEEDS:
+                candidates.extend(dock_once(conformer, receptor, center, seed))
+        groups = cluster(candidates)
+        selected = []
+        for group in groups[:RETURN_POSES]:
+            chosen = min(group[1], key=lambda x: x[1])
+            selected.append((chosen[0], chosen[1], len(group[2]), len(group[1])))
+        rows = []
+        with Chem.SDWriter(str(out / "poses.sdf")) as writer:
+            for rank, (mol, energy, support, members) in enumerate(selected, 1):
+                pose_id = f"{code}_{rank}"
+                mol.SetProp("_Name", pose_id)
+                mol.SetDoubleProp("VinaScore_kcal_mol", energy)
+                mol.SetIntProp("ConsensusSeedCount", support)
+                mol.SetIntProp("EnsembleMemberCount", members)
+                writer.write(mol)
+                rows.append({"rank": rank, "pose_id": pose_id,
+                             "vina_score_kcal_mol": energy,
+                             "consensus_seed_count": support,
+                             "ensemble_member_count": members})
+        with (out / "poses.csv").open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        status.update(status="success", candidates=len(candidates), clusters=len(groups), returned=len(rows),
+                      query_sha256={name: sha256((out / name).read_bytes()).hexdigest()
+                                    for name in ("receptor.pdb", "ideal.sdf", "center.json")})
+    except Exception as error:
+        status["error"] = f"{type(error).__name__}: {str(error)[-1200:]}"
+    (out / "status.json").write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+    if status["status"] != "success":
+        print(status["error"], file=sys.stderr)
+
+if __name__ == "__main__":
+    main()
