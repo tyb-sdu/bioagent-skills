@@ -38,7 +38,7 @@ jobs:
         env:
           GITHUB_ACTIONS: 'true'
         run: |
-          python tests/holdout/predict.py \
+          python tests/holdout/candidate.py \
             --queries "$RUNNER_TEMP/queries/queries.zip" \
             --manifest "$RUNNER_TEMP/queries/manifest.json" \
             --index "${{ matrix.index }}" \
