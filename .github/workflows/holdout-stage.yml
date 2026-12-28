@@ -10,6 +10,8 @@ permissions:
   contents: read
 jobs:
   stage:
+    outputs:
+      cases: ${{ steps.meta.outputs.cases }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -20,9 +22,18 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check structures and split blind inputs from the answer key
+        id: freeze
         run: |
           python -m pip install --only-binary=:all: '.[hsp90]'
           python tests/holdout/stage.py
+      - name: Publish frozen case list
+        id: meta
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, pathlib
+          m=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"staging"/"manifest.json").read_text())
+          print("cases=" + json.dumps([c["id"] for c in m["cases"]], separators=(",", ":")))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: holdout-queries
@@ -33,6 +44,85 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: holdout-answer-key
+          name: holdout-answers
           path: ${{ runner.temp }}/staging/answers.zip
+          if-no-files-found: error
+
+  predict:
+    needs: stage
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(needs.stage.outputs.cases) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: holdout-queries
+          path: ${{ runner.temp }}/queries
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the locked docking engine
+        run: python -m pip install --only-binary=:all: '.[hsp90]'
+      - name: Predict without the answer key
+        env:
+          GITHUB_ACTIONS: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/prediction/${{ matrix.case }}"
+          python tests/holdout/predict.py \
+            --queries "$RUNNER_TEMP/queries/queries.zip" \
+            --case "${{ matrix.case }}" \
+            --out "$RUNNER_TEMP/prediction/${{ matrix.case }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdout-prediction-${{ matrix.case }}
+          path: ${{ runner.temp }}/prediction
+          if-no-files-found: error
+
+  score:
+    needs: [stage, predict]
+    if: ${{ always() && needs.stage.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: holdout-queries
+          path: ${{ runner.temp }}/queries
+      - uses: actions/download-artifact@v4
+        with:
+          name: holdout-answers
+          path: ${{ runner.temp }}/answers
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: holdout-prediction-*
+          path: ${{ runner.temp }}/predictions
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the locked scoring dependencies
+        run: python -m pip install --only-binary=:all: '.[hsp90]'
+      - name: Score after all predictions are immutable
+        env:
+          GITHUB_ACTIONS: true
+        run: |
+          python tests/holdout/score.py \
+            --queries "$RUNNER_TEMP/queries/queries.zip" \
+            --answers "$RUNNER_TEMP/answers/answers.zip" \
+            --manifest "$RUNNER_TEMP/queries/manifest.json" \
+            --predictions "$RUNNER_TEMP/predictions" \
+            --out "$RUNNER_TEMP/holdout-results"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdout-results
+          path: ${{ runner.temp }}/holdout-results
           if-no-files-found: error

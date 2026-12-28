@@ -110,7 +110,7 @@ def stage(row):
               "center.json": (json.dumps(center) + "\n").encode()}
     meta = dict(row, id=key(row), chain=chain, auth_seq_id=number, heavy_atoms=len(ligand),
                 urls={"complex": pdb, "ideal": ideal_url, "crystal": ref_url},
-                normalized_pdb_sha256=digest, answer_sha256=sha256(ref_sdf).hexdigest(),
+                normalized_pdb_sha256=digest,
                 query_sha256={k: sha256(v).hexdigest() for k, v in inputs.items()})
     return meta, inputs, ref_sdf
 
