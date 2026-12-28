@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/holdout-stage.yml'
       - 'tests/holdout/stage.py'
+      - 'tests/holdout/cohort.py'
 permissions:
   contents: read
 jobs:
@@ -24,6 +25,14 @@ jobs:
           python tests/holdout/stage.py
       - uses: actions/upload-artifact@v4
         with:
-          name: holdout-freeze
-          path: ${{ runner.temp }}/staging
+          name: holdout-queries
+          path: |
+            ${{ runner.temp }}/staging/queries.zip
+            ${{ runner.temp }}/staging/manifest.json
+            ${{ runner.temp }}/staging/selection.csv
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdout-answer-key
+          path: ${{ runner.temp }}/staging/answers.zip
           if-no-files-found: error
