@@ -26,7 +26,9 @@ common = importlib.util.module_from_spec(_spec)
 assert _spec.loader is not None
 _spec.loader.exec_module(common)
 
-CAP = 16
+# The compatibility rules deliberately leave eight independent cases from the
+# official 85-complex Astex set. Keep the full decision log and count all eight.
+CAP = 8
 SOURCE = "https://doi.org/10.1021/jm061277y"
 OLD_PDB = {"2XHT", "3MXF", "1M17", "1IEP"}
 OLD_CCD = {"C0Y", "JQ1", "AQ4", "STI"}
