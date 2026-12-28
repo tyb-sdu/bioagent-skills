@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 from urllib.request import Request, urlopen
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -49,14 +50,36 @@ def post_json(url, payload):
 
 def search_entries():
     payload = {"query": {"type": "group", "logical_operator": "and", "nodes": [
-        {"type": "terminal", "service": "text", "parameters": {"attribute": "rcsb_entry_info.experimental_method", "operator": "exact_match", "value": "X-RAY DIFFRACTION"}},
+        {"type": "terminal", "service": "text", "parameters": {"attribute": "exptl.method", "operator": "exact_match", "value": "X-RAY DIFFRACTION"}},
         {"type": "terminal", "service": "numeric", "parameters": {"attribute": "rcsb_entry_info.resolution_combined", "operator": "less_or_equal", "value": 2.0}},
-        {"type": "terminal", "service": "temporal", "parameters": {"attribute": "rcsb_accession_info.deposit_date", "operator": "range", "value": {"from": DATE_FROM, "to": DATE_TO, "include_lower": True, "include_upper": True}}},
-    ]}, "return_type": "entry", "request_options": {"paginate": {"start": 0, "rows": 200}, "results_content_type": ["experimental"]}}
+    ]}, "return_type": "entry", "request_options": {"paginate": {"start": 0, "rows": 500}, "sort": [{"sort_by": "rcsb_accession_info.deposit_date", "direction": "desc"}], "results_content_type": ["experimental"]}}
     response = post_json("https://search.rcsb.org/rcsbsearch/v2/query", payload)
     if response.get("status") not in (None, "success"):
         raise ValueError(f"RCSB search failed: {response}")
     return sorted({row["identifier"].upper() for row in response.get("result_set", []) if len(row.get("identifier", "")) == 4})
+
+
+DATE_FIELDS = """rcsb_id rcsb_accession_info {deposit_date}
+  rcsb_entry_info {resolution_combined}
+  polymer_entities {
+    entity_poly {rcsb_entity_polymer_type}
+    rcsb_entity_source_organism {ncbi_taxonomy_id}
+    rcsb_polymer_entity {pdbx_description}
+    rcsb_polymer_entity_container_identifiers {uniprot_ids auth_asym_ids}
+  }"""
+
+
+def metadata_with_dates(ids):
+    data = {}
+    for start in range(0, len(ids), 30):
+        batch = ids[start:start + 30]
+        query = "{entries(entry_ids:" + json.dumps(batch) + ") {" + DATE_FIELDS + "}}"
+        response = json.loads(cohort.get("https://data.rcsb.org/graphql?" + cohort.urlencode({"query": query})))
+        if response.get("errors"):
+            raise ValueError(str(response["errors"])[:400])
+        data.update({row["rcsb_id"]: row for row in response["data"]["entries"]})
+        time.sleep(.25)
+    return data
 
 
 def ligand_candidates(pdb):
@@ -84,7 +107,8 @@ def main():
     root.mkdir()
     entries = search_entries()
     print("SEARCH", DATE_FROM, DATE_TO, len(entries), flush=True)
-    metadata, obsolete = cohort.metadata(entries)
+    metadata = metadata_with_dates(entries)
+    obsolete = sorted(set(entries) - set(metadata))
     candidates = []
     decisions = []
     for pdb in entries:
@@ -92,6 +116,10 @@ def main():
             decisions.append({"id": pdb, "decision": "obsolete RCSB entry"})
             continue
         row = metadata[pdb]
+        deposit = (row.get("rcsb_accession_info") or {}).get("deposit_date", "")
+        if not DATE_FROM <= deposit[:10] <= DATE_TO:
+            decisions.append({"id": pdb, "decision": f"outside deposit window {deposit}"})
+            continue
         eligible = cohort.eligible(row, "ZZZ")
         if eligible is None:
             decisions.append({"id": pdb, "decision": "not a single human protein entity"})
