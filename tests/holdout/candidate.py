@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import shutil
 from hashlib import sha256
 from pathlib import Path
@@ -127,6 +128,29 @@ def cluster(candidates):
     groups.sort(key=lambda g: (-len(g[2]), min(x[1] for x in g[1])))
     return groups
 
+
+def interaction_metrics(receptor_path, mol):
+    receptor = []
+    for line in receptor_path.read_text(encoding="ascii").splitlines():
+        if line.startswith("ATOM  ") and line[76:78].strip() not in ("H", "D"):
+            receptor.append((line[76:78].strip().upper(),
+                            (float(line[30:38]), float(line[38:46]), float(line[46:54]))))
+    conformer = mol.GetConformer()
+    ligand = [(atom.GetSymbol().upper(), conformer.GetAtomPosition(atom.GetIdx()))
+              for atom in mol.GetAtoms() if atom.GetSymbol().upper() not in ("H", "D")]
+    touched, polar, clashes = set(), 0, 0
+    for index, (element, point) in enumerate(ligand):
+        for receptor_element, receptor_point in receptor:
+            distance = math.dist((point.x, point.y, point.z), receptor_point)
+            if distance <= 4.0:
+                touched.add(index)
+                if element in ("N", "O") and receptor_element in ("N", "O") and distance <= 3.5:
+                    polar += 1
+            if distance < 1.6:
+                clashes += 1
+    return {"contact_atom_fraction": len(touched) / len(ligand),
+            "polar_contact_pairs": polar, "hard_clash_pairs": clashes}
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--queries", type=Path, required=True)
@@ -186,15 +210,19 @@ def main():
         with Chem.SDWriter(str(out / "poses.sdf")) as writer:
             for rank, (mol, energy, support, members) in enumerate(selected, 1):
                 pose_id = f"{code}_{rank}"
+                metrics = interaction_metrics(out / "receptor.pdb", mol)
                 mol.SetProp("_Name", pose_id)
                 mol.SetDoubleProp("VinaScore_kcal_mol", energy)
                 mol.SetIntProp("ConsensusSeedCount", support)
                 mol.SetIntProp("EnsembleMemberCount", members)
+                mol.SetDoubleProp("ContactAtomFraction", metrics["contact_atom_fraction"])
+                mol.SetIntProp("PolarContactPairs", metrics["polar_contact_pairs"])
+                mol.SetIntProp("HardClashPairs", metrics["hard_clash_pairs"])
                 writer.write(mol)
                 rows.append({"rank": rank, "pose_id": pose_id,
                              "vina_score_kcal_mol": energy,
                              "consensus_seed_count": support,
-                             "ensemble_member_count": members})
+                             "ensemble_member_count": members, **metrics})
         with (out / "poses.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
             writer.writeheader()
