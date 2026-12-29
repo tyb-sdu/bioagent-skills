@@ -79,11 +79,11 @@ def _strip_hydration(molecule, reference):
             edit.AddBond(mapping[begin], mapping[end], bond.GetBondType())
     result = edit.GetMol()
     Chem.SanitizeMol(result)
-    conformer = Chem.Conformer(result.GetNumAtoms())
-    source_conf = pose.GetConformer()
-    for old_idx, new_idx in mapping.items():
-        conformer.SetAtomPosition(new_idx, source_conf.GetAtomPosition(old_idx))
-    result.AddConformer(conformer, assignId=True)
+    for source_conf in pose.GetConformers():
+        conformer = Chem.Conformer(result.GetNumAtoms())
+        for old_idx, new_idx in mapping.items():
+            conformer.SetAtomPosition(new_idx, source_conf.GetAtomPosition(old_idx))
+        result.AddConformer(conformer, assignId=True)
     return result
 
 
