@@ -107,3 +107,99 @@ jobs:
           name: holdout-candidate-audit
           path: ${{ runner.temp }}/holdout-candidate-audit
           if-no-files-found: error
+
+  hydrate_predict:
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52235512608
+          github-token: ${{ github.token }}
+          artifact-ids: 18026566051
+          path: ${{ runner.temp }}/queries
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the locked docking engine
+        run: python -m pip install --only-binary=:all: '.[hsp90]'
+      - name: Run hydrated-ligand candidate without answers
+        env:
+          GITHUB_ACTIONS: 'true'
+        run: |
+          python tests/holdout/candidate.py \
+            --queries "$RUNNER_TEMP/queries/queries.zip" \
+            --manifest "$RUNNER_TEMP/queries/manifest.json" \
+            --index "${{ matrix.index }}" \
+            --out "$RUNNER_TEMP/hydrate-candidate" \
+            --hydrate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdout-hydrate-candidate-${{ matrix.index }}
+          path: ${{ runner.temp }}/hydrate-candidate
+          if-no-files-found: error
+
+  hydrate_score:
+    needs: hydrate_predict
+    if: always() && needs.hydrate_predict.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52235512608
+          github-token: ${{ github.token }}
+          artifact-ids: 18026566051
+          path: ${{ runner.temp }}/queries
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52235512608
+          github-token: ${{ github.token }}
+          artifact-ids: 18026027678
+          path: ${{ runner.temp }}/answers
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52235512608
+          github-token: ${{ github.token }}
+          pattern: holdout-prediction-*
+          path: ${{ runner.temp }}/baseline
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: holdout-hydrate-candidate-*
+          path: ${{ runner.temp }}/candidate
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the locked scoring dependencies
+        run: python -m pip install --only-binary=:all: '.[hsp90]'
+      - name: Score hydrated-ligand predictions against the paired baseline
+        env:
+          GITHUB_ACTIONS: 'true'
+        run: |
+          python tests/holdout/score_pair.py \
+            --baseline "$RUNNER_TEMP/baseline" \
+            --candidate "$RUNNER_TEMP/candidate" \
+            --queries "$RUNNER_TEMP/queries/queries.zip" \
+            --answers "$RUNNER_TEMP/answers/answers.zip" \
+            --manifest "$RUNNER_TEMP/queries/manifest.json" \
+            --out "$RUNNER_TEMP/holdout-hydrate-audit"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holdout-hydrate-audit
+          path: ${{ runner.temp }}/holdout-hydrate-audit
+          if-no-files-found: error

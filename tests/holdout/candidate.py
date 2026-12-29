@@ -57,10 +57,41 @@ def ligand_conformers(path, count=CONFORMERS):
     generated = [as_pose(base, conf_id) for conf_id in ids]
     return [deposited_pose] + generated[:max(0, count - 1)]
 
-def dock_once(ligand, receptor_path, center, seed, exhaustiveness=EXHAUSTIVENESS, poses_per_run=POSES_PER_RUN):
+def _strip_hydration(molecule, reference):
+    """Return the reference ligand substructure with pose coordinates only."""
+    from rdkit import Chem
+    target = Chem.RemoveHs(reference)
+    pose = Chem.RemoveHs(molecule)
+    matches = pose.GetSubstructMatches(target, uniquify=False)
+    if not matches:
+        raise ValueError("hydrated pose does not contain the input ligand")
+    match = matches[0]
+    if len(match) != target.GetNumAtoms():
+        raise ValueError("hydrated pose ligand atom count differs")
+    edit = Chem.RWMol()
+    mapping = {}
+    for old_idx in match:
+        mapping[old_idx] = edit.AddAtom(Chem.Atom(pose.GetAtomWithIdx(old_idx)))
+    keep = set(match)
+    for bond in pose.GetBonds():
+        begin, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        if begin in keep and end in keep:
+            edit.AddBond(mapping[begin], mapping[end], bond.GetBondType())
+    result = edit.GetMol()
+    Chem.SanitizeMol(result)
+    conformer = Chem.Conformer(result.GetNumAtoms())
+    source_conf = pose.GetConformer()
+    for old_idx, new_idx in mapping.items():
+        conformer.SetAtomPosition(new_idx, source_conf.GetAtomPosition(old_idx))
+    result.AddConformer(conformer, assignId=True)
+    return result
+
+
+def dock_once(ligand, receptor_path, center, seed, exhaustiveness=EXHAUSTIVENESS,
+              poses_per_run=POSES_PER_RUN, hydrate=False):
     from meeko import MoleculePreparation, PDBQTMolecule, PDBQTWriterLegacy, RDKitMolCreate
     from vina import Vina
-    setup = MoleculePreparation().prepare(ligand)
+    setup = MoleculePreparation(hydrate=hydrate).prepare(ligand)
     if len(setup) != 1:
         raise ValueError("Meeko did not produce one ligand setup")
     text, succeeded, _ = PDBQTWriterLegacy.write_string(setup[0])
@@ -76,7 +107,7 @@ def dock_once(ligand, receptor_path, center, seed, exhaustiveness=EXHAUSTIVENESS
     molecules = RDKitMolCreate.from_pdbqt_mol(PDBQTMolecule(poses, skip_typing=True))
     if len(molecules) != 1 or molecules[0] is None:
         raise ValueError("cannot reconstruct Vina poses")
-    heavy = Chem.RemoveHs(molecules[0])
+    heavy = _strip_hydration(molecules[0], ligand) if hydrate else Chem.RemoveHs(molecules[0])
     values = [float(row[0]) for row in scores]
     if len(values) != heavy.GetNumConformers() or not values:
         raise ValueError("Vina score and pose counts differ")
@@ -102,6 +133,7 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--index", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--hydrate", action="store_true")
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     case = manifest["cases"][args.index]
@@ -138,12 +170,13 @@ def main():
         exhaustiveness = 12 if heavy_atoms >= 40 else EXHAUSTIVENESS
         poses_per_run = 9 if heavy_atoms >= 40 else POSES_PER_RUN
         status["method"].update(seeds=list(seeds), conformers=conformer_count,
-                                exhaustiveness=exhaustiveness, poses_per_run=poses_per_run)
+                                exhaustiveness=exhaustiveness, poses_per_run=poses_per_run,
+                                hydrated_ligand=args.hydrate)
         candidates = []
         for conformer in ligand_conformers(out / "ideal.sdf", conformer_count):
             for seed in seeds:
-                candidates.extend(dock_once(conformer, receptor, center, seed,
-                                            exhaustiveness, poses_per_run))
+                    candidates.extend(dock_once(conformer, receptor, center, seed,
+                                            exhaustiveness, poses_per_run, args.hydrate))
         groups = cluster(candidates)
         selected = []
         for group in groups[:RETURN_POSES]:
