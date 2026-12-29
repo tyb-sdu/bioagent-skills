@@ -43,7 +43,8 @@ jobs:
             --queries "$RUNNER_TEMP/queries/queries.zip" \
             --manifest "$RUNNER_TEMP/queries/manifest.json" \
             --index "${{ matrix.index }}" \
-            --out "$RUNNER_TEMP/candidate" \\`n            --hydrate
+            --out "/candidate" \
+            --hydrate
       - uses: actions/upload-artifact@v4
         with:
           name: holdout-candidate-${{ matrix.index }}
@@ -107,4 +108,5 @@ jobs:
           name: holdout-candidate-audit
           path: ${{ runner.temp }}/holdout-candidate-audit
           if-no-files-found: error
+
 
